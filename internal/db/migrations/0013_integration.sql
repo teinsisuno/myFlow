@@ -15,8 +15,8 @@ CREATE TABLE mcp_permissions (
     server_id    TEXT NOT NULL REFERENCES mcp_servers(id) ON DELETE CASCADE,
     token_hash   TEXT NOT NULL UNIQUE,
     label        TEXT NOT NULL DEFAULT '',
-    -- 'read' = hanya tool baca; 'read_write' = boleh memanggil tool tulis.
-    scopes       TEXT NOT NULL DEFAULT 'read' CHECK (scopes IN ('read', 'read_write')),
+    -- 'read' = hanya tool baca; 'write' = hanya tool tulis; 'read_write' = keduanya.
+    scopes       TEXT NOT NULL DEFAULT 'read' CHECK (scopes IN ('read', 'write', 'read_write')),
     -- project_id NULL = berlaku untuk semua proyek.
     project_id   TEXT REFERENCES projects(id) ON DELETE CASCADE,
     revoked_at   TEXT,
@@ -24,6 +24,7 @@ CREATE TABLE mcp_permissions (
     created_at   TEXT NOT NULL
 );
 CREATE INDEX idx_mcp_permissions_server ON mcp_permissions(server_id);
+CREATE INDEX idx_mcp_permissions_project ON mcp_permissions(project_id);
 
 CREATE TABLE external_integrations (
     id          TEXT PRIMARY KEY,
@@ -35,3 +36,4 @@ CREATE TABLE external_integrations (
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
+CREATE INDEX idx_external_integrations_project ON external_integrations(project_id);

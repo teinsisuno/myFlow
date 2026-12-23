@@ -468,6 +468,9 @@ func TestMcpPermissionsScopesAndCascade(t *testing.T) {
 	srvID := db.NewID()
 	mustExec(t, d, `INSERT INTO mcp_servers(id, name, created_at, updated_at) VALUES (?, 'local', ?, ?)`, srvID, now, now)
 	mustExec(t, d, `INSERT INTO mcp_permissions(id, server_id, token_hash, scopes, project_id, created_at) VALUES (?, ?, 'hash-1', 'read', ?, ?)`, db.NewID(), srvID, p, now)
+	// PRD §10.1: izin read dan write terpisah → token write-only harus valid.
+	mustExec(t, d, `INSERT INTO mcp_permissions(id, server_id, token_hash, scopes, created_at) VALUES (?, ?, 'hash-write', 'write', ?)`, db.NewID(), srvID, now)
+	mustExec(t, d, `INSERT INTO mcp_permissions(id, server_id, token_hash, scopes, created_at) VALUES (?, ?, 'hash-rw', 'read_write', ?)`, db.NewID(), srvID, now)
 	if _, err := d.ExecContext(context.Background(), `INSERT INTO mcp_permissions(id, server_id, token_hash, scopes, created_at) VALUES (?, ?, 'hash-2', 'admin', ?)`, db.NewID(), srvID, now); err == nil {
 		t.Error("scope tidak dikenal harus ditolak CHECK")
 	}

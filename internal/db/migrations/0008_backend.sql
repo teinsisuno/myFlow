@@ -38,6 +38,7 @@ CREATE TABLE database_columns (
     updated_at  TEXT NOT NULL,
     UNIQUE (schema_id, column_name)
 );
+CREATE INDEX idx_database_columns_project ON database_columns(project_id);
 
 CREATE TABLE backend_bindings (
     id                   TEXT PRIMARY KEY,
@@ -56,6 +57,7 @@ CREATE TABLE backend_bindings (
 );
 CREATE INDEX idx_backend_bindings_node ON backend_bindings(node_id);
 CREATE INDEX idx_backend_bindings_endpoint ON backend_bindings(endpoint_id);
+CREATE INDEX idx_backend_bindings_project ON backend_bindings(project_id);
 
 CREATE TABLE validation_rules (
     id          TEXT PRIMARY KEY,
@@ -71,6 +73,7 @@ CREATE TABLE validation_rules (
 );
 CREATE INDEX idx_validation_rules_binding ON validation_rules(binding_id);
 CREATE INDEX idx_validation_rules_endpoint ON validation_rules(endpoint_id);
+CREATE INDEX idx_validation_rules_project ON validation_rules(project_id);
 
 CREATE TABLE response_schemas (
     id          TEXT PRIMARY KEY,
@@ -83,3 +86,5 @@ CREATE TABLE response_schemas (
     updated_at  TEXT NOT NULL
 );
 CREATE INDEX idx_response_schemas_endpoint ON response_schemas(endpoint_id);
+CREATE INDEX idx_response_schemas_binding ON response_schemas(binding_id);
+CREATE INDEX idx_response_schemas_project ON response_schemas(project_id);

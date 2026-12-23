@@ -24,6 +24,8 @@ CREATE TABLE version_changes (
     created_at       TEXT NOT NULL
 );
 CREATE INDEX idx_version_changes_project ON version_changes(project_id, created_at);
+CREATE INDEX idx_version_changes_from_snapshot ON version_changes(from_snapshot_id);
+CREATE INDEX idx_version_changes_to_snapshot ON version_changes(to_snapshot_id);
 
 -- project_id NULL = entri global atau proyek sudah di-purge (log dipertahankan).
 CREATE TABLE audit_logs (

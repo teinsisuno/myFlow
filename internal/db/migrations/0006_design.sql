@@ -41,3 +41,4 @@ CREATE TABLE component_versions (
     UNIQUE (component_id, version)
 );
 CREATE INDEX idx_component_versions_component ON component_versions(component_id, version);
+CREATE INDEX idx_component_versions_project ON component_versions(project_id, component_id);

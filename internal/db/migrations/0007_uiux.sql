@@ -45,6 +45,8 @@ CREATE TABLE ui_node_relationships (
     created_at   TEXT NOT NULL,
     UNIQUE (from_node_id, to_node_id, relation)
 );
+CREATE INDEX idx_ui_node_relationships_project ON ui_node_relationships(project_id);
+CREATE INDEX idx_ui_node_relationships_to ON ui_node_relationships(to_node_id);
 
 CREATE TABLE ui_interactions (
     id          TEXT PRIMARY KEY,
@@ -58,6 +60,7 @@ CREATE TABLE ui_interactions (
     updated_at  TEXT NOT NULL
 );
 CREATE INDEX idx_ui_interactions_node ON ui_interactions(node_id);
+CREATE INDEX idx_ui_interactions_project ON ui_interactions(project_id);
 
 CREATE TABLE ui_states (
     id         TEXT PRIMARY KEY,
@@ -69,6 +72,7 @@ CREATE TABLE ui_states (
     updated_at TEXT NOT NULL,
     UNIQUE (node_id, state)
 );
+CREATE INDEX idx_ui_states_project ON ui_states(project_id);
 
 CREATE TABLE ui_versions (
     id          TEXT PRIMARY KEY,
@@ -83,3 +87,4 @@ CREATE TABLE ui_versions (
     UNIQUE (page_id, version)
 );
 CREATE INDEX idx_ui_versions_page ON ui_versions(page_id, version);
+CREATE INDEX idx_ui_versions_project ON ui_versions(project_id);

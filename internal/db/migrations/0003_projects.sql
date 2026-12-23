@@ -22,6 +22,8 @@ CREATE TABLE projects (
     updated_at  TEXT NOT NULL
 );
 CREATE INDEX idx_projects_status ON projects(status, deleted_at);
+CREATE INDEX idx_projects_user ON projects(user_id);
+CREATE INDEX idx_projects_template ON projects(template_id);
 
 CREATE TABLE project_settings (
     id          TEXT PRIMARY KEY,

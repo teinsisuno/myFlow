@@ -160,6 +160,22 @@ func TestMapErrorNotNullViolation(t *testing.T) {
 	}
 }
 
+func TestMapErrorCheckConstraintViolation(t *testing.T) {
+	d := dbtest.OpenTemp(t)
+	ctx := context.Background()
+	now := db.NowUTC()
+	_, err := d.ExecContext(ctx,
+		`INSERT INTO projects(id, name, status, created_at, updated_at) VALUES (?, 'P', 'bogus', ?, ?)`,
+		db.NewID(), now, now)
+	ae := mustAppErr(t, db.MapError(err))
+	if ae.Code != apperr.CodeDBConflict {
+		t.Errorf("CHECK violation code = %q, want %q", ae.Code, apperr.CodeDBConflict)
+	}
+	if ae.Details["sqlite_code"] != 275 {
+		t.Errorf("sqlite_code detail = %v, want 275", ae.Details["sqlite_code"])
+	}
+}
+
 func TestMapErrorPassesThroughAppErrorAndNil(t *testing.T) {
 	if db.MapError(nil) != nil {
 		t.Fatal("MapError(nil) harus nil")

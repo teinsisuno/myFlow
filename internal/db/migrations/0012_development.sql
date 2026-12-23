@@ -19,6 +19,7 @@ CREATE TABLE git_branches (
     created_at TEXT NOT NULL,
     UNIQUE (repo_id, name)
 );
+CREATE INDEX idx_git_branches_project ON git_branches(project_id);
 
 CREATE TABLE git_commits (
     id           TEXT PRIMARY KEY,
@@ -32,6 +33,7 @@ CREATE TABLE git_commits (
     created_at   TEXT NOT NULL,
     UNIQUE (repo_id, commit_hash)
 );
+CREATE INDEX idx_git_commits_project ON git_commits(project_id);
 
 CREATE TABLE debug_logs (
     id                TEXT PRIMARY KEY,
@@ -52,6 +54,8 @@ CREATE TABLE debug_logs (
 );
 CREATE INDEX idx_debug_logs_project_status ON debug_logs(project_id, resolution_status);
 CREATE INDEX idx_debug_logs_node ON debug_logs(project_id, node_key);
+CREATE INDEX idx_debug_logs_page ON debug_logs(page_id);
+CREATE INDEX idx_debug_logs_task ON debug_logs(task_id);
 
 CREATE TABLE test_runs (
     id            TEXT PRIMARY KEY,
@@ -66,6 +70,7 @@ CREATE TABLE test_runs (
     summary_json  TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX idx_test_runs_project ON test_runs(project_id, started_at);
+CREATE INDEX idx_test_runs_task ON test_runs(task_id);
 
 CREATE TABLE test_results (
     id          TEXT PRIMARY KEY,
@@ -78,3 +83,4 @@ CREATE TABLE test_results (
     details_json TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX idx_test_results_run ON test_results(run_id);
+CREATE INDEX idx_test_results_project ON test_results(project_id);

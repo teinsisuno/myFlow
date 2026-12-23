@@ -50,6 +50,7 @@ const (
 	sqliteBusy                 = 5
 	sqliteLocked               = 6
 	sqliteConstraint           = 19
+	sqliteConstraintCheck      = 275
 	sqliteConstraintFK         = 787
 	sqliteConstraintNotNull    = 1299
 	sqliteConstraintPrimaryKey = 1555
@@ -58,13 +59,14 @@ const (
 
 // MapError memetakan error database menjadi *apperr.Error yang jelas.
 //
-//   - unique/primary key → MF-DB-409 (CodeDBConflict)
-//   - foreign key        → MF-DB-422 (CodeDBForeignKey)
-//   - not null           → MF-DB-400 (CodeDBRequired)
-//   - busy/locked        → MF-DB-503 (CodeDBBusy)
-//   - lainnya            → MF-DB-500 (CodeDBError)
+//   - unique/primary key, CHECK, trigger constraint → MF-DB-409 (CodeDBConflict)
+//   - foreign key                                   → MF-DB-422 (CodeDBForeignKey)
+//   - not null                                      → MF-DB-400 (CodeDBRequired)
+//   - busy/locked                                   → MF-DB-503 (CodeDBBusy)
+//   - error database lainnya                        → MF-DB-500 (CodeDBError)
 //
 // *apperr.Error yang sudah ada dikembalikan apa adanya; nil → nil.
+// Detail "sqlite_code" berisi extended result code SQLite.
 func MapError(err error) error {
 	if err == nil {
 		return nil
@@ -87,6 +89,9 @@ func MapError(err error) error {
 					WithDetail("sqlite_code", code)
 			case sqliteConstraintNotNull:
 				return apperr.Wrap(apperr.CodeDBRequired, "nilai wajib belum diisi", err).
+					WithDetail("sqlite_code", code)
+			case sqliteConstraintCheck:
+				return apperr.Wrap(apperr.CodeDBConflict, "nilai tidak memenuhi aturan database", err).
 					WithDetail("sqlite_code", code)
 			default:
 				return apperr.Wrap(apperr.CodeDBConflict, "data melanggar aturan database", err).

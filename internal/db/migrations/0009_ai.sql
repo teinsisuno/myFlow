@@ -51,6 +51,7 @@ CREATE TABLE ai_sessions (
     updated_at  TEXT NOT NULL
 );
 CREATE INDEX idx_ai_sessions_project ON ai_sessions(project_id);
+CREATE INDEX idx_ai_sessions_provider ON ai_sessions(provider_id);
 
 CREATE TABLE ai_messages (
     id          TEXT PRIMARY KEY,
@@ -64,6 +65,7 @@ CREATE TABLE ai_messages (
     created_at  TEXT NOT NULL
 );
 CREATE INDEX idx_ai_messages_session ON ai_messages(session_id, created_at);
+CREATE INDEX idx_ai_messages_project ON ai_messages(project_id);
 
 CREATE TABLE ai_tasks (
     id                    TEXT PRIMARY KEY,
@@ -100,6 +102,7 @@ CREATE TABLE ai_task_events (
     created_at   TEXT NOT NULL,
     UNIQUE (task_id, seq)
 );
+CREATE INDEX idx_ai_task_events_project ON ai_task_events(project_id);
 
 CREATE TABLE ai_usage_records (
     id                TEXT PRIMARY KEY,
@@ -113,6 +116,8 @@ CREATE TABLE ai_usage_records (
     created_at        TEXT NOT NULL
 );
 CREATE INDEX idx_ai_usage_project ON ai_usage_records(project_id, created_at);
+CREATE INDEX idx_ai_usage_task ON ai_usage_records(task_id);
+CREATE INDEX idx_ai_usage_provider ON ai_usage_records(provider_id);
 
 CREATE TABLE approvals (
     id            TEXT PRIMARY KEY,

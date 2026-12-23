@@ -39,7 +39,11 @@ Sumber kebenaran skema lengkap: `docs/petunjuk3.md` §11. Dokumen ini menjelaska
 
 ## 3. Skema per Domain (kolom kunci & keputusan desain)
 
-Semua entitas milik proyek memiliki `project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE` dan `created_at`/`updated_at TEXT NOT NULL` (kecuali disebut lain).
+Semua entitas milik proyek memiliki `project_id` (FK ke `projects(id)`; aturan hapus lihat §4). Timestamp disimpan sebagai TEXT UTC ISO 8601.
+
+- `updated_at` hanya ada pada tabel yang dapat diedit. Tabel append-only/log **tidak** memilikinya: `ai_messages`, `ai_task_events`, `ai_usage_records`, `approvals`, `architecture_chats`, `audit_logs`, `component_versions`, `context_packs`, `file_index`, `git_branches`, `git_commits`, `mcp_permissions`, `project_snapshots`, `rate_limit_events`, `schema_migrations`, `test_results`, `test_runs`, `ui_node_relationships`, `ui_versions`, `user_sessions`, `version_changes`.
+- Tabel tanpa `created_at` (memakai kolom waktu lain): `app_settings` (`updated_at`), `project_settings` (`updated_at`), `knowledge_index` (`updated_at`), `file_index` (`indexed_at`), `test_runs` (`started_at`), `test_results`, `approvals` (`requested_at`), `schema_migrations` (`applied_at`).
+- Seluruh kolom FK memiliki index yang diawali kolom FK tersebut (dijaga test `TestEveryForeignKeyColumnIsIndexed`, PRD §11.1).
 
 - **Auth**: `users.username` unik **tanpa membedakan huruf besar/kecil** (`COLLATE NOCASE UNIQUE`). `user_sessions.token_hash` unik (SHA-256 token; token asli tidak pernah disimpan). `rate_limit_events.event_type` ∈ `login_failed|login_locked`.
 - **Projects**: soft delete via `projects.deleted_at`; `status` ∈ `active|archived`. `project_folders`: maksimal **satu folder aktif per proyek** (partial unique index `WHERE is_active = 1`); `kind` ∈ `created|connected`; `is_network` menandai UNC/network drive.
@@ -57,7 +61,8 @@ Semua entitas milik proyek memiliki `project_id TEXT NOT NULL REFERENCES project
   `file_index` unik `(project_id, rel_path)`.
 - **Versioning**: `project_snapshots` menyimpan `snapshot_json`, `hash`, `note`, `author`, `app_version`. `version_changes.change_type` ∈ `added|removed|changed`. `audit_logs.project_id` nullable (`ON DELETE SET NULL`).
 - **Development**: `debug_logs.severity` ∈ `error|warning|info`; `source` ∈ `canvas|backend|ai|api|test|app`; `resolution_status` ∈ `open|resolved|ignored`. `test_runs.kind` ∈ `endpoint|unit|integration|e2e|build|lint|other`; `status` ∈ `running|passed|failed|error`. `test_results.status` ∈ `passed|failed|error|skipped`.
-- **Integration**: `mcp_servers` default `transport=http`, `host=127.0.0.1`, `port=34115`, `enabled=0` (nonaktif by default). `mcp_permissions.scopes` ∈ `read|read_write`; `project_id` NULL = semua proyek; `token_hash` unik.
+- **Integration**: `mcp_servers` default `transport=http`, `host=127.0.0.1`, `port=34115`, `enabled=0` (nonaktif by default). `mcp_permissions.scopes` ∈ `read|write|read_write` (`read` = hanya tool baca; `write` = hanya tool tulis; `read_write` = keduanya — PRD §10.1 memisahkan izin read/write); `project_id` NULL = semua proyek; `token_hash` unik. **Token MCP**: DB hanya menyimpan `token_hash` (SHA-256); token asli ditampilkan sekali ke pengguna dan bila perlu disimpan ulang oleh backend terenkripsi DPAPI di luar DB (bukan plaintext di SQLite). `external_integrations.project_id` nullable (NULL = integrasi global), `enabled` 0/1.
+- **Kolom lengkap tabel ringkas**: `design_components(id, project_id, component_key, name, category, description, html_template, css, tailwind_classes, spec_json, version, created_at, updated_at)`; `validation_rules(id, project_id, binding_id, endpoint_id, field, rule, value, message, created_at, updated_at)`; `response_schemas(id, project_id, endpoint_id, binding_id, name, schema_json, created_at, updated_at)`; `external_integrations(id, project_id, kind, name, config_json, enabled, created_at, updated_at)`.
 
 ## 4. Deletion Semantics (terimplementasi via FK/relasi)
 
@@ -65,7 +70,7 @@ Semua entitas milik proyek memiliki `project_id TEXT NOT NULL REFERENCES project
 |---|---|---|
 | user → projects | proyek dipertahankan | `projects.user_id ON DELETE SET NULL` |
 | user → user_sessions | terhapus | `ON DELETE CASCADE` |
-| project → ideas/requirements/stories/AC/decisions/chats/modules/diagrams/tokens/components/versions/pages/nodes/states/interactions/versions/endpoints/bindings/schemas/columns/rules/response schemas/ai sessions/messages/tasks/events/usage/approvals/context packs/knowledge/file_index/snapshots/version_changes/git_*/debug_logs/test_*/folders/settings | terhapus saat **purge** proyek | `ON DELETE CASCADE` |
+| project → ideas/requirements/stories/AC/decisions/chats/modules/diagrams/tokens/components/versions/pages/nodes/states/interactions/versions/endpoints/bindings/schemas/columns/rules/response schemas/ai agents/sessions/messages/tasks/events/usage/approvals/context packs/knowledge/file_index/snapshots/version_changes/git_*/debug_logs/test_*/folders/settings/external_integrations, dan `mcp_permissions` yang terikat proyek | terhapus saat **purge** proyek | `ON DELETE CASCADE` |
 | project → audit_logs | log dipertahankan | `audit_logs.project_id ON DELETE SET NULL` |
 | proyek soft delete | baris + anak tetap ada | `projects.deleted_at` (service sesi_05) |
 | ui_pages → ui_nodes | terhapus | `ON DELETE CASCADE` |
@@ -75,7 +80,8 @@ Semua entitas milik proyek memiliki `project_id TEXT NOT NULL REFERENCES project
 | design_components → component_versions; ui_pages → ui_versions | terhapus | `ON DELETE CASCADE` |
 | ai_sessions → ai_messages; ai_tasks → ai_task_events/approvals | terhapus | `ON DELETE CASCADE` |
 | ai_tasks → ai_usage_records/debug_logs/test_runs | dipertahankan | `ON DELETE SET NULL` |
-| ai_providers → ai_models; ai_providers → ai_sessions/tasks/usage | model terhapus; referensi jadi NULL | `CASCADE` / `SET NULL` |
+| ai_providers → ai_models | model terhapus | `ON DELETE CASCADE` |
+| ai_providers → ai_sessions/ai_usage_records | sesi & usage dipertahankan (`ai_tasks` tidak punya kolom `provider_id`) | `ON DELETE SET NULL` pada `provider_id` |
 | project_snapshots → version_changes | perubahan dipertahankan | `ON DELETE SET NULL` |
 | mcp_servers → mcp_permissions | terhapus | `ON DELETE CASCADE` |
 | test_runs → test_results | terhapus | `ON DELETE CASCADE` |
@@ -87,12 +93,13 @@ Catatan: data yang pernah ada masih tersimpan di file backup sampai backup dihap
 - `internal/db`:
   - `NewID() string` — UUID v4.
   - `NowUTC() string` — UTC RFC 3339.
-  - `(*DB).WithTx(ctx, fn func(*sql.Tx) error) error` — commit sukses; rollback saat error/panic (panic diteruskan).
-  - `MapError(err) error` — memetakan error SQLite ke `*apperr.Error`: unique/PK → `MF-DB-409`, FK → `MF-DB-422`, NOT NULL → `MF-DB-400`, busy/locked → `MF-DB-503`, lainnya → `MF-DB-500`; `*apperr.Error` diteruskan apa adanya; nil → nil.
+  - `(*DB).WithTx(ctx, fn func(*sql.Tx) error) error` — commit sukses; rollback saat error/panic (panic diteruskan). **Di dalam callback, gunakan `tx` (bukan `d`)** untuk semua query/exec — dengan `MaxOpenConns(1)`, memakai `d` di dalam transaksi berpotensi deadlock.
+  - `MapError(err) error` — memetakan error SQLite ke `*apperr.Error`: unique/PK, CHECK, dan trigger constraint → `MF-DB-409`, FK → `MF-DB-422`, NOT NULL → `MF-DB-400`, busy/locked → `MF-DB-503`, error database lainnya → `MF-DB-500` (detail `sqlite_code` = extended result code SQLite); `*apperr.Error` diteruskan apa adanya; nil → nil. `sql.ErrNoRows` tidak dipetakan — repository mengubah "tidak ditemukan" menjadi `apperr.CodeDBNotFound` (`MF-DB-404`) sesuai konteks.
   - `internal/db/dbtest.OpenTemp(t)` — DB sementara + migrasi penuh untuk test.
 - `internal/audit`:
   - `audit.Log(ctx, Execer, Entry{ProjectID, Actor, Action, EntityType, EntityID, Details})` — menerima `*sql.DB`, `*sql.Tx`, atau `*db.DB` (bisa ikut transaksi). Action wajib; Actor default `"user"`; `ProjectID` kosong = entri global.
   - `audit.List(ctx, Querier, Filter{ProjectID, Action, Limit})` — terbaru dulu; default limit 50, maks 500.
+  - **Rahasia dilarang** masuk `Entry.Details` (mis. nilai API key, token, password) — audit log tidak dienkripsi (PRD §14.4). Catat fakta perubahan (mis. `{"has_key": true}`), bukan nilainya.
 
 ## 6. Prinsip Query
 
@@ -109,6 +116,13 @@ Catatan: data yang pernah ada masih tersimpan di file backup sampai backup dihap
 ## 8. Menambah Migrasi
 
 1. Buat `internal/db/migrations/NNNN_nama.sql` (nomor berikutnya, additive).
-2. Tambahkan test yang memverifikasi tabel/constraint/perilaku baru di `internal/db/schema_test.go` (tulis dulu, lihat gagal).
+2. Tambahkan test yang memverifikasi tabel/constraint/perilaku baru di `internal/db/schema_test.go` (tulis dulu, lihat gagal). Ingat: setiap kolom FK baru wajib punya index yang diawali kolom tsb (`TestEveryForeignKeyColumnIsIndexed`).
 3. Jalankan `go test ./internal/db/...` dan `pwsh -File scripts/verify.ps1`.
 4. Perbarui tabel migrasi & skema di dokumen ini.
+
+## 9. Backup & Restore (ringkas — implementasi `internal/backup` di sesi_18)
+
+- Backup memakai `VACUUM INTO` (konsisten saat DB terbuka; bukan menyalin file DB/`-wal` langsung). `VACUUM INTO` mempertahankan rowid & hasil pencarian FTS5 external-content (diverifikasi pada review sesi_02).
+- Restore hanya saat startup/DB tertutup: buka backup read-only → `PRAGMA integrity_check` = `ok` → cek `schema_migrations` kompatibel → backup DB aktif dulu (`pre_restore`) → tutup koneksi → ganti file DB (+ hapus `-wal`/`-shm` lama) → buka + `Migrate`.
+- Jangan menimpa DB aktif sebelum validasi & backup aktif berhasil.
+- Rahasia tidak diekspor polos: `ai_providers.api_key_enc` terikat DPAPI user (setelah restore di mesin/user lain `has_key` dianggap tidak valid → pengguna mengisi ulang), `mcp_permissions.token_hash` tidak berguna tanpa token asli, `users.password_hash` tetap hash argon2id.
