@@ -148,34 +148,47 @@ func (a *App) recoverBinding(err *error, op string) {
 	}
 }
 
-// public menjalankan binding publik (tidak memerlukan sesi) dengan panic recovery.
-func (a *App) public(op string, fn func(ctx context.Context, meta *appmeta.Service, authSvc *auth.Service) error) (err error) {
+// public menjalankan binding publik (tidak memerlukan sesi).
+func (a *App) public(op string, fn func(ctx context.Context, meta *appmeta.Service, authSvc *auth.Service) error) error {
+	return a.runBinding(op, false, fn)
+}
+
+// protected menjalankan binding yang memerlukan sesi valid (auth guard).
+func (a *App) protected(op string, fn func(ctx context.Context, meta *appmeta.Service, authSvc *auth.Service) error) error {
+	return a.runBinding(op, true, fn)
+}
+
+// runBinding adalah satu-satunya boundary binding: panic recovery, auth guard
+// (bila protected), dan pencatatan error dengan correlation_id (PRD §14.4).
+func (a *App) runBinding(op string, requireAuth bool, fn func(ctx context.Context, meta *appmeta.Service, authSvc *auth.Service) error) (err error) {
 	defer a.recoverBinding(&err, op)
-	meta, authSvc, _, serr := a.services()
+
+	meta, authSvc, logger, serr := a.services()
 	if serr != nil {
-		return withCorrelation(serr)
+		return a.failBinding(serr, op, logger)
 	}
-	if ferr := fn(a.appCtx(), meta, authSvc); ferr != nil {
-		return withCorrelation(ferr)
+	ctx := a.appCtx()
+	if requireAuth {
+		if aerr := authSvc.RequireAuth(ctx); aerr != nil {
+			return a.failBinding(aerr, op, logger)
+		}
+	}
+	if ferr := fn(ctx, meta, authSvc); ferr != nil {
+		return a.failBinding(ferr, op, logger)
 	}
 	return nil
 }
 
-// protected menjalankan binding yang memerlukan sesi valid (auth guard) dengan panic recovery.
-func (a *App) protected(op string, fn func(ctx context.Context, meta *appmeta.Service, authSvc *auth.Service) error) (err error) {
-	defer a.recoverBinding(&err, op)
-	meta, authSvc, _, serr := a.services()
-	if serr != nil {
-		return withCorrelation(serr)
+// failBinding membungkus error dengan correlation_id baru dan mencatatnya ke
+// log sehingga ID di envelope dapat ditelusuri (message adalah pesan pengguna,
+// tidak pernah berisi rahasia).
+func (a *App) failBinding(err error, op string, logger *slog.Logger) error {
+	id := apperr.NewCorrelationID()
+	ae := apperr.From(err).WithCorrelation(id)
+	if logger != nil {
+		logger.Warn("binding error", "op", op, "code", ae.Code, "message", ae.Message, "correlation_id", id)
 	}
-	ctx := a.appCtx()
-	if aerr := authSvc.RequireAuth(ctx); aerr != nil {
-		return withCorrelation(aerr)
-	}
-	if ferr := fn(ctx, meta, authSvc); ferr != nil {
-		return withCorrelation(ferr)
-	}
-	return nil
+	return ae
 }
 
 // --- Binding publik: autentikasi ---
@@ -261,13 +274,4 @@ func (a *App) appCtx() context.Context {
 		return a.ctx
 	}
 	return context.Background()
-}
-
-// withCorrelation membungkus error menjadi *apperr.Error dengan correlation_id baru.
-func withCorrelation(err error) error {
-	if err == nil {
-		return nil
-	}
-	ae := apperr.From(err)
-	return ae.WithCorrelation(apperr.NewCorrelationID())
 }

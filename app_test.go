@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"myflow/internal/apperr"
@@ -138,4 +140,45 @@ func TestAuthFlowThroughBindings(t *testing.T) {
 func TestAuthStatusTypeIsAuthStatusResult(t *testing.T) {
 	// Memastikan binding AuthStatus mengembalikan tipe auth.StatusResult.
 	var _ auth.StatusResult
+}
+
+func appErrFrom(t *testing.T, err error) *apperr.Error {
+	t.Helper()
+	var ae *apperr.Error
+	if !errors.As(err, &ae) {
+		t.Fatalf("error bukan *apperr.Error: %T %v", err, err)
+	}
+	return ae
+}
+
+func TestBindingRecipeErrorsLogCorrelationID(t *testing.T) {
+	app := newTestApp(t)
+
+	// Binding terproteksi gagal (belum login) → MF-AUTH-401.
+	_, err := app.Health()
+	ae := appErrFrom(t, err)
+	if ae.CorrelationID == "" {
+		t.Fatal("error envelope harus memuat correlation_id")
+	}
+
+	app.mu.Lock()
+	logFile := app.cfg.LogFile
+	app.mu.Unlock()
+
+	logBytes, rerr := os.ReadFile(logFile)
+	if rerr != nil {
+		t.Fatalf("baca log: %v", rerr)
+	}
+	found := false
+	for _, line := range strings.Split(string(logBytes), "\n") {
+		if strings.Contains(line, `"correlation_id":"`+ae.CorrelationID+`"`) &&
+			strings.Contains(line, `"op":"Health"`) &&
+			strings.Contains(line, `"code":"`+apperr.CodeAuthUnauthorized+`"`) {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("log tidak memuat entri error binding dengan correlation_id %s (op Health)", ae.CorrelationID)
+	}
 }
