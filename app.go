@@ -2,19 +2,22 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 
 	"myflow/internal/apperr"
 	"myflow/internal/appmeta"
+	"myflow/internal/auth"
 	"myflow/internal/config"
 	"myflow/internal/db"
 	"myflow/internal/logging"
 )
 
 // App adalah struct yang di-bind ke Wails. Binding harus tipis: seluruh logic
-// berada di paket internal.
+// berada di paket internal. Semua binding sensitif melewati requireAuth (PRD §13.2).
 type App struct {
 	ctx context.Context
 
@@ -25,6 +28,7 @@ type App struct {
 	logClose io.Closer
 	database *db.DB
 	meta     *appmeta.Service
+	auth     *auth.Service
 }
 
 // NewApp membuat App baru (belum diinisialisasi).
@@ -80,14 +84,24 @@ func (a *App) init() error {
 		return err
 	}
 
-	ctx := a.ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx := a.appCtx()
 	if _, err := database.Migrate(ctx); err != nil {
 		_ = database.Close()
 		_ = closer.Close()
 		return err
+	}
+
+	meta := appmeta.New(database, cfg, logger)
+	authSvc := auth.New(database, auth.Options{
+		SessionFile: cfg.SessionFile,
+		Logger:      logger,
+		Settings:    meta,
+	})
+	if err := authSvc.Configure(ctx); err != nil {
+		logger.Warn("gagal membaca konfigurasi sesi", "error", err.Error())
+	}
+	if err := authSvc.RestoreSession(ctx); err != nil {
+		logger.Warn("gagal memulihkan sesi", "error", err.Error())
 	}
 
 	a.mu.Lock()
@@ -95,72 +109,150 @@ func (a *App) init() error {
 	a.logger = logger
 	a.logClose = closer
 	a.database = database
-	a.meta = appmeta.New(database, cfg, logger)
+	a.meta = meta
+	a.auth = authSvc
 	a.initErr = nil
 	a.mu.Unlock()
 
-	logger.Info("myflow started", "db_path", cfg.DBPath, "dev", false)
+	logger.Info("myflow started", "db_path", cfg.DBPath)
 	return nil
 }
 
-// ready memastikan inisialisasi berhasil dan mengembalikan service utama.
-func (a *App) ready() (*appmeta.Service, *slog.Logger, error) {
+// services memastikan inisialisasi berhasil dan mengembalikan service utama.
+func (a *App) services() (*appmeta.Service, *auth.Service, *slog.Logger, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.initErr != nil {
-		return nil, nil, apperr.Wrap(apperr.CodeAppInternal, "aplikasi gagal diinisialisasi", a.initErr)
+		return nil, nil, nil, apperr.Wrap(apperr.CodeAppInternal, "aplikasi gagal diinisialisasi", a.initErr)
 	}
-	if a.meta == nil {
-		return nil, nil, apperr.New(apperr.CodeAppInternal, "aplikasi belum diinisialisasi")
+	if a.meta == nil || a.auth == nil {
+		return nil, nil, nil, apperr.New(apperr.CodeAppInternal, "aplikasi belum diinisialisasi")
 	}
-	return a.meta, a.logger, nil
+	return a.meta, a.auth, a.logger, nil
 }
 
-// Health memeriksa kesehatan aplikasi. Binding publik.
-func (a *App) Health() (appmeta.HealthResult, error) {
-	meta, _, err := a.ready()
-	if err != nil {
-		return appmeta.HealthResult{}, withCorrelation(err)
+// recoverBinding mengubah panic di boundary binding menjadi error envelope
+// MF-APP-500 dan mencatatnya ke log (PRD §14.4).
+func (a *App) recoverBinding(err *error, op string) {
+	r := recover()
+	if r == nil {
+		return
 	}
-	return meta.Health(a.appCtx()), nil
+	id := apperr.NewCorrelationID()
+	*err = apperr.New(apperr.CodeAppInternal, "Terjadi kesalahan internal").WithCorrelation(id)
+	a.mu.Lock()
+	logger := a.logger
+	a.mu.Unlock()
+	if logger != nil {
+		logger.Error("panic di binding", "op", op, "correlation_id", id, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+	}
+}
+
+// public menjalankan binding publik (tidak memerlukan sesi) dengan panic recovery.
+func (a *App) public(op string, fn func(ctx context.Context, meta *appmeta.Service, authSvc *auth.Service) error) (err error) {
+	defer a.recoverBinding(&err, op)
+	meta, authSvc, _, serr := a.services()
+	if serr != nil {
+		return withCorrelation(serr)
+	}
+	if ferr := fn(a.appCtx(), meta, authSvc); ferr != nil {
+		return withCorrelation(ferr)
+	}
+	return nil
+}
+
+// protected menjalankan binding yang memerlukan sesi valid (auth guard) dengan panic recovery.
+func (a *App) protected(op string, fn func(ctx context.Context, meta *appmeta.Service, authSvc *auth.Service) error) (err error) {
+	defer a.recoverBinding(&err, op)
+	meta, authSvc, _, serr := a.services()
+	if serr != nil {
+		return withCorrelation(serr)
+	}
+	ctx := a.appCtx()
+	if aerr := authSvc.RequireAuth(ctx); aerr != nil {
+		return withCorrelation(aerr)
+	}
+	if ferr := fn(ctx, meta, authSvc); ferr != nil {
+		return withCorrelation(ferr)
+	}
+	return nil
+}
+
+// --- Binding publik: autentikasi ---
+
+// AuthStatus mengembalikan status setup/autentikasi. Publik.
+func (a *App) AuthStatus() (res auth.StatusResult, err error) {
+	err = a.public("AuthStatus", func(ctx context.Context, _ *appmeta.Service, authSvc *auth.Service) error {
+		var e error
+		res, e = authSvc.Status(ctx)
+		return e
+	})
+	return res, err
+}
+
+// AuthSetup membuat akun lokal pertama dan langsung login. Publik (hanya saat belum ada akun).
+func (a *App) AuthSetup(username, password string) (res auth.StatusResult, err error) {
+	err = a.public("AuthSetup", func(ctx context.Context, _ *appmeta.Service, authSvc *auth.Service) error {
+		var e error
+		res, e = authSvc.Setup(ctx, username, password)
+		return e
+	})
+	return res, err
+}
+
+// AuthLogin memverifikasi kredensial dan membuat sesi. Publik.
+func (a *App) AuthLogin(username, password string) (res auth.StatusResult, err error) {
+	err = a.public("AuthLogin", func(ctx context.Context, _ *appmeta.Service, authSvc *auth.Service) error {
+		var e error
+		res, e = authSvc.Login(ctx, username, password)
+		return e
+	})
+	return res, err
+}
+
+// AuthLogout mengakhiri sesi aktif. Publik (idempoten).
+func (a *App) AuthLogout() (err error) {
+	return a.public("AuthLogout", func(ctx context.Context, _ *appmeta.Service, authSvc *auth.Service) error {
+		return authSvc.Logout(ctx)
+	})
+}
+
+// --- Binding terproteksi (wajib sesi valid) ---
+
+// Health memeriksa kesehatan aplikasi.
+func (a *App) Health() (res appmeta.HealthResult, err error) {
+	err = a.protected("Health", func(ctx context.Context, meta *appmeta.Service, _ *auth.Service) error {
+		res = meta.Health(ctx)
+		return nil
+	})
+	return res, err
 }
 
 // GetAppInfo mengembalikan informasi aplikasi.
-func (a *App) GetAppInfo() (appmeta.AppInfo, error) {
-	meta, _, err := a.ready()
-	if err != nil {
-		return appmeta.AppInfo{}, withCorrelation(err)
-	}
-	info, err := meta.Info(a.appCtx())
-	if err != nil {
-		return appmeta.AppInfo{}, withCorrelation(err)
-	}
-	return info, nil
+func (a *App) GetAppInfo() (info appmeta.AppInfo, err error) {
+	err = a.protected("GetAppInfo", func(ctx context.Context, meta *appmeta.Service, _ *auth.Service) error {
+		var e error
+		info, e = meta.Info(ctx)
+		return e
+	})
+	return info, err
 }
 
 // GetSetting membaca nilai setting global.
-func (a *App) GetSetting(key string) (string, error) {
-	meta, _, err := a.ready()
-	if err != nil {
-		return "", withCorrelation(err)
-	}
-	value, err := meta.GetSetting(a.appCtx(), key)
-	if err != nil {
-		return "", withCorrelation(err)
-	}
-	return value, nil
+func (a *App) GetSetting(key string) (value string, err error) {
+	err = a.protected("GetSetting", func(ctx context.Context, meta *appmeta.Service, _ *auth.Service) error {
+		var e error
+		value, e = meta.GetSetting(ctx, key)
+		return e
+	})
+	return value, err
 }
 
 // SetSetting menyimpan nilai setting global.
-func (a *App) SetSetting(key, value string) error {
-	meta, _, err := a.ready()
-	if err != nil {
-		return withCorrelation(err)
-	}
-	if err := meta.SetSetting(a.appCtx(), key, value); err != nil {
-		return withCorrelation(err)
-	}
-	return nil
+func (a *App) SetSetting(key, value string) (err error) {
+	return a.protected("SetSetting", func(ctx context.Context, meta *appmeta.Service, _ *auth.Service) error {
+		return meta.SetSetting(ctx, key, value)
+	})
 }
 
 // appCtx mengembalikan context aplikasi (fallback Background).

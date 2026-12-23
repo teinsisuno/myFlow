@@ -6,7 +6,7 @@ Legenda: `PENDING` · `IN_PROGRESS` · `DONE` · `BLOCKED`
 |---|---|---|---|---|
 | 01 | `sesi_01_engineering_foundation.md` | DONE | 2026-12-24 | Fondasi Wails v2+Vue 3+TS+Tailwind v4; config/logging/redaksi/apperr; SQLite modernc + migration runner (`0001_init`); `appmeta` + binding Health/GetAppInfo/GetSetting/SetSetting; CI; docs; `scripts/verify.ps1` lulus; `wails build` → `build/bin/myflow.exe`; smoke test OK |
 | 02 | `sesi_02_database_schema.md` | DONE | 2026-12-24 | Migrasi 0002–0013 (56 tabel + FTS5 `knowledge_fts` + trigger; semua FK ber-index); `db.WithTx/NewID/MapError`, `dbtest.OpenTemp`; paket `internal/audit`; 49 test Go lulus; docs/database.md diperbarui; verify + smoke OK |
-| 03 | `sesi_03_auth_session.md` | PENDING | — | — |
+| 03 | `sesi_03_auth_session.md` | DONE | 2026-12-24 | `internal/secure` DPAPI (crypt32); `internal/auth` argon2id PHC + service sesi backend (token DPAPI di `session.bin`, DB hash-only), rate limit 5/60dtk & 10/15mnt, idle 8j absolut 7h konfigurabel; guard binding `public`/`protected` + panic recovery; UI SetupView/LoginView + string id.ts; audit; test Go + 7 Vitest auth lulus |
 | 04 | `sesi_04_app_shell.md` | PENDING | — | — |
 | 05 | `sesi_05_projects_dashboard.md` | PENDING | — | — |
 | 06 | `sesi_06_idea_requirements.md` | PENDING | — | — |

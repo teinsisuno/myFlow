@@ -51,3 +51,24 @@ export namespace appmeta {
 
 }
 
+export namespace auth {
+	
+	export class StatusResult {
+	    needsSetup: boolean;
+	    authenticated: boolean;
+	    username: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StatusResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.needsSetup = source["needsSetup"];
+	        this.authenticated = source["authenticated"];
+	        this.username = source["username"];
+	    }
+	}
+
+}
+
