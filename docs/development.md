@@ -1,0 +1,94 @@
+# Panduan Pengembangan MyFlow
+
+## Prasyarat (terverifikasi di mesin pengembangan)
+
+| Tool | Versi terpasang | Lokasi / catatan |
+|---|---|---|
+| Go | 1.27.1 | PATH |
+| Node / npm | v24.21.0 / 11.19.0 | PATH |
+| Git | 2.55.0 | PATH |
+| Wails CLI | v2.17.4 | `%USERPROFILE%\go\bin\wails.exe` — install: `go install github.com/wailsapp/wails/v2/cmd/wails@latest` |
+| C compiler | MSYS2 UCRT64 gcc | `C:\msys64\ucrt64\bin` (belum di PATH global; script `verify.ps1` menambahkannya) |
+| WebView2 Runtime | 159.x | terpasang di Windows |
+
+Environment `CGO_ENABLED` default `0`; kode aplikasi tidak memakai CGO (SQLite memakai `modernc.org/sqlite`).
+
+## Perintah
+
+```powershell
+# Verifikasi lengkap (gofmt, go vet, go test, Vitest, npm build, wails build)
+pwsh -File scripts/verify.ps1
+
+# Hanya quality gate (tanpa build)
+pwsh -File scripts/verify.ps1 -SkipBuild
+
+# Development dengan hot reload (frontend + backend)
+wails dev
+
+# Build release Windows → build/bin/myflow.exe
+wails build
+
+# Test Go saja
+go test ./...
+
+# Test frontend saja
+cd frontend; npm run test:unit -- --run
+
+# Regenerate binding Wails (frontend/wailsjs)
+wails generate module
+```
+
+Jika `wails` atau `gcc` tidak dikenali di shell saat ini:
+
+```powershell
+$env:Path = "$env:USERPROFILE\go\bin;C:\msys64\ucrt64\bin;$env:Path"
+```
+
+## Environment Variable
+
+| Variable | Fungsi |
+|---|---|
+| `MYFLOW_DATA_DIR` | Override root data (default `%LOCALAPPDATA%\MyFlow`). Dipakai untuk dev/test agar tidak mengotori data pengguna. |
+
+Contoh dev dengan data terpisah:
+
+```powershell
+$env:MYFLOW_DATA_DIR = "G:\uranop.id\myFlow\.devdata"
+wails dev
+```
+
+## Struktur Data Saat Runtime
+
+```text
+<root>/
+├── data/myflow.db        SQLite (WAL: -wal, -shm)
+├── logs/myflow.log       rotasi 5 MB × 5 (myflow.log.1 … .4)
+├── backups/              backup DB (sesi_18)
+└── config/session.bin    token sesi terenkripsi DPAPI (sesi_03)
+```
+
+## Menambah Migrasi
+
+Lihat `docs/database.md` §2. Ringkas: tambah `internal/db/migrations/NNNN_nama.sql`, jalankan `go test ./internal/db/...`, perbarui `docs/database.md`.
+
+## Binding Wails
+
+- Metode publik pada `*App` di `app.go` otomatis menjadi binding di `frontend/wailsjs/go/main/App.js` (generated saat `wails build` / `wails generate module`).
+- Jangan edit `frontend/wailsjs` manual.
+- Frontend mengimpor binding: `import { Health } from '../wailsjs/go/main/App'` (dari `src/`) dan menormalkan error via `lib/api.ts`.
+
+## E2E Playwright (mulai sesi_05)
+
+- Frontend dijalankan lewat Vite dev server (`npm run dev`), binding `window.go` di-mock lewat `page.addInitScript`.
+- Jalankan: `cd frontend; npm run test:e2e` (akan ditambahkan di sesi_05).
+
+## CI
+
+`.github/workflows/ci.yml` (windows-latest): gofmt/vet/test, npm ci + Vitest, `wails build`. Release pipeline ditambahkan di sesi_19.
+
+## Catatan Verifikasi Toolchain (sesi 01, 2026-12-24)
+
+- `wails doctor` (v2.17.4) → **SUCCESS — Your system is ready for Wails development!** WebView2 159.0.4402.78, Node 24.21.0, npm 11.19.0, NSIS tersedia (opsional, dipakai sesi_19), upx opsional tidak dipakai.
+- `wails build` → `build/bin/myflow.exe` (±18.8 MB) berhasil dalam ±18–20 detik; binding dibuat ke `frontend/wailsjs/`.
+- Smoke test: `MYFLOW_DATA_DIR=<folder uji> build/bin/myflow.exe` → proses hidup, WebView2 environment dibuat, log `myflow started` tertulis di `<folder uji>/logs/myflow.log`, database `<folder uji>/data/myflow.db` (+ `-wal`, `-shm`) terbentuk, folder `backups/` & `config/` dibuat; proses dihentikan dengan `taskkill` (WM_CLOSE) tanpa error.
+- Versi dependency FE terkunci di `frontend/package-lock.json` (saat ini: Vue 3.5.x, Vue Router 5.x, Pinia 4.x, vue-i18n 11.x, Vite 8.x, Vitest 5.x, Tailwind CSS 4.3.x, TypeScript 6.x). Sesi berikutnya harus memakai API yang sesuai versi tersebut.

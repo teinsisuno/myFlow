@@ -1,0 +1,25 @@
+# Status Pengerjaan Sesi
+
+Legenda: `PENDING` · `IN_PROGRESS` · `DONE` · `BLOCKED`
+
+| # | Sesi | Status | Tanggal | Catatan |
+|---|---|---|---|---|
+| 01 | `sesi_01_engineering_foundation.md` | DONE | 2026-12-24 | Fondasi Wails v2+Vue 3+TS+Tailwind v4; config/logging/redaksi/apperr; SQLite modernc + migration runner (`0001_init`); `appmeta` + binding Health/GetAppInfo/GetSetting/SetSetting; CI; docs; `scripts/verify.ps1` lulus; `wails build` → `build/bin/myflow.exe`; smoke test OK |
+| 02 | `sesi_02_database_schema.md` | PENDING | — | — |
+| 03 | `sesi_03_auth_session.md` | PENDING | — | — |
+| 04 | `sesi_04_app_shell.md` | PENDING | — | — |
+| 05 | `sesi_05_projects_dashboard.md` | PENDING | — | — |
+| 06 | `sesi_06_idea_requirements.md` | PENDING | — | — |
+| 07 | `sesi_07_knowledge_architecture.md` | PENDING | — | — |
+| 08 | `sesi_08_design_system.md` | PENDING | — | — |
+| 09 | `sesi_09_ui_pages_canvas.md` | PENDING | — | — |
+| 10 | `sesi_10_ui_debug_mode.md` | PENDING | — | — |
+| 11 | `sesi_11_backend_wiring.md` | PENDING | — | — |
+| 12 | `sesi_12_ai_providers_context.md` | PENDING | — | — |
+| 13 | `sesi_13_ai_tasks_permissions.md` | PENDING | — | — |
+| 14 | `sesi_14_ai_features.md` | PENDING | — | — |
+| 15 | `sesi_15_git_versioning.md` | PENDING | — | — |
+| 16 | `sesi_16_native_agent.md` | PENDING | — | — |
+| 17 | `sesi_17_mcp_local_api_opencode.md` | PENDING | — | — |
+| 18 | `sesi_18_import_export_backup.md` | PENDING | — | — |
+| 19 | `sesi_19_production_hardening.md` | PENDING | — | — |

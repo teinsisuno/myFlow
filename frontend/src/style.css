@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+/*
+ * Token MyFlow (PRD §12.2). Token aplikasi (--mf-*) dipisahkan dari token
+ * proyek yang dikelola di menu Design System.
+ */
+:root {
+  --mf-bg-app: #0f172a;
+  --mf-bg-surface: #1e293b;
+  --mf-bg-canvas: #ffffff;
+  --mf-border: #334155;
+  --mf-text: #f1f5f9;
+  --mf-text-muted: #94a3b8;
+  --mf-primary: #3b82f6;
+  --mf-inspect: #f59e0b;
+  --mf-danger: #ef4444;
+  --mf-success: #10b981;
+
+  --mf-sidebar-width: 240px;
+  --mf-header-height: 48px;
+  --mf-drawer-width: 380px;
+
+  --mf-font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mf-font-mono: "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+}
+
+:root[data-theme="light"] {
+  --mf-bg-app: #f8fafc;
+  --mf-bg-surface: #ffffff;
+  --mf-bg-canvas: #ffffff;
+  --mf-border: #e2e8f0;
+  --mf-text: #0f172a;
+  --mf-text-muted: #475569;
+}
+
+@theme inline {
+  --color-mf-app: var(--mf-bg-app);
+  --color-mf-surface: var(--mf-bg-surface);
+  --color-mf-canvas: var(--mf-bg-canvas);
+  --color-mf-border: var(--mf-border);
+  --color-mf-text: var(--mf-text);
+  --color-mf-muted: var(--mf-text-muted);
+  --color-mf-primary: var(--mf-primary);
+  --color-mf-inspect: var(--mf-inspect);
+  --color-mf-danger: var(--mf-danger);
+  --color-mf-success: var(--mf-success);
+  --font-sans: var(--mf-font-sans);
+  --font-mono: var(--mf-font-mono);
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--mf-bg-app);
+  color: var(--mf-text);
+  font-family: var(--mf-font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #475569;
+  border-radius: 999px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--mf-primary);
+  outline-offset: 2px;
+}
