@@ -60,7 +60,7 @@ Vue lib/api.ts: toApiError() → ApiError { code, message, details, correlationI
 | `internal/logging` | slog JSON, rotasi file, redaksi rahasia | 01 |
 | `internal/db` | Koneksi SQLite + pragma + migration runner + migrasi ter-embed | 01+ |
 | `internal/appmeta` | Info aplikasi, health, `app_settings` | 01+ |
-| `internal/audit` | Audit log | 02 |
+| `internal/audit` | Audit log (`audit.Log`, `audit.List`) | 02 |
 | `internal/secure` | DPAPI secret store | 03 |
 | `internal/auth` | Setup, login, sesi, rate limit | 03 |
 | `internal/projects` | Proyek, template, folder workspace | 05 |

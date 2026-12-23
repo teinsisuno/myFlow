@@ -1,43 +1,114 @@
 # Database MyFlow
 
-Sumber kebenaran skema lengkap: `docs/petunjuk3.md` §11. Dokumen ini menjelaskan implementasi dan aturan operasionalnya.
+Sumber kebenaran skema lengkap: `docs/petunjuk3.md` §11. Dokumen ini menjelaskan implementasi dan aturan operasionalnya (diperbarui sesi 02).
 
 ## 1. Lokasi & Koneksi
 
 - File DB: `%LOCALAPPDATA%\MyFlow\data\myflow.db` (override `MYFLOW_DATA_DIR`).
-- Driver: `modernc.org/sqlite` (pure Go, tanpa CGO).
+- Driver: `modernc.org/sqlite` (pure Go, tanpa CGO; FTS5 tersedia).
 - Pragma setiap koneksi (`internal/db.Open`):
   - `foreign_keys = ON`
   - `journal_mode = WAL`
   - `busy_timeout = 5000`
   - `synchronous = NORMAL`
 - `MaxOpenConns(1)` — SQLite satu penulis; hindari `SQLITE_BUSY`.
-- Timestamp: UTC ISO 8601 (`2026-01-02T15:04:05Z`, `db.NowUTC()`). ID: UUID v4 (`db.NewID()` — mulai sesi_02).
+- Timestamp: UTC ISO 8601 (`db.NowUTC()` → `2026-01-02T15:04:05Z`). ID: UUID v4 (`db.NewID()`).
 
 ## 2. Migrasi
 
 - File SQL bernomor 4 digit di `internal/db/migrations/NNNN_nama.sql`, di-embed ke binary.
-- Runner (`DB.Migrate`) membuat tabel `schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`, lalu menjalankan setiap migrasi yang belum diterapkan **dalam satu transaksi** per file.
-- Migrasi harus **additive & idempotent-friendly**: jangan menghapus kolom/tabel yang sudah dipakai; perubahan destruktif butuh migrasi baru yang disetujui (protected action, PRD §7.1).
-- Menambah migrasi: buat `0002_*.sql` dst, tambahkan test yang memverifikasi tabel/constraint baru. Jangan mengubah file migrasi yang sudah dirilis.
+- Runner (`DB.Migrate`) membuat `schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`, lalu menjalankan setiap migrasi yang belum diterapkan **dalam satu transaksi** per file (multi-statement didukung driver modernc).
+- Migrasi additive: jangan mengubah file yang sudah dirilis; jangan menghapus kolom/tabel yang sudah dipakai tanpa persetujuan (protected action).
 - Saat startup (`App.startup`), `Migrate` dijalankan otomatis.
-- Migrasi saat ini:
-  - `0001_init.sql` — `app_settings(key, value_json, updated_at)`.
 
-## 3. Prinsip Query
+| Versi | File | Isi |
+|---|---|---|
+| 0001 | `0001_init.sql` | `app_settings` |
+| 0002 | `0002_auth.sql` | `users`, `user_sessions`, `rate_limit_events` |
+| 0003 | `0003_projects.sql` | `project_templates`, `projects`, `project_settings`, `project_folders` |
+| 0004 | `0004_requirements.sql` | `project_ideas`, `requirements`, `user_stories`, `acceptance_criteria` |
+| 0005 | `0005_architecture.sql` | `architecture_chats`, `architecture_decisions`, `architecture_modules`, `architecture_diagrams` |
+| 0006 | `0006_design.sql` | `design_tokens`, `design_components`, `component_versions` |
+| 0007 | `0007_uiux.sql` | `ui_pages`, `ui_nodes`, `ui_node_relationships`, `ui_interactions`, `ui_states`, `ui_versions` |
+| 0008 | `0008_backend.sql` | `api_endpoints`, `database_schemas`, `database_columns`, `backend_bindings`, `validation_rules`, `response_schemas` |
+| 0009 | `0009_ai.sql` | `ai_providers`, `ai_models`, `ai_agent_configs`, `ai_sessions`, `ai_messages`, `ai_tasks`, `ai_task_events`, `ai_usage_records`, `approvals`, `context_packs` |
+| 0010 | `0010_knowledge.sql` | `knowledge_index`, `knowledge_fts` (FTS5) + trigger sinkronisasi, `file_index` |
+| 0011 | `0011_versioning.sql` | `project_snapshots`, `version_changes`, `audit_logs` |
+| 0012 | `0012_development.sql` | `git_repositories`, `git_branches`, `git_commits`, `debug_logs`, `test_runs`, `test_results` |
+| 0013 | `0013_integration.sql` | `mcp_servers`, `mcp_permissions`, `external_integrations` |
+
+## 3. Skema per Domain (kolom kunci & keputusan desain)
+
+Semua entitas milik proyek memiliki `project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE` dan `created_at`/`updated_at TEXT NOT NULL` (kecuali disebut lain).
+
+- **Auth**: `users.username` unik **tanpa membedakan huruf besar/kecil** (`COLLATE NOCASE UNIQUE`). `user_sessions.token_hash` unik (SHA-256 token; token asli tidak pernah disimpan). `rate_limit_events.event_type` ∈ `login_failed|login_locked`.
+- **Projects**: soft delete via `projects.deleted_at`; `status` ∈ `active|archived`. `project_folders`: maksimal **satu folder aktif per proyek** (partial unique index `WHERE is_active = 1`); `kind` ∈ `created|connected`; `is_network` menandai UNC/network drive.
+- **Requirements**: `project_ideas` satu baris per proyek (`project_id UNIQUE`), berisi 4 field wajib + field tambahan PRD §4.3. `requirements.kind` ∈ `functional|nonfunctional|constraint|assumption|risk|scope`; `requirements`/`user_stories`/`acceptance_criteria` memakai `status` ∈ `draft|approved|rejected|superseded`, `source` ∈ `user|ai`, `version`. Kolom AC: `given_text`, `when_text`, `then_text` (mewakili given/when/then — `WHEN` keyword SQL).
+- **Architecture**: `architecture_decisions.decision_code` unik per proyek (`ADR-001`, …); `status` ∈ `draft|approved|locked|superseded`; `approved_at`, `locked_at`. `architecture_chats.session_id` merujuk `ai_sessions.id` tanpa FK (urutan migrasi; divalidasi service).
+- **Design**: `design_tokens` unik `(project_id, token_key)`; `category` ∈ `color|typography|spacing|radius|shadow|breakpoint|layout`. `design_components.component_key` unik per proyek (`ds-<type>-<variant>-<nnn>`); `component_versions` unik `(component_id, version)`.
+- **UI/UX**: `ui_pages.route` unik per proyek hanya untuk route **non-kosong** (partial unique index; banyak draft boleh route `''`). `ui_pages.html` menyimpan HTML terbaru; versi penuh di `ui_versions` (unik `(page_id, version)`). `ui_nodes` unik `(project_id, node_key)`; `parent_id` self-FK `ON DELETE SET NULL`. `ui_states.state` ∈ 9 state PRD §4.6, unik `(node_id, state)`. `ui_interactions.effect_type` bebas (divalidasi service).
+- **Backend**: `api_endpoints` unik `(project_id, method, route)`; `status` ∈ `draft|locked`. `backend_bindings.node_id` FK `ui_nodes` (CASCADE); `endpoint_id` FK `api_endpoints` (SET NULL); `status` ∈ `draft|locked`. `database_columns.is_locked`, `nullable` boolean 0/1; unik `(schema_id, column_name)`.
+- **AI**: `ai_providers.kind` ∈ `openai|anthropic|deepseek|openrouter|ollama|openai_compatible`; `api_key_enc BLOB` (DPAPI) + `has_key`. `ai_models.context_budget` default 16000; `supports_json_schema` 0/1. `ai_tasks.status` ∈ `queued|running|waiting_approval|completed|failed|cancelled|interrupted`; `engine` ∈ `native|opencode|assistant`; kolom `context_hash`, `context_json`, `changed_files_json`, `command_history_json`, `test_results_json`, `final_summary`, `error_json`. `ai_task_events` unik `(task_id, seq)`. `approvals.status` ∈ `pending|approved|denied|expired`; `action_hash` + `expires_at`. `context_packs` menyimpan konteks & hash.
+- **Knowledge**: `knowledge_index` unik `(project_id, entity_type, entity_id)`. `knowledge_fts` = FTS5 external-content (`content='knowledge_index'`, tokenizer `unicode61`) dengan trigger `knowledge_index_ai/ad/au` yang menjaga sinkronisasi insert/update/delete. Pencarian:
+  ```sql
+  SELECT k.* FROM knowledge_fts f JOIN knowledge_index k ON k.rowid = f.rowid
+  WHERE knowledge_fts MATCH ? AND k.project_id = ? ORDER BY bm25(knowledge_fts) LIMIT ?;
+  ```
+  `file_index` unik `(project_id, rel_path)`.
+- **Versioning**: `project_snapshots` menyimpan `snapshot_json`, `hash`, `note`, `author`, `app_version`. `version_changes.change_type` ∈ `added|removed|changed`. `audit_logs.project_id` nullable (`ON DELETE SET NULL`).
+- **Development**: `debug_logs.severity` ∈ `error|warning|info`; `source` ∈ `canvas|backend|ai|api|test|app`; `resolution_status` ∈ `open|resolved|ignored`. `test_runs.kind` ∈ `endpoint|unit|integration|e2e|build|lint|other`; `status` ∈ `running|passed|failed|error`. `test_results.status` ∈ `passed|failed|error|skipped`.
+- **Integration**: `mcp_servers` default `transport=http`, `host=127.0.0.1`, `port=34115`, `enabled=0` (nonaktif by default). `mcp_permissions.scopes` ∈ `read|read_write`; `project_id` NULL = semua proyek; `token_hash` unik.
+
+## 4. Deletion Semantics (terimplementasi via FK/relasi)
+
+| Relasi | Perilaku | Implementasi |
+|---|---|---|
+| user → projects | proyek dipertahankan | `projects.user_id ON DELETE SET NULL` |
+| user → user_sessions | terhapus | `ON DELETE CASCADE` |
+| project → ideas/requirements/stories/AC/decisions/chats/modules/diagrams/tokens/components/versions/pages/nodes/states/interactions/versions/endpoints/bindings/schemas/columns/rules/response schemas/ai sessions/messages/tasks/events/usage/approvals/context packs/knowledge/file_index/snapshots/version_changes/git_*/debug_logs/test_*/folders/settings | terhapus saat **purge** proyek | `ON DELETE CASCADE` |
+| project → audit_logs | log dipertahankan | `audit_logs.project_id ON DELETE SET NULL` |
+| proyek soft delete | baris + anak tetap ada | `projects.deleted_at` (service sesi_05) |
+| ui_pages → ui_nodes | terhapus | `ON DELETE CASCADE` |
+| ui_nodes → ui_interactions/ui_states/ui_node_relationships/backend_bindings | terhapus | `ON DELETE CASCADE` |
+| ui_nodes.parent_id | anak tetap ada, parent jadi NULL | `ON DELETE SET NULL` |
+| backend_bindings.endpoint_id | binding tetap ada | `ON DELETE SET NULL` |
+| design_components → component_versions; ui_pages → ui_versions | terhapus | `ON DELETE CASCADE` |
+| ai_sessions → ai_messages; ai_tasks → ai_task_events/approvals | terhapus | `ON DELETE CASCADE` |
+| ai_tasks → ai_usage_records/debug_logs/test_runs | dipertahankan | `ON DELETE SET NULL` |
+| ai_providers → ai_models; ai_providers → ai_sessions/tasks/usage | model terhapus; referensi jadi NULL | `CASCADE` / `SET NULL` |
+| project_snapshots → version_changes | perubahan dipertahankan | `ON DELETE SET NULL` |
+| mcp_servers → mcp_permissions | terhapus | `ON DELETE CASCADE` |
+| test_runs → test_results | terhapus | `ON DELETE CASCADE` |
+
+Catatan: data yang pernah ada masih tersimpan di file backup sampai backup dihapus/kedaluwarsa (PRD §11.4).
+
+## 5. Helper & Paket
+
+- `internal/db`:
+  - `NewID() string` — UUID v4.
+  - `NowUTC() string` — UTC RFC 3339.
+  - `(*DB).WithTx(ctx, fn func(*sql.Tx) error) error` — commit sukses; rollback saat error/panic (panic diteruskan).
+  - `MapError(err) error` — memetakan error SQLite ke `*apperr.Error`: unique/PK → `MF-DB-409`, FK → `MF-DB-422`, NOT NULL → `MF-DB-400`, busy/locked → `MF-DB-503`, lainnya → `MF-DB-500`; `*apperr.Error` diteruskan apa adanya; nil → nil.
+  - `internal/db/dbtest.OpenTemp(t)` — DB sementara + migrasi penuh untuk test.
+- `internal/audit`:
+  - `audit.Log(ctx, Execer, Entry{ProjectID, Actor, Action, EntityType, EntityID, Details})` — menerima `*sql.DB`, `*sql.Tx`, atau `*db.DB` (bisa ikut transaksi). Action wajib; Actor default `"user"`; `ProjectID` kosong = entri global.
+  - `audit.List(ctx, Querier, Filter{ProjectID, Action, Limit})` — terbaru dulu; default limit 50, maks 500.
+
+## 6. Prinsip Query
 
 - Selalu parameterized (`?`), jangan interpolasi string.
 - Selalu filter `project_id` untuk entitas milik proyek (isolasi proyek — PRD §3.2, §11.1).
-- Penulisan multi-tabel dalam transaksi (`WithTx` mulai sesi_02).
-- Soft delete hanya untuk `projects` (`deleted_at`); entitas anak memakai `ON DELETE CASCADE` saat project di-purge. Detail deletion semantics per tabel: PRD §11.4.
+- Penulisan multi-tabel dalam transaksi (`WithTx`).
+- Bungkus error hasil query/exec dengan `db.MapError` sebelum dikembalikan ke binding.
 
-## 4. Backup
+## 7. Pengujian
 
-- Backup memakai `VACUUM INTO` (bukan menyalin file saat DB terbuka). Implementasi di sesi_18 (`internal/backup`).
-- Restore hanya saat startup/DB tertutup setelah `PRAGMA integrity_check` = `ok`.
-- Kolom terenkripsi DPAPI (API key) dan rahasia tidak pernah diekspor polos.
+- Test skema (`internal/db/schema_test.go`): semua tabel ada, migrasi tercatat & idempotent, cascade seluruh domain, FK `SET NULL`, CHECK constraint menolak nilai invalid, unique per proyek, partial unique (route, folder aktif), FTS5 sinkron insert/update/delete, audit log bertahan setelah purge.
+- Test helper (`helpers_test.go`), audit (`internal/audit/audit_test.go`), dan test lama disesuaikan agar tidak mengasumsikan jumlah migrasi tetap.
 
-## 5. Pengujian
+## 8. Menambah Migrasi
 
-- `internal/db` test membuka DB sementara di `t.TempDir()` lalu `Migrate`; tidak pernah menyentuh DB pengguna.
-- Test wajib untuk setiap migrasi baru: dari kosong → versi terbaru, idempotent (jalan dua kali), constraint/FK/cascade/index yang penting.
+1. Buat `internal/db/migrations/NNNN_nama.sql` (nomor berikutnya, additive).
+2. Tambahkan test yang memverifikasi tabel/constraint/perilaku baru di `internal/db/schema_test.go` (tulis dulu, lihat gagal).
+3. Jalankan `go test ./internal/db/...` dan `pwsh -File scripts/verify.ps1`.
+4. Perbarui tabel migrasi & skema di dokumen ini.

@@ -5,7 +5,7 @@ Legenda: `PENDING` · `IN_PROGRESS` · `DONE` · `BLOCKED`
 | # | Sesi | Status | Tanggal | Catatan |
 |---|---|---|---|---|
 | 01 | `sesi_01_engineering_foundation.md` | DONE | 2026-12-24 | Fondasi Wails v2+Vue 3+TS+Tailwind v4; config/logging/redaksi/apperr; SQLite modernc + migration runner (`0001_init`); `appmeta` + binding Health/GetAppInfo/GetSetting/SetSetting; CI; docs; `scripts/verify.ps1` lulus; `wails build` → `build/bin/myflow.exe`; smoke test OK |
-| 02 | `sesi_02_database_schema.md` | PENDING | — | — |
+| 02 | `sesi_02_database_schema.md` | DONE | 2026-12-24 | Migrasi 0002–0013 (57 tabel domain + FTS5 `knowledge_fts` + trigger); `db.WithTx/NewID/MapError`, `dbtest.OpenTemp`; paket `internal/audit`; 49 test Go lulus; docs/database.md diperbarui; verify + smoke OK |
 | 03 | `sesi_03_auth_session.md` | PENDING | — | — |
 | 04 | `sesi_04_app_shell.md` | PENDING | — | — |
 | 05 | `sesi_05_projects_dashboard.md` | PENDING | — | — |

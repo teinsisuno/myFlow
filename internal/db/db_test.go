@@ -50,12 +50,19 @@ func TestMigrateFromEmptyIsIdempotent(t *testing.T) {
 	d := openTemp(t)
 	ctx := context.Background()
 
+	expected, err := loadMigrations()
+	if err != nil {
+		t.Fatalf("loadMigrations: %v", err)
+	}
+	wantApplied := len(expected)
+	wantVersion := expected[len(expected)-1].version
+
 	applied, err := d.Migrate(ctx)
 	if err != nil {
 		t.Fatalf("Migrate pertama: %v", err)
 	}
-	if applied != 1 {
-		t.Fatalf("applied = %d, want 1", applied)
+	if applied != wantApplied {
+		t.Fatalf("applied = %d, want %d", applied, wantApplied)
 	}
 
 	applied, err = d.Migrate(ctx)
@@ -70,8 +77,8 @@ func TestMigrateFromEmptyIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SchemaVersion: %v", err)
 	}
-	if v != 1 {
-		t.Fatalf("SchemaVersion = %d, want 1", v)
+	if v != wantVersion {
+		t.Fatalf("SchemaVersion = %d, want %d", v, wantVersion)
 	}
 }
 

@@ -37,7 +37,7 @@ func TestInfoAndHealth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Info: %v", err)
 	}
-	if info.Name != AppName || !info.DBOk || info.SchemaVersion != 1 {
+	if info.Name != AppName || !info.DBOk || info.SchemaVersion < 1 {
 		t.Fatalf("Info tidak lengkap: %+v", info)
 	}
 	if info.DataDir == "" || info.DBPath == "" || info.LogsDir == "" {
@@ -45,7 +45,7 @@ func TestInfoAndHealth(t *testing.T) {
 	}
 
 	health := svc.Health(ctx)
-	if health.Status != "ok" || !health.DBOk || health.SchemaVersion != 1 {
+	if health.Status != "ok" || !health.DBOk || health.SchemaVersion != info.SchemaVersion {
 		t.Fatalf("Health tidak sehat: %+v", health)
 	}
 }
