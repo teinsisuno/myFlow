@@ -187,24 +187,36 @@ func (s *Service) Overview(ctx context.Context, projectID string) (Overview, err
 }
 
 // buildMatchQuery mengubah input pengguna menjadi ekspresi FTS5 yang aman:
-// setiap kata disaring menjadi huruf/angka lalu dijadikan prefix token yang
-// dihubungkan AND. Simbol operator FTS diabaikan.
+// setiap kata dipecah pada non-huruf/angka menjadi token huruf/angka (sama
+// seperti tokenizer unicode61 pada teks terindeks) lalu dijadikan prefix token
+// yang dihubungkan AND. Contoh: "ADR-001" → "ADR"* AND "001"*; "e-commerce" →
+// "e"* AND "commerce"*. Simbol operator FTS diabaikan karena token dikutip.
 func buildMatchQuery(query string) string {
 	seen := map[string]bool{}
 	tokens := make([]string, 0)
-	for _, field := range strings.Fields(query) {
-		cleaned := strings.Map(func(r rune) rune {
-			if unicode.IsLetter(r) || unicode.IsDigit(r) {
-				return r
-			}
-			return -1
-		}, field)
-		if cleaned == "" || seen[cleaned] {
-			continue
+	add := func(token string) {
+		if token == "" || seen[token] {
+			return
 		}
-		seen[cleaned] = true
-		// Kutip token agar kata seperti OR/NOT/AND/NEAR tidak menjadi operator FTS5.
-		tokens = append(tokens, `"`+cleaned+`"*`)
+		seen[token] = true
+		tokens = append(tokens, `"`+token+`"*`)
+	}
+	for _, field := range strings.Fields(query) {
+		var current strings.Builder
+		flush := func() {
+			if current.Len() > 0 {
+				add(current.String())
+				current.Reset()
+			}
+		}
+		for _, r := range field {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				current.WriteRune(r)
+			} else {
+				flush()
+			}
+		}
+		flush()
 	}
 	return strings.Join(tokens, " AND ")
 }

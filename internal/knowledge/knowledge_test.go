@@ -460,3 +460,31 @@ func TestRefreshFileIndexAndSearchFiles(t *testing.T) {
 	_, err = env.svc.RefreshFileIndex(env.ctx, other)
 	requireCode(t, err, apperr.CodeFSInvalidPath)
 }
+
+func TestSearchSplitsTokensOnPunctuation(t *testing.T) {
+	env := newTestEnv(t)
+	projectID := env.createProject(t, "Proyek A")
+
+	if err := env.svc.IndexEntity(env.ctx, projectID, EntityDecision, "d1",
+		"ADR-001: Pakai SQLite",
+		"Rute e-commerce dan Node.js dilayani dari src/app.ts"); err != nil {
+		t.Fatalf("index: %v", err)
+	}
+
+	// Kode keputusan, istilah bertanda hubung/titik, dan path harus tetap ditemukan.
+	for _, q := range []string{"ADR-001", "e-commerce", "Node.js", "src/app.ts", "ADR-001 e-commerce"} {
+		hits, err := env.svc.Search(env.ctx, projectID, q, 10)
+		if err != nil {
+			t.Fatalf("Search(%q): %v", q, err)
+		}
+		if len(hits) != 1 || hits[0].EntityID != "d1" {
+			t.Errorf("Search(%q) = %d hits (%+v), want 1 hit d1", q, len(hits), hits)
+		}
+	}
+
+	// Token yang tidak cocok tetap menolak (AND).
+	hits, err := env.svc.Search(env.ctx, projectID, "ADR-999", 10)
+	if err != nil || len(hits) != 0 {
+		t.Errorf("Search(ADR-999) = %+v, %v; want 0 hits", hits, err)
+	}
+}
