@@ -29,6 +29,18 @@ const ACTIVITY_LABELS: Record<string, string> = {
   'project.purge': 'dashboard.actions.projectPurge',
   'project.folder.attach': 'dashboard.actions.folderAttach',
   'project.folder.detach': 'dashboard.actions.folderDetach',
+  'requirement.create': 'dashboard.actions.requirementCreate',
+  'requirement.update': 'dashboard.actions.requirementUpdate',
+  'requirement.status': 'dashboard.actions.requirementStatus',
+  'requirement.delete': 'dashboard.actions.requirementDelete',
+  'user_story.create': 'dashboard.actions.userStoryCreate',
+  'user_story.update': 'dashboard.actions.userStoryUpdate',
+  'user_story.status': 'dashboard.actions.userStoryStatus',
+  'user_story.delete': 'dashboard.actions.userStoryDelete',
+  'acceptance_criterion.create': 'dashboard.actions.acceptanceCriterionCreate',
+  'acceptance_criterion.update': 'dashboard.actions.acceptanceCriterionUpdate',
+  'acceptance_criterion.status': 'dashboard.actions.acceptanceCriterionStatus',
+  'acceptance_criterion.delete': 'dashboard.actions.acceptanceCriterionDelete',
 }
 
 const store = useProjectStore()
