@@ -59,6 +59,12 @@ export function useAutosave<T>(options: AutosaveOptions<T>): UseAutosave<T> {
       }
     } catch (e) {
       if (token === runToken) {
+        // Pertahankan nilai agar flush saat unmount (pindah tab/proyek) mencoba
+        // lagi; jangan menimpa nilai lebih baru bila pengguna sudah mengetik lagi.
+        if (!pending) {
+          latest = value
+          pending = true
+        }
         status.value = 'error'
         error.value = toApiError(e).message
       }

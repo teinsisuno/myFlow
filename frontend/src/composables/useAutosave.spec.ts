@@ -104,4 +104,53 @@ describe('useAutosave', () => {
     await vi.advanceTimersByTimeAsync(100)
     expect(save).toHaveBeenCalledWith('cepat')
   })
+
+  it('error simpan mempertahankan perubahan tertunda agar flush unmount mencoba lagi', async () => {
+    const save = vi
+      .fn()
+      .mockRejectedValueOnce(JSON.stringify({ code: 'MF-DB-503', message: 'database sibuk' }))
+      .mockResolvedValueOnce(undefined)
+    const scope = effectScope()
+    const autosave = scope.run(() => useAutosave<string>({ save }))!
+
+    autosave.schedule('isi penting')
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS)
+    expect(autosave.status.value).toBe('error')
+    expect(autosave.hasPending()).toBe(true)
+
+    // Navigasi/pindah tab meng-unmount komponen: perubahan yang gagal disimpan dicoba lagi.
+    scope.stop()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(save).toHaveBeenLastCalledWith('isi penting')
+    expect(autosave.status.value).toBe('saved')
+  })
+
+  it('nilai lebih baru yang dijadwalkan saat save gagal tidak tertimpa nilai lama', async () => {
+    let rejectFirst!: (reason: unknown) => void
+    const save = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectFirst = reject
+          }),
+      )
+      .mockResolvedValueOnce(undefined)
+    const autosave = useAutosave<string>({ save })
+
+    autosave.schedule('lama')
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS)
+    expect(save).toHaveBeenCalledTimes(1)
+
+    autosave.schedule('baru')
+    rejectFirst(JSON.stringify({ code: 'MF-DB-503', message: 'database sibuk' }))
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS)
+
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(save).toHaveBeenLastCalledWith('baru')
+    expect(autosave.status.value).toBe('saved')
+    expect(autosave.hasPending()).toBe(false)
+  })
 })
