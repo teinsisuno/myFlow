@@ -1,6 +1,6 @@
 # Database MyFlow
 
-Sumber kebenaran skema lengkap: `docs/petunjuk3.md` §11. Dokumen ini menjelaskan implementasi dan aturan operasionalnya (diperbarui sesi 02).
+Sumber kebenaran skema lengkap: `docs/petunjuk3.md` §11. Dokumen ini menjelaskan implementasi dan aturan operasionalnya (diperbarui sesi 05).
 
 ## 1. Lokasi & Koneksi
 
@@ -46,7 +46,7 @@ Semua entitas milik proyek memiliki `project_id` (FK ke `projects(id)`; aturan h
 - Seluruh kolom FK memiliki index yang diawali kolom FK tersebut (dijaga test `TestEveryForeignKeyColumnIsIndexed`, PRD §11.1).
 
 - **Auth**: `users.username` unik **tanpa membedakan huruf besar/kecil** (`COLLATE NOCASE UNIQUE`). `user_sessions.token_hash` unik (SHA-256 token; token asli tidak pernah disimpan). `rate_limit_events.event_type` ∈ `login_failed|login_locked`.
-- **Projects**: soft delete via `projects.deleted_at`; `status` ∈ `active|archived`. `project_folders`: maksimal **satu folder aktif per proyek** (partial unique index `WHERE is_active = 1`); `kind` ∈ `created|connected`; `is_network` menandai UNC/network drive.
+- **Projects**: soft delete via `projects.deleted_at`; `status` ∈ `active|archived`. `project_templates` bawaan (`blank`, `web-app`, `admin-dashboard`, `saas-app`, `rest-api`, `fullstack-app`) di-seed idempoten saat startup oleh `internal/projects.EnsureTemplates` (`kind=builtin`, `content_json` metadata `stackNote`); template pengguna `kind=user` dengan `template_key` `user-<uuid>`. `project_settings` menyimpan key `initial_stack` (catatan stack dari template, tidak memaksa stack). `project_folders`: maksimal **satu folder aktif per proyek** (partial unique index `WHERE is_active = 1`); `kind` ∈ `created|connected`; `is_network` menandai UNC/network drive; baris lama dinonaktifkan (`is_active=0`) saat folder diganti/dilepas. `file_index` diisi `ScanFolder` (hash SHA-256, rel_path memakai `/`, max file 2 MiB).
 - **Requirements**: `project_ideas` satu baris per proyek (`project_id UNIQUE`), berisi 4 field wajib + field tambahan PRD §4.3. `requirements.kind` ∈ `functional|nonfunctional|constraint|assumption|risk|scope`; `requirements`/`user_stories`/`acceptance_criteria` memakai `status` ∈ `draft|approved|rejected|superseded`, `source` ∈ `user|ai`, `version`. Kolom AC: `given_text`, `when_text`, `then_text` (mewakili given/when/then — `WHEN` keyword SQL).
 - **Architecture**: `architecture_decisions.decision_code` unik per proyek (`ADR-001`, …); `status` ∈ `draft|approved|locked|superseded`; `approved_at`, `locked_at`. `architecture_chats.session_id` merujuk `ai_sessions.id` tanpa FK (urutan migrasi; divalidasi service).
 - **Design**: `design_tokens` unik `(project_id, token_key)`; `category` ∈ `color|typography|spacing|radius|shadow|breakpoint|layout`. `design_components.component_key` unik per proyek (`ds-<type>-<variant>-<nnn>`); `component_versions` unik `(component_id, version)`.

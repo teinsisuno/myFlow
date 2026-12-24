@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
-import { AuthLogin, AuthLogout, AuthSetup, AuthStatus, GetAppInfo, GetSetting, SetSetting } from '../wailsjs/go/main/App'
+import { AuthLogin, AuthLogout, AuthSetup, AuthStatus, GetAppInfo, GetSetting, ProjectsList, SetSetting } from '../wailsjs/go/main/App'
 import type { appmeta, auth } from '../wailsjs/go/models'
 import App from './App.vue'
 import { createAppRouter } from './router'
@@ -17,6 +17,23 @@ vi.mock('../wailsjs/go/main/App', () => ({
   GetAppInfo: vi.fn(),
   GetSetting: vi.fn(),
   SetSetting: vi.fn(),
+  DashboardSummary: vi.fn(),
+  ProjectArchive: vi.fn(),
+  ProjectCreate: vi.fn(),
+  ProjectDelete: vi.fn(),
+  ProjectDuplicate: vi.fn(),
+  ProjectFolderConnect: vi.fn(),
+  ProjectFolderCreate: vi.fn(),
+  ProjectFolderDetach: vi.fn(),
+  ProjectFolderScan: vi.fn(),
+  ProjectGet: vi.fn(),
+  ProjectPurge: vi.fn(),
+  ProjectRestore: vi.fn(),
+  ProjectTemplateDelete: vi.fn(),
+  ProjectTemplateSave: vi.fn(),
+  ProjectUpdate: vi.fn(),
+  ProjectsList: vi.fn(),
+  ProjectsTemplates: vi.fn(),
 }))
 
 enableAutoUnmount(afterEach)
@@ -27,6 +44,7 @@ const mockedSetup = vi.mocked(AuthSetup)
 const mockedLogout = vi.mocked(AuthLogout)
 const mockedGetAppInfo = vi.mocked(GetAppInfo)
 const mockedGetSetting = vi.mocked(GetSetting)
+const mockedProjectsList = vi.mocked(ProjectsList)
 const mockedSetSetting = vi.mocked(SetSetting)
 
 const appInfo = {
@@ -96,6 +114,7 @@ describe('App (alur autentikasi + App Shell)', () => {
     })
     mockedGetAppInfo.mockReset().mockResolvedValue(appInfo)
     mockedGetSetting.mockReset().mockResolvedValue('')
+    mockedProjectsList.mockReset().mockResolvedValue([])
     mockedSetSetting.mockReset().mockResolvedValue(undefined)
   })
 

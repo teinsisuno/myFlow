@@ -12,6 +12,13 @@ import (
 var assets embed.FS
 
 func main() {
+	release, alreadyRunning := acquireSingleInstance(singleInstanceMutexName)
+	if alreadyRunning {
+		showAlreadyRunningMessage()
+		return
+	}
+	defer release()
+
 	app := NewApp()
 
 	err := wails.Run(&options.App{

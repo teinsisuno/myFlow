@@ -64,6 +64,24 @@ finally {
 Invoke-Step 'go vet' { go vet ./... }
 Invoke-Step 'go test' { go test ./... }
 
+# E2E Playwright dijalankan bila browser Chromium Playwright sudah terpasang.
+# Bila belum: cd frontend; npx playwright install chromium
+$playwrightBrowsers = Join-Path $env:LOCALAPPDATA 'ms-playwright'
+$hasChromium = (Test-Path $playwrightBrowsers) -and [bool](Get-ChildItem -Path $playwrightBrowsers -Directory -Filter 'chromium-*' -ErrorAction SilentlyContinue | Select-Object -First 1)
+if ($hasChromium) {
+    Push-Location frontend
+    try {
+        Invoke-Step 'playwright e2e' { npm run test:e2e }
+    }
+    finally {
+        Pop-Location
+    }
+}
+else {
+    Write-Host '== playwright e2e ==' -ForegroundColor Cyan
+    Write-Host 'Chromium Playwright tidak ditemukan — E2E dilewati. Jalankan: cd frontend; npx playwright install chromium' -ForegroundColor Yellow
+}
+
 if (-not $SkipBuild) {
     Invoke-Step 'wails build' { wails build }
 }

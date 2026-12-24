@@ -63,7 +63,7 @@ Vue lib/api.ts: toApiError() → ApiError { code, message, details, correlationI
 | `internal/audit` | Audit log (`audit.Log`, `audit.List`) | 02 |
 | `internal/secure` | DPAPI secret store | 03 |
 | `internal/auth` | Setup, login, sesi, rate limit | 03 |
-| `internal/projects` | Proyek, template, folder workspace | 05 |
+| `internal/projects` | Proyek, template, folder workspace, scan `file_index`, ringkasan dashboard | 05 |
 | `internal/idea` | The Idea, requirements, stories, AC | 06 |
 | `internal/knowledge` | Knowledge index + FTS5, file_index | 07 |
 | `internal/architecture` | Chat & decision registry | 07 |
@@ -92,18 +92,23 @@ frontend/src/
 │   └── format.ts       formatBytes, truncate
 ├── i18n/               index.ts (vue-i18n), id.ts, en.ts (key identik)
 ├── router/             index.ts (routes + createAppRouter), guard.ts
-├── stores/             auth.ts, ui.ts (tema, locale, panel aktivitas, tab settings)
-├── composables/        useLogout.ts
+├── stores/             auth.ts, ui.ts, project.ts (daftar proyek, proyek aktif, template)
+├── composables/        useLogout.ts, useAutosave.ts (debounce 800ms, flush saat unmount)
 ├── components/
 │   ├── layout/         AppShell.vue, Sidebar.vue, Header.vue, ActivityPanel.vue
-│   └── common/         PageHeader.vue, EmptyState.vue
+│   ├── common/         PageHeader.vue, EmptyState.vue, ModalDialog.vue
+│   └── project/        ProjectSwitcher.vue, ProjectFormModal.vue, ManageProjectsModal.vue
 ├── views/              SetupView, LoginView, DashboardView…BackendWiringView, SettingsView
 └── generated/          tipe TS hasil generate kontrak (sesi_12+)
+
+frontend/e2e/            tes Playwright (Vite dev server + mock window.go)
+frontend/playwright.config.ts
 ```
 
 - `frontend/wailsjs/` di-generate Wails saat build; jangan diedit manual.
 - State global di Pinia store; komponen memanggil binding lewat `lib/api.ts`.
 - Semua teks UI lewat i18n (mulai sesi_04).
+- E2E Playwright memakai mock `window.go` di `addInitScript` (`e2e/wails-mock.ts`), bukan WebView2 (PRD §19).
 
 ## 5. Data & Direktori
 
@@ -150,3 +155,16 @@ Folder workspace proyek dipilih/dibuat pengguna dan terpisah dari lokasi data My
 - **i18n**: `vue-i18n` composition mode; `id.ts` default, `en.ts`; paritas key diuji Vitest. Semua string UI lewat katalog (tidak ada teks hardcode di template).
 - **App Shell**: Sidebar 240px (brand, slot `project-switcher` dengan status kosong sampai sesi_05, 6 menu bernomor + ikon Boxicons, footer user + Logout), Header 48px (judul halaman, tombol Activity + badge, Settings, toggle tema, menu pengguna), `ActivityPanel` slide-over 380px (tab Task/Approval dengan empty state jujur sampai data nyata sesi_13).
 - **Views**: `DashboardView`…`BackendWiringView` masih placeholder berlabel jelas (`PageHeader` + `EmptyState`, tanpa tombol mati) sampai sesi masing-masing. `SettingsView`: tab Umum (bahasa & tema) dan Tentang (`GetAppInfo`: aplikasi, versi, platform, path data/DB/log, status DB, versi schema) berfungsi; tab lain panel info tanpa kontrol palsu.
+
+## 9. Proyek, Folder Workspace & Dashboard (sesi 05)
+
+- **`internal/projects`**
+  - CRUD: `List` (filter `active|archived|all`, exclude soft-deleted, folder aktif disertakan), `Get` (detail + folder + settings), `Create` (validasi nama/deskripsi/template; `FolderMode` `none|create|connect` dengan `FolderPath`; kegagalan folder membatalkan pembuatan proyek), `Update` (nama/deskripsi), `Duplicate` (metadata + `project_settings`, nama `"<nama> (Salinan)"`, tanpa folder), `Archive`, `Restore` (arsip maupun soft delete), `SoftDelete` (`deleted_at`), `Purge` (hard delete + wajib `confirmName` sama dengan nama proyek; seluruh anak ter-cascade via FK; file folder workspace tidak disentuh).
+  - Template: 6 template bawaan (`blank`, `web-app`, `admin-dashboard`, `saas-app`, `rest-api`, `fullstack-app`) di-seed idempoten oleh `EnsureTemplates` saat startup; `Templates` (builtin dulu), `SaveTemplate` (template user `kind=user`, opsional dari metadata proyek), `DeleteTemplate` (template bawaan ditolak). Metadata `stackNote` tidak memaksa stack — disalin ke `project_settings.initial_stack` saat proyek dibuat.
+  - Folder workspace: divalidasi di `paths.go` — path absolut, `..` ditolak, nama perangkat Windows dicadangkan ditolak, karakter ilegal ditolak, panjang > 260 ditolak, root drive & system dir ditolak, tidak boleh di dalam/berisi root data MyFlow. Symlink/junction di-resolve ke path final via `GetFinalPathNameByHandleW` (`realpath_windows.go`) sehingga tautan ke data dir/keluar workspace tertolak. Network drive/UNC: `ConnectFolder`/`ChangeFolder` diizinkan dengan `is_network=true` (hanya baca); `CreateFolder` di network ditolak. `CreateFolder` membuat folder + struktur minimal (`.myflow/project.json`) dan gagal bila path sudah ada. `CreateFolder`/`ConnectFolder`/`ChangeFolder` menonaktifkan baris folder aktif lama (`is_active=0`) lalu menyisipkan baris aktif baru; `DetachFolder` menonaktifkan tanpa menghapus file.
+  - `ScanFolder`: walk folder aktif (tanpa mengikuti symlink/reparse point keluar workspace), exclude `.git`, `node_modules`, `dist`, `build/bin`, file > 2 MiB dilewati; hash SHA-256 + language per ekstensi; diff terhadap `file_index` → upsert added/changed, hapus removed; hasil `{files, changed, added, removed}`.
+  - `DashboardSummary`: Overall Progress deterministik = jumlah bobot checklist yang tercapai — Idea lengkap 10, requirement approved ≥1 10, decision locked ≥1 10, token ≥1 & komponen ≥1 10, UI page ≥1 & semua node ber-`node_key` 20, binding backend ke node ≥1 15, AI task completed ≥1 15, repo Git & commit ada 10 (total 100). Widget lain (Active Projects, Architecture, Design System, UI/UX, Backend, AI Agent, Git, Open Issues dari `debug_logs` open, Recent Activities dari `audit_logs` proyek limit 10) dihitung dengan query ber-`project_id` (isolasi proyek).
+  - Audit: `project.create`, `project.update`, `project.duplicate`, `project.archive`, `project.restore`, `project.delete`, `project.purge` (global, details memuat `project_id` & nama), `project.folder.attach`/`project.folder.detach`, `template.save`/`template.delete`.
+- **Binding (`app.go`, semua `protected`)**: `ProjectsList`, `ProjectGet`, `ProjectCreate`, `ProjectUpdate`, `ProjectArchive`, `ProjectRestore`, `ProjectDelete`, `ProjectPurge`, `ProjectDuplicate`, `ProjectsTemplates`, `ProjectTemplateSave`, `ProjectTemplateDelete`, `ProjectFolderConnect`, `ProjectFolderCreate`, `ProjectFolderDetach`, `ProjectFolderScan`, `DashboardSummary`.
+- **Single-instance (`main.go`, `single_instance_windows.go`)**: named mutex `Local\MyFlow.SingleInstance` via `CreateMutex`; `ERROR_ALREADY_EXISTS` → `MessageBox` singkat lalu keluar kode 0. Build non-Windows memakai stub no-op.
+- **Frontend**: `stores/project.ts` menyimpan `projects`, `templates`, `activeProjectId` (persist `app_settings.ui.last_project_id`), serta aksi CRUD yang memanggil binding lalu memuat ulang daftar. `AppShell` mengisi slot `project-switcher` Sidebar dengan `ProjectSwitcher.vue` (dropdown ganti proyek, daftar arsip + pulihkan, tombol Proyek Baru & Kelola Proyek). `ProjectFormModal.vue` dipakai untuk buat/ubah proyek (nama, deskripsi, template, mode folder Buat Baru / Hubungkan Folder / Nanti Saja). `ManageProjectsModal.vue` menyediakan aksi arsip, pulihkan, ganduplikasi, ubah, dan hapus permanen dengan konfirmasi mengetik nama proyek. `DashboardView.vue` menampilkan summary nyata (loading/error/retry, empty state jujur saat belum ada proyek/aktif, checklist + widget + aktivitas). `useAutosave` (debounce default 800 ms, status `idle|saving|saved|error`, `flush()` saat unmount) disiapkan untuk form sesi_06+.

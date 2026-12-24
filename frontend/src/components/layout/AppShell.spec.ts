@@ -3,7 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router'
-import { AuthLogout, GetSetting, SetSetting } from '../../../wailsjs/go/main/App'
+import { AuthLogout, GetSetting, ProjectsList, SetSetting } from '../../../wailsjs/go/main/App'
 import AppShell from './AppShell.vue'
 import { useAuthStore } from '../../stores/auth'
 import { useUiStore } from '../../stores/ui'
@@ -17,11 +17,29 @@ vi.mock('../../../wailsjs/go/main/App', () => ({
   AuthLogout: vi.fn(),
   GetSetting: vi.fn(),
   SetSetting: vi.fn(),
+  DashboardSummary: vi.fn(),
+  ProjectArchive: vi.fn(),
+  ProjectCreate: vi.fn(),
+  ProjectDelete: vi.fn(),
+  ProjectDuplicate: vi.fn(),
+  ProjectFolderConnect: vi.fn(),
+  ProjectFolderCreate: vi.fn(),
+  ProjectFolderDetach: vi.fn(),
+  ProjectFolderScan: vi.fn(),
+  ProjectGet: vi.fn(),
+  ProjectPurge: vi.fn(),
+  ProjectRestore: vi.fn(),
+  ProjectTemplateDelete: vi.fn(),
+  ProjectTemplateSave: vi.fn(),
+  ProjectUpdate: vi.fn(),
+  ProjectsList: vi.fn(),
+  ProjectsTemplates: vi.fn(),
 }))
 
 enableAutoUnmount(afterEach)
 
 const mockedGetSetting = vi.mocked(GetSetting)
+const mockedProjectsList = vi.mocked(ProjectsList)
 const mockedSetSetting = vi.mocked(SetSetting)
 const mockedLogout = vi.mocked(AuthLogout)
 
@@ -54,6 +72,7 @@ describe('AppShell + Header', () => {
     setI18nLocale('id')
     document.documentElement.dataset.theme = 'dark'
     mockedGetSetting.mockReset().mockResolvedValue('')
+    mockedProjectsList.mockReset().mockResolvedValue([])
     mockedSetSetting.mockReset().mockResolvedValue(undefined)
     mockedLogout.mockReset().mockResolvedValue(undefined)
   })

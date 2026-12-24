@@ -1,13 +1,367 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { DashboardSummary } from '../../wailsjs/go/main/App'
+import type { projects } from '../../wailsjs/go/models'
+import { call, toApiError } from '../lib/api'
 import { t } from '../i18n'
+import { useProjectStore } from '../stores/project'
+import { useUiStore } from '../stores/ui'
 import PageHeader from '../components/common/PageHeader.vue'
 import EmptyState from '../components/common/EmptyState.vue'
+import ProjectFormModal from '../components/project/ProjectFormModal.vue'
+import ManageProjectsModal from '../components/project/ManageProjectsModal.vue'
+
+interface Widget {
+  key: string
+  icon: string
+  title: string
+  main: string
+  sub: string
+}
+
+const ACTIVITY_LABELS: Record<string, string> = {
+  'project.create': 'dashboard.actions.projectCreate',
+  'project.update': 'dashboard.actions.projectUpdate',
+  'project.duplicate': 'dashboard.actions.projectDuplicate',
+  'project.archive': 'dashboard.actions.projectArchive',
+  'project.restore': 'dashboard.actions.projectRestore',
+  'project.delete': 'dashboard.actions.projectDelete',
+  'project.purge': 'dashboard.actions.projectPurge',
+  'project.folder.attach': 'dashboard.actions.folderAttach',
+  'project.folder.detach': 'dashboard.actions.folderDetach',
+}
+
+const store = useProjectStore()
+const ui = useUiStore()
+
+const summary = ref<projects.DashboardSummary | null>(null)
+const summaryLoading = ref(false)
+const summaryError = ref<string | null>(null)
+const createOpen = ref(false)
+const manageOpen = ref(false)
+const formProject = ref<projects.Project | null>(null)
+
+let summaryRequestSeq = 0
+
+async function loadSummary() {
+  const project = store.activeProject
+  const token = ++summaryRequestSeq
+  if (!project) {
+    summary.value = null
+    summaryError.value = null
+    summaryLoading.value = false
+    return
+  }
+  summaryLoading.value = true
+  summaryError.value = null
+  try {
+    const result = await call(DashboardSummary, project.id)
+    // Abaikan respons proyek lama yang tiba setelah pengguna berpindah proyek.
+    if (token !== summaryRequestSeq) return
+    summary.value = result
+  } catch (e) {
+    if (token !== summaryRequestSeq) return
+    summary.value = null
+    summaryError.value = toApiError(e).message
+  } finally {
+    if (token === summaryRequestSeq) {
+      summaryLoading.value = false
+    }
+  }
+}
+
+watch(
+  () => store.activeProject?.id,
+  () => {
+    summary.value = null
+    summaryError.value = null
+    void loadSummary()
+  },
+  { immediate: true },
+)
+
+const pageLoading = computed(() => !store.loaded && !store.error)
+
+const widgets = computed<Widget[]>(() => {
+  const s = summary.value
+  if (!s) return []
+  const uiuxSub =
+    s.uiux.pages === 0
+      ? t('dashboard.empty.uiux')
+      : t('dashboard.uiuxDesc', { pages: s.uiux.pages, nodes: s.uiux.nodes }) +
+        (s.uiux.missingNodeKeys > 0 ? ' · ' + t('dashboard.uiuxMissing', { count: s.uiux.missingNodeKeys }) : '')
+  return [
+    {
+      key: 'activeProjects',
+      icon: 'bx-folder-open',
+      title: t('dashboard.widgets.activeProjects'),
+      main: String(s.activeProjects),
+      sub:
+        s.activeProjects === 0
+          ? t('dashboard.empty.activeProjects')
+          : t('dashboard.activeProjectsDesc', { count: s.activeProjects }),
+    },
+    {
+      key: 'architecture',
+      icon: 'bx-chat',
+      title: t('dashboard.widgets.architecture'),
+      main: String(s.architecture.locked),
+      sub:
+        s.architecture.decisions === 0
+          ? t('dashboard.empty.architecture')
+          : t('dashboard.architectureDesc', { locked: s.architecture.locked, total: s.architecture.decisions }),
+    },
+    {
+      key: 'designSystem',
+      icon: 'bx-palette',
+      title: t('dashboard.widgets.designSystem'),
+      main: String(s.designSystem.components),
+      sub:
+        s.designSystem.tokens === 0 && s.designSystem.components === 0
+          ? t('dashboard.empty.designSystem')
+          : t('dashboard.designSystemDesc', { tokens: s.designSystem.tokens, components: s.designSystem.components }),
+    },
+    {
+      key: 'uiux',
+      icon: 'bx-layout',
+      title: t('dashboard.widgets.uiux'),
+      main: String(s.uiux.pages),
+      sub: uiuxSub,
+    },
+    {
+      key: 'backend',
+      icon: 'bx-plug',
+      title: t('dashboard.widgets.backend'),
+      main: String(s.backend.connectedBindings),
+      sub:
+        s.backend.endpoints === 0 && s.backend.bindings === 0
+          ? t('dashboard.empty.backend')
+          : t('dashboard.backendDesc', {
+              connected: s.backend.connectedBindings,
+              bindings: s.backend.bindings,
+              endpoints: s.backend.endpoints,
+            }),
+    },
+    {
+      key: 'ai',
+      icon: 'bx-bulb',
+      title: t('dashboard.widgets.ai'),
+      main: String(s.ai.completed),
+      sub:
+        s.ai.tasks === 0
+          ? t('dashboard.empty.ai')
+          : t('dashboard.aiDesc', {
+              completed: s.ai.completed,
+              running: s.ai.running,
+              waiting: s.ai.waitingApproval,
+            }),
+    },
+    {
+      key: 'git',
+      icon: 'bx-git-branch',
+      title: t('dashboard.widgets.git'),
+      main: String(s.git.commits),
+      sub:
+        s.git.repositories === 0 && s.git.commits === 0
+          ? t('dashboard.empty.git')
+          : t('dashboard.gitDesc', { repos: s.git.repositories, commits: s.git.commits }),
+    },
+    {
+      key: 'openIssues',
+      icon: 'bx-bug',
+      title: t('dashboard.widgets.openIssues'),
+      main: String(s.openIssues),
+      sub: s.openIssues === 0 ? t('dashboard.empty.issues') : t('dashboard.openIssuesDesc', { count: s.openIssues }),
+    },
+  ]
+})
+
+function openCreate() {
+  formProject.value = null
+  createOpen.value = true
+}
+
+function onManageEdit(project: projects.Project) {
+  manageOpen.value = false
+  formProject.value = project
+  createOpen.value = true
+}
+
+function onFormClose() {
+  createOpen.value = false
+  formProject.value = null
+}
+
+function activityLabel(action: string): string {
+  const key = ACTIVITY_LABELS[action]
+  return key ? t(key) : action
+}
+
+function formatTime(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  const localeId = ui.locale === 'id' ? 'id-ID' : 'en-US'
+  try {
+    return new Intl.DateTimeFormat(localeId, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+  } catch {
+    return iso
+  }
+}
 </script>
 
 <template>
-  <!-- Placeholder sesi_04: diganti dashboard nyata pada sesi_05. -->
   <section class="p-6">
     <PageHeader :title="t('pages.dashboard.title')" :description="t('pages.dashboard.description')" />
-    <EmptyState icon="bx-home-alt-2" :title="t('placeholder.title')" :description="t('placeholder.description')" />
+
+    <div v-if="pageLoading" role="status" class="flex items-center gap-2 text-[13px] text-mf-muted">
+      <i class="bx bx-loader-alt bx-spin text-base" aria-hidden="true"></i>
+      {{ t('dashboard.loading') }}
+    </div>
+
+    <div v-else-if="store.error" class="max-w-xl rounded-lg border border-mf-danger/40 bg-mf-surface p-4">
+      <p class="text-[13px] font-medium text-mf-danger">{{ t('projectSwitcher.switchError') }}</p>
+      <p role="alert" class="mt-1 break-words text-[13px] text-mf-text">{{ store.error }}</p>
+      <button
+        type="button"
+        class="mt-3 inline-flex items-center gap-1.5 rounded-md border border-mf-border px-3 py-1.5 text-[13px] font-medium text-mf-text transition-colors hover:bg-mf-app"
+        @click="store.loadProjects()"
+      >
+        <i class="bx bx-refresh" aria-hidden="true"></i>
+        {{ t('common.retry') }}
+      </button>
+    </div>
+
+    <EmptyState
+      v-else-if="store.projects.length === 0"
+      icon="bx-folder-open"
+      :title="t('dashboard.emptyTitle')"
+      :description="t('dashboard.emptyBody')"
+    >
+      <button
+        type="button"
+        class="mt-4 inline-flex items-center gap-1.5 rounded-md bg-mf-primary px-3 py-1.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
+        @click="openCreate"
+      >
+        <i class="bx bx-plus" aria-hidden="true"></i>
+        {{ t('dashboard.createProject') }}
+      </button>
+    </EmptyState>
+
+    <EmptyState
+      v-else-if="!store.activeProject"
+      icon="bx-archive"
+      :title="t('dashboard.noActiveTitle')"
+      :description="t('dashboard.noActiveBody')"
+    >
+      <button
+        type="button"
+        class="mt-4 inline-flex items-center gap-1.5 rounded-md border border-mf-border px-3 py-1.5 text-[13px] font-medium text-mf-text transition-colors hover:bg-mf-app"
+        @click="manageOpen = true"
+      >
+        <i class="bx bx-detail" aria-hidden="true"></i>
+        {{ t('dashboard.manageProjects') }}
+      </button>
+    </EmptyState>
+
+    <div v-else class="flex flex-col gap-5">
+      <p class="text-[13px] text-mf-muted">
+        {{ t('dashboard.activeProject', { name: store.activeProject.name }) }}
+      </p>
+
+      <div v-if="summaryLoading && !summary" role="status" class="flex items-center gap-2 text-[13px] text-mf-muted">
+        <i class="bx bx-loader-alt bx-spin text-base" aria-hidden="true"></i>
+        {{ t('dashboard.loading') }}
+      </div>
+
+      <div v-else-if="summaryError" class="max-w-xl rounded-lg border border-mf-danger/40 bg-mf-surface p-4">
+        <p class="text-[13px] font-medium text-mf-danger">{{ t('dashboard.loadError') }}</p>
+        <p role="alert" class="mt-1 break-words text-[13px] text-mf-text">{{ summaryError }}</p>
+        <button
+          type="button"
+          class="mt-3 inline-flex items-center gap-1.5 rounded-md border border-mf-border px-3 py-1.5 text-[13px] font-medium text-mf-text transition-colors hover:bg-mf-app"
+          @click="loadSummary()"
+        >
+          <i class="bx bx-refresh" aria-hidden="true"></i>
+          {{ t('common.retry') }}
+        </button>
+      </div>
+
+      <template v-else-if="summary">
+        <section class="rounded-lg border border-mf-border bg-mf-surface p-4">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 class="text-[15px] font-semibold text-mf-text">{{ t('dashboard.overallProgress') }}</h3>
+            <span class="font-mono text-xl font-semibold text-mf-text">{{ summary.overallProgress }}%</span>
+          </div>
+          <div
+            class="mt-2 h-2 w-full overflow-hidden rounded-full bg-mf-app"
+            role="progressbar"
+            :aria-label="t('dashboard.overallProgress')"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-valuenow="summary.overallProgress"
+          >
+            <div class="h-full rounded-full bg-mf-primary" :style="{ width: summary.overallProgress + '%' }"></div>
+          </div>
+
+          <h4 class="mt-4 text-[11px] font-medium uppercase tracking-wide text-mf-muted">
+            {{ t('dashboard.checklistTitle') }}
+          </h4>
+          <ul class="mt-2 grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-2">
+            <li v-for="item in summary.checklist" :key="item.key" class="flex items-center gap-2 text-[13px]">
+              <i
+                class="bx text-base shrink-0"
+                :class="item.achieved ? 'bx-check-circle text-mf-success' : 'bx-circle text-mf-muted'"
+                aria-hidden="true"
+              ></i>
+              <span class="min-w-0 flex-1 truncate" :class="item.achieved ? 'text-mf-text' : 'text-mf-muted'">
+                {{ t('dashboard.checklist.' + item.key) }}
+              </span>
+              <span class="shrink-0 font-mono text-[11px] text-mf-muted">{{ item.weight }}%</span>
+              <span class="sr-only">
+                {{ item.achieved ? t('dashboard.checklistDone') : t('dashboard.checklistPending') }}
+              </span>
+            </li>
+          </ul>
+        </section>
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <article
+            v-for="widget in widgets"
+            :key="widget.key"
+            :data-widget="widget.key"
+            class="rounded-lg border border-mf-border bg-mf-surface p-4"
+          >
+            <div class="flex items-center gap-2 text-mf-muted">
+              <i class="bx text-base" :class="widget.icon" aria-hidden="true"></i>
+              <h3 class="text-[11px] font-medium uppercase tracking-wide">{{ widget.title }}</h3>
+            </div>
+            <p class="mt-2 font-mono text-xl font-semibold text-mf-text">{{ widget.main }}</p>
+            <p class="mt-1 text-[11px] text-mf-muted">{{ widget.sub }}</p>
+          </article>
+        </div>
+
+        <section class="rounded-lg border border-mf-border bg-mf-surface p-4">
+          <div class="mb-3 flex items-center gap-2 text-mf-muted">
+            <i class="bx bx-history text-base" aria-hidden="true"></i>
+            <h3 class="text-[15px] font-semibold text-mf-text">{{ t('dashboard.recentActivities') }}</h3>
+          </div>
+          <p v-if="summary.recentActivities.length === 0" class="text-[13px] text-mf-muted">
+            {{ t('dashboard.empty.activities') }}
+          </p>
+          <ul v-else class="flex flex-col divide-y divide-mf-border">
+            <li v-for="activity in summary.recentActivities" :key="activity.id" class="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-2 text-[13px]">
+              <span class="min-w-0 flex-1 truncate text-mf-text">{{ activityLabel(activity.action) }}</span>
+              <span class="text-[11px] text-mf-muted">{{ activity.actor }}</span>
+              <time class="font-mono text-[11px] text-mf-muted" :datetime="activity.createdAt">
+                {{ formatTime(activity.createdAt) }}
+              </time>
+            </li>
+          </ul>
+        </section>
+      </template>
+    </div>
+
+    <ProjectFormModal v-if="createOpen" :project="formProject" @close="onFormClose" @saved="onFormClose" />
+    <ManageProjectsModal v-if="manageOpen" @close="manageOpen = false" @edit="onManageEdit" />
   </section>
 </template>

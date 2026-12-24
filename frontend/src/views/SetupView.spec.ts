@@ -8,6 +8,23 @@ import { t } from '../i18n/id'
 vi.mock('../../wailsjs/go/main/App', () => ({
   AuthSetup: vi.fn(),
   AuthLogin: vi.fn(),
+  DashboardSummary: vi.fn(),
+  ProjectArchive: vi.fn(),
+  ProjectCreate: vi.fn(),
+  ProjectDelete: vi.fn(),
+  ProjectDuplicate: vi.fn(),
+  ProjectFolderConnect: vi.fn(),
+  ProjectFolderCreate: vi.fn(),
+  ProjectFolderDetach: vi.fn(),
+  ProjectFolderScan: vi.fn(),
+  ProjectGet: vi.fn(),
+  ProjectPurge: vi.fn(),
+  ProjectRestore: vi.fn(),
+  ProjectTemplateDelete: vi.fn(),
+  ProjectTemplateSave: vi.fn(),
+  ProjectUpdate: vi.fn(),
+  ProjectsList: vi.fn(),
+  ProjectsTemplates: vi.fn(),
 }))
 
 const mockedSetup = vi.mocked(AuthSetup)

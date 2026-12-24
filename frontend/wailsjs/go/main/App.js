@@ -18,6 +18,10 @@ export function AuthStatus() {
   return window['go']['main']['App']['AuthStatus']();
 }
 
+export function DashboardSummary(arg1) {
+  return window['go']['main']['App']['DashboardSummary'](arg1);
+}
+
 export function GetAppInfo() {
   return window['go']['main']['App']['GetAppInfo']();
 }
@@ -28,6 +32,70 @@ export function GetSetting(arg1) {
 
 export function Health() {
   return window['go']['main']['App']['Health']();
+}
+
+export function ProjectArchive(arg1) {
+  return window['go']['main']['App']['ProjectArchive'](arg1);
+}
+
+export function ProjectCreate(arg1) {
+  return window['go']['main']['App']['ProjectCreate'](arg1);
+}
+
+export function ProjectDelete(arg1) {
+  return window['go']['main']['App']['ProjectDelete'](arg1);
+}
+
+export function ProjectDuplicate(arg1) {
+  return window['go']['main']['App']['ProjectDuplicate'](arg1);
+}
+
+export function ProjectFolderConnect(arg1, arg2) {
+  return window['go']['main']['App']['ProjectFolderConnect'](arg1, arg2);
+}
+
+export function ProjectFolderCreate(arg1, arg2) {
+  return window['go']['main']['App']['ProjectFolderCreate'](arg1, arg2);
+}
+
+export function ProjectFolderDetach(arg1) {
+  return window['go']['main']['App']['ProjectFolderDetach'](arg1);
+}
+
+export function ProjectFolderScan(arg1) {
+  return window['go']['main']['App']['ProjectFolderScan'](arg1);
+}
+
+export function ProjectGet(arg1) {
+  return window['go']['main']['App']['ProjectGet'](arg1);
+}
+
+export function ProjectPurge(arg1, arg2) {
+  return window['go']['main']['App']['ProjectPurge'](arg1, arg2);
+}
+
+export function ProjectRestore(arg1) {
+  return window['go']['main']['App']['ProjectRestore'](arg1);
+}
+
+export function ProjectTemplateDelete(arg1) {
+  return window['go']['main']['App']['ProjectTemplateDelete'](arg1);
+}
+
+export function ProjectTemplateSave(arg1) {
+  return window['go']['main']['App']['ProjectTemplateSave'](arg1);
+}
+
+export function ProjectUpdate(arg1, arg2) {
+  return window['go']['main']['App']['ProjectUpdate'](arg1, arg2);
+}
+
+export function ProjectsList(arg1) {
+  return window['go']['main']['App']['ProjectsList'](arg1);
+}
+
+export function ProjectsTemplates() {
+  return window['go']['main']['App']['ProjectsTemplates']();
 }
 
 export function SetSetting(arg1, arg2) {
