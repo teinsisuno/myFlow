@@ -90,7 +90,8 @@ frontend/src/
 ├── lib/
 │   ├── api.ts          ApiError + toApiError() + call()
 │   ├── format.ts       formatBytes, truncate
-│   └── idea.ts         transisi status workflow, daftar kind/priority
+│   ├── idea.ts         transisi status workflow, daftar kind/priority
+│   └── markdown.ts     renderMarkdown: markdown-it (html:false) + DOMPurify
 ├── i18n/               index.ts (vue-i18n), id.ts, en.ts (key identik)
 ├── router/             index.ts (routes + createAppRouter), guard.ts
 ├── stores/             auth.ts, ui.ts, project.ts (daftar proyek, proyek aktif, template)
@@ -99,9 +100,11 @@ frontend/src/
 │   ├── layout/         AppShell.vue, Sidebar.vue, Header.vue, ActivityPanel.vue
 │   ├── common/         PageHeader.vue, EmptyState.vue, ModalDialog.vue
 │   ├── project/        ProjectSwitcher.vue, ProjectFormModal.vue, ManageProjectsModal.vue
-│   └── idea/           IdeaForm.vue, RequirementsPanel.vue, UserStoriesPanel.vue,
-│                       AcceptanceCriteriaPanel.vue, StatusBadge.vue
-├── views/              SetupView, LoginView, DashboardView, IdeaView…BackendWiringView, SettingsView
+│   ├── idea/           IdeaForm.vue, RequirementsPanel.vue, UserStoriesPanel.vue,
+│   │                   AcceptanceCriteriaPanel.vue, StatusBadge.vue
+│   └── architecture/   ChatPanel.vue, DecisionsPanel.vue, ModulesPanel.vue,
+│                       DiagramPanel.vue, ExportPanel.vue
+├── views/              SetupView, LoginView, DashboardView, IdeaView, ArchitectureView…BackendWiringView, SettingsView
 └── generated/          tipe TS hasil generate kontrak (sesi_12+)
 
 frontend/e2e/            tes Playwright (Vite dev server + mock window.go)
@@ -184,3 +187,16 @@ Folder workspace proyek dipilih/dibuat pengguna dan terpisah dari lokasi data My
   - Isolasi proyek: proyek tidak ada/soft-deleted → `MF-DB-404`; item proyek lain → `MF-DB-404`; relasi ke proyek lain → `MF-VAL-400` field terkait.
 - **Binding (`app.go`, semua `protected`)**: `IdeaGet`, `IdeaSave`, `RequirementsList(projectID, status, kind)`, `RequirementsCreate`, `RequirementsUpdate`, `RequirementsSetStatus`, `RequirementsDelete`, `UserStoriesList`, `UserStoriesCreate`, `UserStoriesUpdate`, `UserStoriesDelete`, `AcceptanceCriteriaList`, `AcceptanceCriteriaCreate`, `AcceptanceCriteriaUpdate`, `AcceptanceCriteriaDelete`. Boundary binding memakai struct `services` dan helper `protectedIdea` sehingga binding lama tidak berubah dan service baru mudah ditambahkan.
 - **Frontend**: `views/IdeaView.vue` berisi 4 tab (Gagasan/Requirements/User Stories/Acceptance Criteria); memuat daftar requirement/story/AC proyek aktif paralel dengan penjaga respons usang saat ganti proyek. `components/idea/IdeaForm.vue`: grid 2×2 empat textarea wajib, panel field tambahan collapsible, autosave `useAutosave` debounce 800 ms (payload membawa `projectId`), tombol Simpan eksplisit (schedule + flush), badge status `draft|complete`, peringatan field wajib kosong (tidak memblokir autosave), catatan fitur AI belum aktif ("Fitur AI tersedia setelah provider dikonfigurasi (sesi 12–14)") tanpa tombol mati. Panel Requirements/User Stories/Acceptance Criteria menyediakan CRUD via modal, badge status/sumber (dan prioritas), filter status/jenis pada Requirements, tombol transisi sesuai status, konfirmasi hapus inline, serta error + Coba lagi. Semua teks lewat i18n `id`/`en`.
+
+## 11. Project Knowledge Engine & Arsitektur (sesi 07)
+
+- **`internal/knowledge`**
+  - `knowledge_index` + `knowledge_fts` (FTS5 external-content + trigger): `IndexEntity` upsert, `RemoveEntity` (idempoten), `RefreshEntity` (membaca ulang satu entitas dari tabel sumbernya; menghapus bila sumber sudah tidak ada), `ReindexProject` (hapus + bangun ulang 11 kategori dalam satu transaksi), `Overview` (jumlah per kategori), `Search` (FTS5 + bm25; token pengguna disaring huruf/angka menjadi prefix `"kata"*` digabung AND sehingga operator FTS/input aneh aman; selalu filter `project_id`), `RefreshFileIndex` (delegasi ke `projects.ScanFolder`, aturan sama sesi_05) dan `SearchFiles` (LIKE ter-escape pada `rel_path`/`language`).
+  - Hook indeks: `internal/idea` dan `internal/architecture` menerima `SetIndexer(KnowledgeIndexer)` dan memanggil `RefreshEntity` setelah mutasi sukses (termasuk delete → entitas dibersihkan). Kegagalan indeks hanya dicatat ke log; data utama tetap tersimpan dan `KnowledgeReindex` dapat membangun ulang.
+- **`internal/architecture`**
+  - `architecture_chats`: `AppendMessage(projectID, role user|assistant|system, content, meta)` + `ListMessages(projectID, sessionID?)` (terlama dulu; `session_id` default kosong, siap untuk sesi AI 12–14). Tanpa AI, UI hanya menyimpan pesan pengguna.
+  - `architecture_decisions`: kode otomatis `ADR-001` berurutan per proyek (max+1 dalam transaksi). `SetDecisionStatus` mengizinkan `draft → approved|superseded` dan `approved → locked|superseded`; `locked` menolak update, delete, supersede, dan transisi apa pun — hanya `UnlockDecision` eksplisit (`locked → approved`, `locked_at` dikosongkan, `approved_at` dipertahankan) yang tercatat audit `decision.unlock`. `UpdateDecision` non-locked menaikkan `version`. `CompareDecisions` mengembalikan diff field-wise (title, description, rationale, alternatives, status, flag `same`) untuk 2–5 keputusan proyek yang sama. Audit: `decision.create|update|approve|lock|unlock|supersede|delete`.
+  - `architecture_modules` CRUD ringan (nama unik per proyek → `MF-DB-409`; `dependsOn` daftar nama modul) dan `architecture_diagrams` CRUD (`kind` mermaid|json; source disimpan; render interaktif belum tersedia).
+  - `ExportArchitecture(projectID, format markdown|json)` mengembalikan `{format, filename saran arsitektur-<slug>.md|json, content}`: metadata proyek, stack (`project_settings.initial_stack`), keputusan + status (`LOCKED` dicetak uppercase tebal), modul, folder workspace + file `file_index`, schema database, endpoint API, diagram. JSON = `ExportData` dengan array `[]` (bukan null).
+- **Binding (`app.go`, semua `protected`)**: `KnowledgeOverview`, `KnowledgeSearch`, `KnowledgeReindex`, `FileIndexRefresh`, `ArchitectureMessagesList`, `ArchitectureMessageAppend`, `DecisionsList/Create/Update/SetStatus/Unlock/Compare/Delete`, `ArchitectureExport`, ditambah `ArchitectureModulesList/Create/Update/Delete` dan `ArchitectureDiagramsList/Create/Update/Delete` untuk tab Modules & Diagram di UI (daftar binding sesi tidak menyebut keduanya; ditambahkan agar tab berfungsi nyata).
+- **Frontend**: `views/ArchitectureView.vue` split 70/30 (kiri `ChatPanel.vue`, kanan panel tab Decisions/Modules/Diagram/Export; panel di-key per proyek). Chat merender markdown tersanitasi via `lib/markdown.ts` (`markdown-it` `html:false` + `DOMPurify.sanitize`), menyimpan pesan pengguna lewat `ArchitectureMessageAppend`, menampilkan catatan "Fitur AI aktif setelah provider dikonfigurasi (sesi 12–14)" dan selector provider/model/agent nonaktif dengan tooltip alasan. `DecisionsPanel`: filter status, CRUD modal, tombol transisi sesuai status, indikator **LOCKED** mencolok + field terkunci tanpa edit/hapus, dialog konfirmasi Buka Kunci, bandingkan 2+ keputusan (modal tabel diff field-wise). `ModulesPanel`, `DiagramPanel` (pratinjau teks source berlabel), `ExportPanel` (tombol Markdown/JSON → nama file saran + konten). Semua teks lewat i18n `id`/`en`; label Dashboard untuk 7 aksi audit decision.
