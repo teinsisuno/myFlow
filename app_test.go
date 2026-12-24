@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"myflow/internal/apperr"
+	"myflow/internal/architecture"
 	"myflow/internal/auth"
 	"myflow/internal/idea"
 	"myflow/internal/projects"
@@ -498,6 +499,275 @@ func TestIdeaBindingsFlow(t *testing.T) {
 	}
 	if _, err := app.IdeaGet(pID); err == nil {
 		t.Fatal("IdeaGet harus ditolak setelah logout")
+	} else {
+		requireCode(t, err, apperr.CodeAuthUnauthorized)
+	}
+}
+
+func TestKnowledgeAndArchitectureBindingsRequireAuth(t *testing.T) {
+	app := newTestApp(t)
+
+	calls := []struct {
+		name string
+		call func() error
+	}{
+		{"KnowledgeOverview", func() error { _, err := app.KnowledgeOverview("p"); return err }},
+		{"KnowledgeSearch", func() error { _, err := app.KnowledgeSearch("p", "q", 5); return err }},
+		{"KnowledgeReindex", func() error { _, err := app.KnowledgeReindex("p"); return err }},
+		{"FileIndexRefresh", func() error { _, err := app.FileIndexRefresh("p"); return err }},
+		{"ArchitectureMessagesList", func() error { _, err := app.ArchitectureMessagesList("p", ""); return err }},
+		{"ArchitectureMessageAppend", func() error { _, err := app.ArchitectureMessageAppend("p", "user", "hai", nil); return err }},
+		{"DecisionsList", func() error { _, err := app.DecisionsList("p", ""); return err }},
+		{"DecisionsCreate", func() error { _, err := app.DecisionsCreate("p", architecture.DecisionInput{Title: "x"}); return err }},
+		{"DecisionsUpdate", func() error {
+			_, err := app.DecisionsUpdate("p", "id", architecture.DecisionUpdateInput{Title: "x"})
+			return err
+		}},
+		{"DecisionsSetStatus", func() error { _, err := app.DecisionsSetStatus("p", "id", "approved"); return err }},
+		{"DecisionsUnlock", func() error { _, err := app.DecisionsUnlock("p", "id"); return err }},
+		{"DecisionsCompare", func() error { _, err := app.DecisionsCompare("p", []string{"a", "b"}); return err }},
+		{"DecisionsDelete", func() error { return app.DecisionsDelete("p", "id") }},
+		{"ArchitectureExport", func() error { _, err := app.ArchitectureExport("p", "markdown"); return err }},
+		{"ArchitectureModulesList", func() error { _, err := app.ArchitectureModulesList("p"); return err }},
+		{"ArchitectureModuleCreate", func() error {
+			_, err := app.ArchitectureModuleCreate("p", architecture.ModuleInput{Name: "X"})
+			return err
+		}},
+		{"ArchitectureModuleUpdate", func() error {
+			_, err := app.ArchitectureModuleUpdate("p", "id", architecture.ModuleInput{Name: "X"})
+			return err
+		}},
+		{"ArchitectureModuleDelete", func() error { return app.ArchitectureModuleDelete("p", "id") }},
+		{"ArchitectureDiagramsList", func() error { _, err := app.ArchitectureDiagramsList("p"); return err }},
+		{"ArchitectureDiagramCreate", func() error {
+			_, err := app.ArchitectureDiagramCreate("p", architecture.DiagramInput{Title: "X", Source: "graph TD"})
+			return err
+		}},
+		{"ArchitectureDiagramUpdate", func() error {
+			_, err := app.ArchitectureDiagramUpdate("p", "id", architecture.DiagramInput{Title: "X", Source: "graph TD"})
+			return err
+		}},
+		{"ArchitectureDiagramDelete", func() error { return app.ArchitectureDiagramDelete("p", "id") }},
+	}
+	for _, c := range calls {
+		if err := c.call(); err == nil {
+			t.Errorf("%s harus ditolak sebelum login", c.name)
+		} else {
+			requireCode(t, err, apperr.CodeAuthUnauthorized)
+		}
+	}
+}
+
+func TestKnowledgeBindingsFlow(t *testing.T) {
+	app := newTestApp(t)
+	if _, err := app.AuthSetup("tengku", "rahasia-kuat-123"); err != nil {
+		t.Fatalf("AuthSetup: %v", err)
+	}
+	ws := filepath.Join(t.TempDir(), "workspace-arsip")
+	created, err := app.ProjectCreate(projects.ProjectInput{
+		Name: "Toko Online", TemplateKey: "blank", FolderMode: "create", FolderPath: ws,
+	})
+	if err != nil {
+		t.Fatalf("ProjectCreate: %v", err)
+	}
+	pID := created.Project.ID
+
+	// Hook idea → knowledge_index (tersambung di app.init).
+	if _, err := app.IdeaSave(pID, idea.IdeaInput{
+		WhatToBuild: "Toko online UMKM", Problem: "Sulit menjual", Solution: "Katalog daring", ExpectedOutcome: "Omzet naik",
+	}); err != nil {
+		t.Fatalf("IdeaSave: %v", err)
+	}
+	hits, err := app.KnowledgeSearch(pID, "katalog", 10)
+	if err != nil || len(hits) != 1 || hits[0].EntityType != "idea" {
+		t.Fatalf("KnowledgeSearch idea = %+v, %v", hits, err)
+	}
+	if _, err := app.RequirementsCreate(pID, idea.RequirementInput{Title: "Login pengguna", Kind: "functional"}); err != nil {
+		t.Fatalf("RequirementsCreate: %v", err)
+	}
+	hits, err = app.KnowledgeSearch(pID, "login", 10)
+	if err != nil || len(hits) != 1 || hits[0].EntityType != "requirement" {
+		t.Fatalf("KnowledgeSearch requirement = %+v, %v", hits, err)
+	}
+
+	ov, err := app.KnowledgeOverview(pID)
+	if err != nil || ov.Total < 2 {
+		t.Fatalf("KnowledgeOverview = %+v, %v", ov, err)
+	}
+	reindex, err := app.KnowledgeReindex(pID)
+	if err != nil || reindex.Total != 2 {
+		t.Fatalf("KnowledgeReindex = %+v, %v", reindex, err)
+	}
+	// Setelah reindex, pencarian tetap berfungsi.
+	hits, err = app.KnowledgeSearch(pID, "omzet", 10)
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("KnowledgeSearch setelah reindex = %+v, %v", hits, err)
+	}
+
+	scan, err := app.FileIndexRefresh(pID)
+	if err != nil || scan.Files < 1 {
+		t.Fatalf("FileIndexRefresh = %+v, %v", scan, err)
+	}
+
+	// Proyek tanpa folder → error aturan folder.
+	noFolder, err := app.ProjectCreate(projects.ProjectInput{Name: "Tanpa Folder"})
+	if err != nil {
+		t.Fatalf("ProjectCreate tanpa folder: %v", err)
+	}
+	if _, err := app.FileIndexRefresh(noFolder.Project.ID); err == nil {
+		t.Fatal("FileIndexRefresh tanpa folder harus gagal")
+	} else {
+		requireCode(t, err, apperr.CodeFSInvalidPath)
+	}
+}
+
+func TestArchitectureBindingsFlow(t *testing.T) {
+	app := newTestApp(t)
+	if _, err := app.AuthSetup("tengku", "rahasia-kuat-123"); err != nil {
+		t.Fatalf("AuthSetup: %v", err)
+	}
+	created, err := app.ProjectCreate(projects.ProjectInput{Name: "Toko Online"})
+	if err != nil {
+		t.Fatalf("ProjectCreate: %v", err)
+	}
+	pID := created.Project.ID
+
+	// Chat: pesan pengguna tersimpan.
+	msg, err := app.ArchitectureMessageAppend(pID, "user", "Kita pakai SQLite atau PostgreSQL?", map[string]any{"client": "ui"})
+	if err != nil || msg.Role != "user" {
+		t.Fatalf("ArchitectureMessageAppend = %+v, %v", msg, err)
+	}
+	msgs, err := app.ArchitectureMessagesList(pID, "")
+	if err != nil || len(msgs) != 1 || msgs[0].ID != msg.ID {
+		t.Fatalf("ArchitectureMessagesList = %+v, %v", msgs, err)
+	}
+
+	// Decisions: buat → edit → approve → lock → unlock → lock lagi.
+	d1, err := app.DecisionsCreate(pID, architecture.DecisionInput{
+		Title: "Pakai SQLite", Description: "Database lokal", Rationale: "Ringan",
+		Alternatives: []string{"PostgreSQL", "MySQL"},
+	})
+	if err != nil || d1.DecisionCode != "ADR-001" || d1.Status != architecture.DecisionDraft {
+		t.Fatalf("DecisionsCreate = %+v, %v", d1, err)
+	}
+	d1, err = app.DecisionsUpdate(pID, d1.ID, architecture.DecisionUpdateInput{
+		Title: "Pakai SQLite 3", Description: "Database lokal", Rationale: "Ringan",
+		Alternatives: []string{"PostgreSQL"},
+	})
+	if err != nil || d1.Version != 2 {
+		t.Fatalf("DecisionsUpdate = %+v, %v", d1, err)
+	}
+	d1, err = app.DecisionsSetStatus(pID, d1.ID, architecture.DecisionApproved)
+	if err != nil || d1.Status != architecture.DecisionApproved || d1.ApprovedAt == "" {
+		t.Fatalf("DecisionsSetStatus approved = %+v, %v", d1, err)
+	}
+	d1, err = app.DecisionsSetStatus(pID, d1.ID, architecture.DecisionLocked)
+	if err != nil || d1.Status != architecture.DecisionLocked || d1.LockedAt == "" {
+		t.Fatalf("DecisionsSetStatus locked = %+v, %v", d1, err)
+	}
+	if _, err := app.DecisionsUpdate(pID, d1.ID, architecture.DecisionUpdateInput{Title: "Diubah"}); err == nil {
+		t.Fatal("Update keputusan locked harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodeValInvalid)
+	}
+	unlocked, err := app.DecisionsUnlock(pID, d1.ID)
+	if err != nil || unlocked.Status != architecture.DecisionApproved || unlocked.LockedAt != "" {
+		t.Fatalf("DecisionsUnlock = %+v, %v", unlocked, err)
+	}
+	// Kunci lagi untuk export.
+	d1, err = app.DecisionsSetStatus(pID, d1.ID, architecture.DecisionLocked)
+	if err != nil {
+		t.Fatalf("lock ulang: %v", err)
+	}
+	if err := app.DecisionsDelete(pID, d1.ID); err == nil {
+		t.Fatal("Delete keputusan locked harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodeValInvalid)
+	}
+
+	d2, err := app.DecisionsCreate(pID, architecture.DecisionInput{Title: "Pakai REST API", Rationale: "Sederhana"})
+	if err != nil || d2.DecisionCode != "ADR-002" {
+		t.Fatalf("DecisionsCreate d2 = %+v, %v", d2, err)
+	}
+	list, err := app.DecisionsList(pID, "")
+	if err != nil || len(list) != 2 {
+		t.Fatalf("DecisionsList = %+v, %v", list, err)
+	}
+	cmp, err := app.DecisionsCompare(pID, []string{d1.ID, d2.ID})
+	if err != nil || len(cmp.Decisions) != 2 || len(cmp.Fields) != 5 {
+		t.Fatalf("DecisionsCompare = %+v, %v", cmp, err)
+	}
+	if err := app.DecisionsDelete(pID, d2.ID); err != nil {
+		t.Fatalf("DecisionsDelete d2: %v", err)
+	}
+
+	// Modul & diagram.
+	mod, err := app.ArchitectureModuleCreate(pID, architecture.ModuleInput{Name: "Auth", Responsibility: "Verifikasi pengguna"})
+	if err != nil {
+		t.Fatalf("ArchitectureModuleCreate: %v", err)
+	}
+	mod, err = app.ArchitectureModuleUpdate(pID, mod.ID, architecture.ModuleInput{Name: "Auth", Responsibility: "Verifikasi & sesi"})
+	if err != nil || mod.Responsibility != "Verifikasi & sesi" {
+		t.Fatalf("ArchitectureModuleUpdate = %+v, %v", mod, err)
+	}
+	mods, err := app.ArchitectureModulesList(pID)
+	if err != nil || len(mods) != 1 {
+		t.Fatalf("ArchitectureModulesList = %+v, %v", mods, err)
+	}
+	diag, err := app.ArchitectureDiagramCreate(pID, architecture.DiagramInput{Title: "Alur login", Source: "graph TD\n  A-->B"})
+	if err != nil || diag.Kind != "mermaid" {
+		t.Fatalf("ArchitectureDiagramCreate = %+v, %v", diag, err)
+	}
+	diag, err = app.ArchitectureDiagramUpdate(pID, diag.ID, architecture.DiagramInput{Title: "Alur login v2", Kind: "mermaid", Source: "graph TD\n  A-->C"})
+	if err != nil || diag.Title != "Alur login v2" {
+		t.Fatalf("ArchitectureDiagramUpdate = %+v, %v", diag, err)
+	}
+	diags, err := app.ArchitectureDiagramsList(pID)
+	if err != nil || len(diags) != 1 {
+		t.Fatalf("ArchitectureDiagramsList = %+v, %v", diags, err)
+	}
+
+	// Export markdown memuat decision locked + modul + diagram.
+	md, err := app.ArchitectureExport(pID, "markdown")
+	if err != nil {
+		t.Fatalf("ArchitectureExport markdown: %v", err)
+	}
+	if md.Format != "markdown" || md.Filename != "arsitektur-toko-online.md" {
+		t.Errorf("export metadata = %+v", md)
+	}
+	for _, want := range []string{"ADR-001 — Pakai SQLite 3", "**LOCKED**", "## Modul", "### Auth", "Alur login v2"} {
+		if !strings.Contains(md.Content, want) {
+			t.Errorf("export markdown tidak memuat %q", want)
+		}
+	}
+	js, err := app.ArchitectureExport(pID, "json")
+	if err != nil || !strings.Contains(js.Content, `"decisionCode": "ADR-001"`) {
+		t.Fatalf("ArchitectureExport json = %v, %v", js.Filename, err)
+	}
+	// Decision yang di-lock ada di knowledge_index (hook).
+	hits, err := app.KnowledgeSearch(pID, "sqlite", 10)
+	if err != nil || len(hits) == 0 {
+		t.Fatalf("KnowledgeSearch decision = %+v, %v", hits, err)
+	}
+
+	if err := app.ArchitectureDiagramDelete(pID, diag.ID); err != nil {
+		t.Fatalf("ArchitectureDiagramDelete: %v", err)
+	}
+	if err := app.ArchitectureModuleDelete(pID, mod.ID); err != nil {
+		t.Fatalf("ArchitectureModuleDelete: %v", err)
+	}
+
+	// Setelah logout, binding ditolak.
+	if err := app.AuthLogout(); err != nil {
+		t.Fatalf("AuthLogout: %v", err)
+	}
+	if _, err := app.KnowledgeSearch(pID, "sqlite", 10); err == nil {
+		t.Fatal("KnowledgeSearch harus ditolak setelah logout")
+	} else {
+		requireCode(t, err, apperr.CodeAuthUnauthorized)
+	}
+	if _, err := app.DecisionsList(pID, ""); err == nil {
+		t.Fatal("DecisionsList harus ditolak setelah logout")
 	} else {
 		requireCode(t, err, apperr.CodeAuthUnauthorized)
 	}

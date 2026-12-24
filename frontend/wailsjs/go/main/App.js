@@ -18,6 +18,50 @@ export function AcceptanceCriteriaUpdate(arg1, arg2, arg3) {
   return window['go']['main']['App']['AcceptanceCriteriaUpdate'](arg1, arg2, arg3);
 }
 
+export function ArchitectureDiagramCreate(arg1, arg2) {
+  return window['go']['main']['App']['ArchitectureDiagramCreate'](arg1, arg2);
+}
+
+export function ArchitectureDiagramDelete(arg1, arg2) {
+  return window['go']['main']['App']['ArchitectureDiagramDelete'](arg1, arg2);
+}
+
+export function ArchitectureDiagramUpdate(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ArchitectureDiagramUpdate'](arg1, arg2, arg3);
+}
+
+export function ArchitectureDiagramsList(arg1) {
+  return window['go']['main']['App']['ArchitectureDiagramsList'](arg1);
+}
+
+export function ArchitectureExport(arg1, arg2) {
+  return window['go']['main']['App']['ArchitectureExport'](arg1, arg2);
+}
+
+export function ArchitectureMessageAppend(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['ArchitectureMessageAppend'](arg1, arg2, arg3, arg4);
+}
+
+export function ArchitectureMessagesList(arg1, arg2) {
+  return window['go']['main']['App']['ArchitectureMessagesList'](arg1, arg2);
+}
+
+export function ArchitectureModuleCreate(arg1, arg2) {
+  return window['go']['main']['App']['ArchitectureModuleCreate'](arg1, arg2);
+}
+
+export function ArchitectureModuleDelete(arg1, arg2) {
+  return window['go']['main']['App']['ArchitectureModuleDelete'](arg1, arg2);
+}
+
+export function ArchitectureModuleUpdate(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ArchitectureModuleUpdate'](arg1, arg2, arg3);
+}
+
+export function ArchitectureModulesList(arg1) {
+  return window['go']['main']['App']['ArchitectureModulesList'](arg1);
+}
+
 export function AuthLogin(arg1, arg2) {
   return window['go']['main']['App']['AuthLogin'](arg1, arg2);
 }
@@ -38,6 +82,38 @@ export function DashboardSummary(arg1) {
   return window['go']['main']['App']['DashboardSummary'](arg1);
 }
 
+export function DecisionsCompare(arg1, arg2) {
+  return window['go']['main']['App']['DecisionsCompare'](arg1, arg2);
+}
+
+export function DecisionsCreate(arg1, arg2) {
+  return window['go']['main']['App']['DecisionsCreate'](arg1, arg2);
+}
+
+export function DecisionsDelete(arg1, arg2) {
+  return window['go']['main']['App']['DecisionsDelete'](arg1, arg2);
+}
+
+export function DecisionsList(arg1, arg2) {
+  return window['go']['main']['App']['DecisionsList'](arg1, arg2);
+}
+
+export function DecisionsSetStatus(arg1, arg2, arg3) {
+  return window['go']['main']['App']['DecisionsSetStatus'](arg1, arg2, arg3);
+}
+
+export function DecisionsUnlock(arg1, arg2) {
+  return window['go']['main']['App']['DecisionsUnlock'](arg1, arg2);
+}
+
+export function DecisionsUpdate(arg1, arg2, arg3) {
+  return window['go']['main']['App']['DecisionsUpdate'](arg1, arg2, arg3);
+}
+
+export function FileIndexRefresh(arg1) {
+  return window['go']['main']['App']['FileIndexRefresh'](arg1);
+}
+
 export function GetAppInfo() {
   return window['go']['main']['App']['GetAppInfo']();
 }
@@ -56,6 +132,18 @@ export function IdeaGet(arg1) {
 
 export function IdeaSave(arg1, arg2) {
   return window['go']['main']['App']['IdeaSave'](arg1, arg2);
+}
+
+export function KnowledgeOverview(arg1) {
+  return window['go']['main']['App']['KnowledgeOverview'](arg1);
+}
+
+export function KnowledgeReindex(arg1) {
+  return window['go']['main']['App']['KnowledgeReindex'](arg1);
+}
+
+export function KnowledgeSearch(arg1, arg2, arg3) {
+  return window['go']['main']['App']['KnowledgeSearch'](arg1, arg2, arg3);
 }
 
 export function ProjectArchive(arg1) {

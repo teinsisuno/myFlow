@@ -10,10 +10,12 @@ import (
 
 	"myflow/internal/apperr"
 	"myflow/internal/appmeta"
+	"myflow/internal/architecture"
 	"myflow/internal/auth"
 	"myflow/internal/config"
 	"myflow/internal/db"
 	"myflow/internal/idea"
+	"myflow/internal/knowledge"
 	"myflow/internal/logging"
 	"myflow/internal/projects"
 )
@@ -23,16 +25,18 @@ import (
 type App struct {
 	ctx context.Context
 
-	mu       sync.Mutex
-	initErr  error
-	cfg      config.Paths
-	logger   *slog.Logger
-	logClose io.Closer
-	database *db.DB
-	meta     *appmeta.Service
-	auth     *auth.Service
-	projects *projects.Service
-	idea     *idea.Service
+	mu           sync.Mutex
+	initErr      error
+	cfg          config.Paths
+	logger       *slog.Logger
+	logClose     io.Closer
+	database     *db.DB
+	meta         *appmeta.Service
+	auth         *auth.Service
+	projects     *projects.Service
+	idea         *idea.Service
+	knowledge    *knowledge.Service
+	architecture *architecture.Service
 }
 
 // NewApp membuat App baru (belum diinisialisasi).
@@ -115,6 +119,10 @@ func (a *App) init() error {
 		return err
 	}
 	ideaSvc := idea.New(database, logger)
+	knowledgeSvc := knowledge.New(database, projSvc, logger)
+	ideaSvc.SetIndexer(knowledgeSvc)
+	archSvc := architecture.New(database, logger)
+	archSvc.SetIndexer(knowledgeSvc)
 
 	a.mu.Lock()
 	a.cfg = cfg
@@ -125,6 +133,8 @@ func (a *App) init() error {
 	a.auth = authSvc
 	a.projects = projSvc
 	a.idea = ideaSvc
+	a.knowledge = knowledgeSvc
+	a.architecture = archSvc
 	a.initErr = nil
 	a.mu.Unlock()
 
@@ -134,11 +144,13 @@ func (a *App) init() error {
 
 // services adalah kumpulan dependensi yang tersedia di boundary binding.
 type services struct {
-	meta     *appmeta.Service
-	auth     *auth.Service
-	projects *projects.Service
-	idea     *idea.Service
-	logger   *slog.Logger
+	meta         *appmeta.Service
+	auth         *auth.Service
+	projects     *projects.Service
+	idea         *idea.Service
+	knowledge    *knowledge.Service
+	architecture *architecture.Service
+	logger       *slog.Logger
 }
 
 // appServices memastikan inisialisasi berhasil dan mengembalikan service utama.
@@ -148,11 +160,12 @@ func (a *App) appServices() (*services, error) {
 	if a.initErr != nil {
 		return nil, apperr.Wrap(apperr.CodeAppInternal, "aplikasi gagal diinisialisasi", a.initErr)
 	}
-	if a.meta == nil || a.auth == nil || a.projects == nil || a.idea == nil {
+	if a.meta == nil || a.auth == nil || a.projects == nil || a.idea == nil || a.knowledge == nil || a.architecture == nil {
 		return nil, apperr.New(apperr.CodeAppInternal, "aplikasi belum diinisialisasi")
 	}
 	return &services{
-		meta: a.meta, auth: a.auth, projects: a.projects, idea: a.idea, logger: a.logger,
+		meta: a.meta, auth: a.auth, projects: a.projects, idea: a.idea,
+		knowledge: a.knowledge, architecture: a.architecture, logger: a.logger,
 	}, nil
 }
 
@@ -191,6 +204,20 @@ func (a *App) protected(op string, fn func(ctx context.Context, meta *appmeta.Se
 func (a *App) protectedIdea(op string, fn func(ctx context.Context, ideaSvc *idea.Service) error) error {
 	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
 		return fn(ctx, s.idea)
+	})
+}
+
+// protectedKnowledge menjalankan binding knowledge engine dengan auth guard.
+func (a *App) protectedKnowledge(op string, fn func(ctx context.Context, svc *knowledge.Service) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.knowledge)
+	})
+}
+
+// protectedArchitecture menjalankan binding arsitektur dengan auth guard.
+func (a *App) protectedArchitecture(op string, fn func(ctx context.Context, svc *architecture.Service) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.architecture)
 	})
 }
 
@@ -598,6 +625,221 @@ func (a *App) AcceptanceCriteriaUpdate(projectID, id string, input idea.Acceptan
 func (a *App) AcceptanceCriteriaDelete(projectID, id string) (err error) {
 	return a.protectedIdea("AcceptanceCriteriaDelete", func(ctx context.Context, svc *idea.Service) error {
 		return svc.DeleteAcceptanceCriterion(ctx, projectID, id)
+	})
+}
+
+// --- Binding knowledge engine (semua terproteksi) ---
+
+// KnowledgeOverview merangkum jumlah entitas terindeks per kategori proyek.
+func (a *App) KnowledgeOverview(projectID string) (res knowledge.Overview, err error) {
+	err = a.protectedKnowledge("KnowledgeOverview", func(ctx context.Context, svc *knowledge.Service) error {
+		var e error
+		res, e = svc.Overview(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// KnowledgeSearch mencari knowledge_index proyek memakai FTS5 (bm25).
+func (a *App) KnowledgeSearch(projectID, query string, limit int) (res []knowledge.SearchHit, err error) {
+	err = a.protectedKnowledge("KnowledgeSearch", func(ctx context.Context, svc *knowledge.Service) error {
+		var e error
+		res, e = svc.Search(ctx, projectID, query, limit)
+		return e
+	})
+	return res, err
+}
+
+// KnowledgeReindex membangun ulang knowledge_index proyek dari tabel sumber.
+func (a *App) KnowledgeReindex(projectID string) (res knowledge.ReindexResult, err error) {
+	err = a.protectedKnowledge("KnowledgeReindex", func(ctx context.Context, svc *knowledge.Service) error {
+		var e error
+		res, e = svc.ReindexProject(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// FileIndexRefresh memindai folder workspace proyek ke file_index (aturan ScanFolder).
+func (a *App) FileIndexRefresh(projectID string) (res projects.ScanResult, err error) {
+	err = a.protectedKnowledge("FileIndexRefresh", func(ctx context.Context, svc *knowledge.Service) error {
+		var e error
+		res, e = svc.RefreshFileIndex(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// --- Binding arsitektur (semua terproteksi) ---
+
+// ArchitectureMessagesList mengembalikan riwayat diskusi arsitektur proyek.
+func (a *App) ArchitectureMessagesList(projectID, sessionID string) (res []architecture.Message, err error) {
+	err = a.protectedArchitecture("ArchitectureMessagesList", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.ListMessages(ctx, projectID, sessionID)
+		return e
+	})
+	return res, err
+}
+
+// ArchitectureMessageAppend menyimpan satu pesan diskusi arsitektur.
+func (a *App) ArchitectureMessageAppend(projectID, role, content string, meta map[string]any) (res architecture.Message, err error) {
+	err = a.protectedArchitecture("ArchitectureMessageAppend", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.AppendMessage(ctx, projectID, role, content, meta)
+		return e
+	})
+	return res, err
+}
+
+// DecisionsList mengembalikan keputusan arsitektur proyek (filter status opsional).
+func (a *App) DecisionsList(projectID, status string) (res []architecture.Decision, err error) {
+	err = a.protectedArchitecture("DecisionsList", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.ListDecisions(ctx, projectID, status)
+		return e
+	})
+	return res, err
+}
+
+// DecisionsCreate membuat keputusan arsitektur draft dengan kode ADR berurutan.
+func (a *App) DecisionsCreate(projectID string, input architecture.DecisionInput) (res architecture.Decision, err error) {
+	err = a.protectedArchitecture("DecisionsCreate", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.CreateDecision(ctx, projectID, input)
+		return e
+	})
+	return res, err
+}
+
+// DecisionsUpdate mengubah konten keputusan non-locked (version+1).
+func (a *App) DecisionsUpdate(projectID, id string, input architecture.DecisionUpdateInput) (res architecture.Decision, err error) {
+	err = a.protectedArchitecture("DecisionsUpdate", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.UpdateDecision(ctx, projectID, id, input)
+		return e
+	})
+	return res, err
+}
+
+// DecisionsSetStatus menjalankan transisi status keputusan (approve/lock/supersede).
+func (a *App) DecisionsSetStatus(projectID, id, status string) (res architecture.Decision, err error) {
+	err = a.protectedArchitecture("DecisionsSetStatus", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.SetDecisionStatus(ctx, projectID, id, status)
+		return e
+	})
+	return res, err
+}
+
+// DecisionsUnlock membuka keputusan locked → approved secara eksplisit (diaudit).
+func (a *App) DecisionsUnlock(projectID, id string) (res architecture.Decision, err error) {
+	err = a.protectedArchitecture("DecisionsUnlock", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.UnlockDecision(ctx, projectID, id)
+		return e
+	})
+	return res, err
+}
+
+// DecisionsCompare membandingkan 2–5 keputusan secara field-wise.
+func (a *App) DecisionsCompare(projectID string, ids []string) (res architecture.DecisionComparison, err error) {
+	err = a.protectedArchitecture("DecisionsCompare", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.CompareDecisions(ctx, projectID, ids)
+		return e
+	})
+	return res, err
+}
+
+// DecisionsDelete menghapus keputusan non-locked.
+func (a *App) DecisionsDelete(projectID, id string) (err error) {
+	return a.protectedArchitecture("DecisionsDelete", func(ctx context.Context, svc *architecture.Service) error {
+		return svc.DeleteDecision(ctx, projectID, id)
+	})
+}
+
+// ArchitectureExport mengekspor arsitektur proyek ke Markdown atau JSON.
+func (a *App) ArchitectureExport(projectID, format string) (res architecture.ExportResult, err error) {
+	err = a.protectedArchitecture("ArchitectureExport", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.ExportArchitecture(ctx, projectID, format)
+		return e
+	})
+	return res, err
+}
+
+// ArchitectureModulesList mengembalikan modul arsitektur proyek.
+func (a *App) ArchitectureModulesList(projectID string) (res []architecture.Module, err error) {
+	err = a.protectedArchitecture("ArchitectureModulesList", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.ListModules(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// ArchitectureModuleCreate menambah modul arsitektur.
+func (a *App) ArchitectureModuleCreate(projectID string, input architecture.ModuleInput) (res architecture.Module, err error) {
+	err = a.protectedArchitecture("ArchitectureModuleCreate", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.CreateModule(ctx, projectID, input)
+		return e
+	})
+	return res, err
+}
+
+// ArchitectureModuleUpdate mengubah modul arsitektur.
+func (a *App) ArchitectureModuleUpdate(projectID, id string, input architecture.ModuleInput) (res architecture.Module, err error) {
+	err = a.protectedArchitecture("ArchitectureModuleUpdate", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.UpdateModule(ctx, projectID, id, input)
+		return e
+	})
+	return res, err
+}
+
+// ArchitectureModuleDelete menghapus modul arsitektur.
+func (a *App) ArchitectureModuleDelete(projectID, id string) (err error) {
+	return a.protectedArchitecture("ArchitectureModuleDelete", func(ctx context.Context, svc *architecture.Service) error {
+		return svc.DeleteModule(ctx, projectID, id)
+	})
+}
+
+// ArchitectureDiagramsList mengembalikan diagram arsitektur proyek.
+func (a *App) ArchitectureDiagramsList(projectID string) (res []architecture.Diagram, err error) {
+	err = a.protectedArchitecture("ArchitectureDiagramsList", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.ListDiagrams(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// ArchitectureDiagramCreate menyimpan diagram arsitektur baru.
+func (a *App) ArchitectureDiagramCreate(projectID string, input architecture.DiagramInput) (res architecture.Diagram, err error) {
+	err = a.protectedArchitecture("ArchitectureDiagramCreate", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.CreateDiagram(ctx, projectID, input)
+		return e
+	})
+	return res, err
+}
+
+// ArchitectureDiagramUpdate mengubah diagram arsitektur.
+func (a *App) ArchitectureDiagramUpdate(projectID, id string, input architecture.DiagramInput) (res architecture.Diagram, err error) {
+	err = a.protectedArchitecture("ArchitectureDiagramUpdate", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.UpdateDiagram(ctx, projectID, id, input)
+		return e
+	})
+	return res, err
+}
+
+// ArchitectureDiagramDelete menghapus diagram arsitektur.
+func (a *App) ArchitectureDiagramDelete(projectID, id string) (err error) {
+	return a.protectedArchitecture("ArchitectureDiagramDelete", func(ctx context.Context, svc *architecture.Service) error {
+		return svc.DeleteDiagram(ctx, projectID, id)
 	})
 }
 
