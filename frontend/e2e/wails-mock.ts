@@ -174,6 +174,72 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       updatedAt: string
     }
 
+    interface MockDesignToken {
+      id: string
+      projectId: string
+      category: string
+      tokenKey: string
+      value: string
+      notes: string
+      createdAt: string
+      updatedAt: string
+    }
+
+    interface MockComponentSpec {
+      dimensions: string
+      states: string[]
+      events: string[]
+      accessibility: string
+    }
+
+    interface MockDesignComponent {
+      id: string
+      projectId: string
+      componentKey: string
+      name: string
+      category: string
+      description: string
+      htmlTemplate: string
+      css: string
+      tailwindClasses: string
+      spec: MockComponentSpec
+      version: number
+      createdAt: string
+      updatedAt: string
+    }
+
+    interface MockComponentVersion {
+      id: string
+      componentId: string
+      version: number
+      note: string
+      author: string
+      createdAt: string
+      snapshot: {
+        componentKey: string
+        name: string
+        category: string
+        description: string
+        htmlTemplate: string
+        css: string
+        tailwindClasses: string
+        spec: MockComponentSpec
+      }
+    }
+
+    interface MockBuiltinDef {
+      key: string
+      category: string
+      variant: string
+      name: string
+      description: string
+      tailwindClasses: string
+      tokens: string[]
+      spec: MockComponentSpec
+      html: string
+      css: string
+    }
+
     interface MockDomain {
       idea: MockIdea | null
       requirements: MockRequirement[]
@@ -234,6 +300,9 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       decisions: [],
       modules: [],
       diagrams: [],
+      designTokens: [],
+      designComponents: [],
+      componentVersions: {},
       tokens: 0,
       components: 0,
       pages: 0,
@@ -412,6 +481,9 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       d.decisions ??= []
       d.modules ??= []
       d.diagrams ??= []
+      d.designTokens ??= []
+      d.designComponents ??= []
+      d.componentVersions ??= {}
       return d
     }
 
@@ -537,6 +609,334 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       }
     }
 
+    // --- Design System helpers (sesi 08) ---
+    const mockDefaultTokens: Array<[string, string, string, string]> = [
+      ['color', 'color-primary', '#3b82f6', 'Warna utama aksi'],
+      ['color', 'color-surface', '#ffffff', 'Latar permukaan'],
+      ['color', 'color-background', '#f8fafc', 'Latar halaman'],
+      ['color', 'color-text', '#0f172a', 'Teks utama'],
+      ['color', 'color-muted', '#64748b', 'Teks sekunder'],
+      ['color', 'color-border', '#e2e8f0', 'Garis batas'],
+      ['color', 'color-danger', '#ef4444', 'Aksi/status bahaya'],
+      ['color', 'color-success', '#10b981', 'Status sukses'],
+      ['radius', 'radius-sm', '4px', 'Sudut kecil'],
+      ['radius', 'radius-md', '8px', 'Sudut sedang'],
+      ['spacing', 'spacing-xs', '4px', ''],
+      ['spacing', 'spacing-sm', '8px', ''],
+      ['spacing', 'spacing-md', '16px', ''],
+      ['spacing', 'spacing-lg', '24px', ''],
+      ['typography', 'font-sans', 'Inter, system-ui, sans-serif', 'Font keluarga utama'],
+      ['typography', 'font-size-base', '14px', ''],
+      ['typography', 'font-size-lg', '18px', ''],
+      ['shadow', 'shadow-sm', '0 1px 2px rgba(15, 23, 42, 0.08)', ''],
+      ['breakpoint', 'breakpoint-md', '768px', ''],
+      ['breakpoint', 'breakpoint-lg', '1024px', ''],
+      ['layout', 'layout-max-width', '1280px', ''],
+    ]
+
+    const ensureDefaultTokens = (projectId: string, d: MockDomain) => {
+      if (d.designTokens.length > 0) return
+      const now = nowIso()
+      for (const [category, tokenKey, value, notes] of mockDefaultTokens) {
+        d.designTokens.push({
+          id: nextId('tok'), projectId, category, tokenKey, value, notes, createdAt: now, updatedAt: now,
+        })
+      }
+    }
+
+    const mockSpec = (
+      dimensions: string,
+      states: string[],
+      events: string[],
+      accessibility: string,
+    ): MockComponentSpec => ({ dimensions, states, events, accessibility })
+
+    const mockButtonCSS =
+      '.mf-btn{display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:var(--radius-md,8px);padding:var(--spacing-sm,8px) var(--spacing-md,16px);font-family:var(--font-sans,system-ui,sans-serif);font-size:var(--font-size-base,14px);font-weight:600;cursor:pointer;line-height:1.2}'
+    const mockFieldCSS =
+      '.mf-field{display:flex;flex-direction:column;gap:4px;font-family:var(--font-sans,system-ui,sans-serif);font-size:var(--font-size-base,14px);color:var(--color-text,#0f172a)}.mf-input{width:100%;box-sizing:border-box;border:1px solid var(--color-border,#e2e8f0);border-radius:var(--radius-md,8px);padding:var(--spacing-sm,8px);font:inherit;color:var(--color-text,#0f172a);background:var(--color-surface,#ffffff)}'
+
+    const mockBuiltins: MockBuiltinDef[] = [
+      {
+        key: 'ds-button-primary-builtin', category: 'button', variant: 'primary', name: 'Button Primary',
+        description: 'Tombol aksi utama dengan latar warna primary.',
+        tailwindClasses: 'bg-blue-500 text-white px-4 py-2 rounded-md text-sm font-semibold',
+        tokens: ['color-primary', 'radius-md', 'spacing-sm', 'spacing-md', 'font-sans', 'font-size-base'],
+        spec: mockSpec('min-height 36px; padding 8px 16px', ['default', 'hover', 'focus', 'active', 'disabled', 'loading'], ['click'], 'Gunakan tombol dengan label teks jelas; fokus terlihat.'),
+        html: '<button type="button" class="mf-btn mf-btn-primary" data-mf-token="color-primary radius-md spacing-sm spacing-md font-sans font-size-base">Simpan</button>',
+        css: mockButtonCSS + '.mf-btn-primary{background:var(--color-primary,#3b82f6);color:#ffffff}.mf-btn-primary:hover{filter:brightness(.95)}',
+      },
+      {
+        key: 'ds-button-secondary-builtin', category: 'button', variant: 'secondary', name: 'Button Secondary',
+        description: 'Tombol aksi sekunder dengan latar permukaan dan garis tepi.',
+        tailwindClasses: 'bg-white text-slate-900 border border-slate-200 px-4 py-2 rounded-md text-sm font-semibold',
+        tokens: ['color-surface', 'color-text', 'color-border', 'radius-md', 'spacing-sm', 'spacing-md', 'font-sans'],
+        spec: mockSpec('min-height 36px; padding 8px 16px', ['default', 'hover', 'focus', 'active', 'disabled', 'loading'], ['click'], 'Tombol sekunder dengan kontras memadai.'),
+        html: '<button type="button" class="mf-btn mf-btn-secondary" data-mf-token="color-surface color-text color-border radius-md spacing-sm spacing-md font-sans">Batal</button>',
+        css: mockButtonCSS + '.mf-btn-secondary{background:var(--color-surface,#ffffff);color:var(--color-text,#0f172a);border-color:var(--color-border,#e2e8f0)}',
+      },
+      {
+        key: 'ds-button-danger-builtin', category: 'button', variant: 'danger', name: 'Button Danger',
+        description: 'Tombol untuk aksi berisiko/merusak dengan warna bahaya.',
+        tailwindClasses: 'bg-red-500 text-white px-4 py-2 rounded-md text-sm font-semibold',
+        tokens: ['color-danger', 'radius-md', 'spacing-sm', 'spacing-md', 'font-sans'],
+        spec: mockSpec('min-height 36px; padding 8px 16px', ['default', 'hover', 'focus', 'active', 'disabled', 'loading'], ['click'], 'Aksi destruktif sebaiknya memerlukan konfirmasi.'),
+        html: '<button type="button" class="mf-btn mf-btn-danger" data-mf-token="color-danger radius-md spacing-sm spacing-md font-sans">Hapus</button>',
+        css: mockButtonCSS + '.mf-btn-danger{background:var(--color-danger,#ef4444);color:#ffffff}',
+      },
+      {
+        key: 'ds-input-default-builtin', category: 'input', variant: 'default', name: 'Input',
+        description: 'Field input teks dengan label di atasnya.',
+        tailwindClasses: 'w-full border rounded-md px-2 py-2 text-sm',
+        tokens: ['color-text', 'color-border', 'color-surface', 'radius-md', 'spacing-sm', 'font-sans'],
+        spec: mockSpec('tinggi 36px; lebar 100%', ['default', 'hover', 'focus', 'disabled', 'error'], ['input', 'focus', 'blur'], 'Label terhubung ke input; placeholder bersifat contoh.'),
+        html: '<label class="mf-field" data-mf-token="color-text color-border color-surface radius-md spacing-sm font-sans"><span>Email</span><input type="email" class="mf-input" placeholder="nama@contoh.com" /></label>',
+        css: mockFieldCSS,
+      },
+      {
+        key: 'ds-card-default-builtin', category: 'card', variant: 'default', name: 'Card',
+        description: 'Kartu konten dengan judul dan ringkasan.',
+        tailwindClasses: 'bg-white border rounded-lg p-4 shadow-sm',
+        tokens: ['color-surface', 'color-border', 'color-text', 'color-muted', 'radius-md', 'spacing-md', 'shadow-sm', 'font-sans'],
+        spec: mockSpec('lebar 100%; padding 16px', ['default'], [], 'Gunakan elemen semantik article dengan judul heading.'),
+        html: '<article class="mf-card" data-mf-token="color-surface color-border color-text color-muted radius-md spacing-md shadow-sm font-sans"><h3>Judul Kartu</h3><p>Ringkasan konten kartu yang memakai token proyek.</p></article>',
+        css: '.mf-card{background:var(--color-surface,#ffffff);border:1px solid var(--color-border,#e2e8f0);border-radius:var(--radius-md,8px);padding:var(--spacing-md,16px);box-shadow:var(--shadow-sm,0 1px 2px rgba(15,23,42,.08));font-family:var(--font-sans,system-ui,sans-serif);color:var(--color-text,#0f172a)}',
+      },
+      {
+        key: 'ds-table-default-builtin', category: 'table', variant: 'default', name: 'Table',
+        description: 'Tabel data sederhana dengan header kolom.',
+        tailwindClasses: 'w-full text-sm text-left border-collapse',
+        tokens: ['color-surface', 'color-border', 'color-text', 'color-muted', 'spacing-sm', 'font-sans'],
+        spec: mockSpec('lebar 100%', ['default'], [], 'Gunakan thead/tbody dan header kolom yang jelas.'),
+        html: '<table class="mf-table" data-mf-token="color-surface color-border color-text color-muted spacing-sm font-sans"><thead><tr><th>Nama</th><th>Status</th></tr></thead><tbody><tr><td>Produk A</td><td>Aktif</td></tr></tbody></table>',
+        css: '.mf-table{width:100%;border-collapse:collapse;font-family:var(--font-sans,system-ui,sans-serif);color:var(--color-text,#0f172a);background:var(--color-surface,#ffffff)}.mf-table th,.mf-table td{padding:var(--spacing-sm,8px);border-bottom:1px solid var(--color-border,#e2e8f0);text-align:left}',
+      },
+      {
+        key: 'ds-modal-default-builtin', category: 'modal', variant: 'default', name: 'Modal',
+        description: 'Dialog modal dengan judul, isi, dan aksi.',
+        tailwindClasses: 'bg-white rounded-lg p-4 shadow-lg max-w-sm',
+        tokens: ['color-surface', 'color-text', 'color-muted', 'color-primary', 'radius-md', 'spacing-md', 'shadow-sm', 'font-sans'],
+        spec: mockSpec('lebar maks 320px; padding 16px', ['default', 'open', 'closed'], ['open', 'close'], 'role=dialog, aria-modal=true, aria-label; fokus masuk ke dialog.'),
+        html: '<div class="mf-modal" role="dialog" aria-modal="true" aria-label="Contoh modal" data-mf-token="color-surface color-text color-muted color-primary radius-md spacing-md shadow-sm font-sans"><h3>Judul Modal</h3><p>Deskripsi singkat modal contoh.</p><button type="button" class="mf-btn mf-btn-primary">Ya, Lanjutkan</button></div>',
+        css: mockButtonCSS + '.mf-modal{max-width:320px;background:var(--color-surface,#ffffff);color:var(--color-text,#0f172a);border-radius:var(--radius-md,8px);padding:var(--spacing-md,16px);font-family:var(--font-sans,system-ui,sans-serif)}.mf-btn-primary{background:var(--color-primary,#3b82f6);color:#ffffff}',
+      },
+      {
+        key: 'ds-dropdown-default-builtin', category: 'dropdown', variant: 'default', name: 'Dropdown',
+        description: 'Pilihan dropdown dengan label.',
+        tailwindClasses: 'w-full border rounded-md px-2 py-2 text-sm bg-white',
+        tokens: ['color-text', 'color-border', 'color-surface', 'radius-md', 'spacing-sm', 'font-sans'],
+        spec: mockSpec('tinggi 36px; lebar 100%', ['default', 'hover', 'focus', 'disabled', 'open'], ['change', 'open', 'close'], 'Gunakan elemen select dengan label yang terhubung.'),
+        html: '<label class="mf-field" data-mf-token="color-text color-border color-surface radius-md spacing-sm font-sans"><span>Pilih kategori</span><select class="mf-input"><option>Semua</option><option>Produk</option></select></label>',
+        css: mockFieldCSS,
+      },
+      {
+        key: 'ds-navigation-default-builtin', category: 'navigation', variant: 'default', name: 'Navigation',
+        description: 'Bar navigasi dengan tautan utama.',
+        tailwindClasses: 'flex gap-2 items-center p-2 bg-white border rounded-md',
+        tokens: ['color-surface', 'color-border', 'color-text', 'color-primary', 'radius-md', 'spacing-sm', 'font-sans'],
+        spec: mockSpec('tinggi 44px; padding 8px', ['default', 'hover', 'focus', 'active'], ['click', 'navigate'], 'Gunakan nav dengan aria-label dan penanda halaman aktif.'),
+        html: '<nav class="mf-nav" aria-label="Navigasi contoh" data-mf-token="color-surface color-border color-text color-primary radius-md spacing-sm font-sans"><a href="#">Beranda</a><a href="#">Produk</a></nav>',
+        css: '.mf-nav{display:flex;gap:var(--spacing-sm,8px);padding:var(--spacing-sm,8px);background:var(--color-surface,#ffffff);border:1px solid var(--color-border,#e2e8f0);border-radius:var(--radius-md,8px)}.mf-nav a{color:var(--color-text,#0f172a);text-decoration:none}',
+      },
+      {
+        key: 'ds-form-default-builtin', category: 'form', variant: 'default', name: 'Form',
+        description: 'Formulir sederhana berisi dua field dan tombol kirim.',
+        tailwindClasses: 'flex flex-col gap-3 max-w-sm',
+        tokens: ['color-text', 'color-border', 'color-surface', 'color-primary', 'radius-md', 'spacing-sm', 'spacing-md', 'font-sans'],
+        spec: mockSpec('lebar maks 320px', ['default', 'validating', 'submitting', 'error', 'success'], ['submit', 'input'], 'Setiap field berlabel; tombol submit bertipe submit.'),
+        html: '<form class="mf-form" data-mf-token="color-text color-border color-surface color-primary radius-md spacing-sm spacing-md font-sans"><label class="mf-field"><span>Nama</span><input type="text" class="mf-input" placeholder="Nama lengkap" /></label><button type="submit" class="mf-btn mf-btn-primary">Kirim</button></form>',
+        css: '.mf-form{display:flex;flex-direction:column;gap:12px;max-width:320px}' + mockFieldCSS + mockButtonCSS,
+      },
+    ]
+
+    const builtinMeta = (def: MockBuiltinDef) => ({
+      key: def.key,
+      category: def.category,
+      variant: def.variant,
+      name: def.name,
+      description: def.description,
+      tailwindClasses: def.tailwindClasses,
+      tokens: [...def.tokens],
+      spec: clone(def.spec),
+    })
+
+    const escapeHtmlMock = (value: string): string =>
+      String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+
+    const cssVarNameMock = (key: string): string => {
+      const name = key.toLowerCase().replace(/\./g, '-').replace(/[^a-z0-9_-]/g, '')
+      return name ? '--' + name : '--token'
+    }
+    const cssValueMock = (value: string): string =>
+      String(value)
+        .replace(/</g, '\\3c ')
+        .replace(/>/g, '\\3e ')
+        .replace(/[{};]/g, ' ')
+        .trim()
+    const cssTextMock = (css: string): string => String(css).replace(/</g, '\\3c ').replace(/>/g, '\\3e ')
+
+    const previewBridgeMock = `(function () {
+  var SOURCE = 'myflow-canvas';
+  function send(type, payload) { try { parent.postMessage({ source: SOURCE, type: type, payload: payload }, '*'); } catch (e) {} }
+  document.addEventListener('click', function (ev) {
+    var target = ev.target;
+    var el = target && target.closest ? target.closest('[data-myflow-id]') : null;
+    if (!el) { return; }
+    ev.preventDefault();
+    var tokenEl = (target.closest && target.closest('[data-mf-token]')) || el;
+    send('inspect', {
+      id: el.getAttribute('data-myflow-id') || '',
+      tag: target.tagName ? String(target.tagName).toLowerCase() : '',
+      classes: target.getAttribute ? (target.getAttribute('class') || '') : '',
+      tailwind: el.getAttribute('data-mf-tailwind') || '',
+      tokens: tokenEl.getAttribute('data-mf-token') || '',
+      x: typeof ev.clientX === 'number' ? ev.clientX : 0,
+      y: typeof ev.clientY === 'number' ? ev.clientY : 0
+    });
+  }, true);
+  window.addEventListener('error', function (e) { send('error', { message: String((e && e.message) || 'error') }); });
+  send('ready', { items: document.querySelectorAll('[data-myflow-id]').length });
+})();`
+
+    const buildPreviewHtmlMock = (project: MockProject, d: MockDomain, filterKey: string): string => {
+      ensureDefaultTokens(project.id, d)
+      const tokensCss = d.designTokens
+        .map((tok) => `  ${cssVarNameMock(tok.tokenKey)}: ${cssValueMock(tok.value)};`)
+        .join('\n')
+      const baseCss = `*,*::before,*::after{box-sizing:border-box}
+body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(--color-text,#0f172a);font-family:var(--font-sans,system-ui,sans-serif);font-size:var(--font-size-base,14px)}
+.mf-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
+.mf-preview-item{min-width:0;border:1px solid var(--color-border,#e2e8f0);border-radius:var(--radius-md,8px);background:var(--color-surface,#ffffff);padding:12px}
+.mf-preview-label{margin:0 0 8px;font-size:11px;font-weight:600;color:var(--color-muted,#64748b);word-break:break-word}
+.mf-preview-stage{min-width:0}
+[data-myflow-id]{cursor:crosshair}`
+      const item = (key: string, name: string, tailwind: string, tokens: string, html: string): string =>
+        `<section class="mf-preview-item" data-myflow-id="${escapeHtmlMock(key)}" data-mf-tailwind="${escapeHtmlMock(tailwind)}" data-mf-token="${escapeHtmlMock(tokens)}" aria-label="${escapeHtmlMock(name)}">\n<p class="mf-preview-label">${escapeHtmlMock(name)}</p>\n<div class="mf-preview-stage">${html}</div>\n</section>\n`
+      const items: string[] = []
+      const styles: string[] = []
+      for (const def of mockBuiltins) {
+        if (filterKey && filterKey !== def.key) continue
+        items.push(item(def.key, def.name, def.tailwindClasses, def.tokens.join(' '), def.html))
+        styles.push(cssTextMock(def.css))
+      }
+      for (const comp of d.designComponents) {
+        if (filterKey && filterKey !== comp.componentKey) continue
+        items.push(item(comp.componentKey, comp.name, comp.tailwindClasses, '', comp.htmlTemplate))
+        if (comp.css.trim()) styles.push(cssTextMock(comp.css))
+      }
+      return `<!doctype html>\n<html lang="id">\n<head>\n<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">\n<title>MyFlow Design System Preview</title>\n<style>\n:root{\n${tokensCss}\n}\n${baseCss}\n${styles.join('\n')}\n</style>\n</head>\n<body>\n<main class="mf-gallery" data-gallery>\n${items.join('')}</main>\n<script>\n${previewBridgeMock}\n</script>\n</body>\n</html>\n`
+    }
+
+    const slugVariantMock = (input: string, fallback: string): string => {
+      const parts = String(input || '')
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((x) => x !== '')
+        .slice(0, 4)
+      let out = parts.join('-')
+      if (out.length > 30) out = out.slice(0, 30).replace(/-+$/g, '')
+      return out || fallback
+    }
+
+    const nextComponentKeyMock = (d: MockDomain, category: string, variant: string): string => {
+      const prefix = `ds-${category}-${variant}-`
+      let max = 0
+      for (const c of d.designComponents) {
+        if (c.componentKey.startsWith(prefix)) {
+          const n = Number(c.componentKey.slice(prefix.length))
+          if (Number.isInteger(n) && n > max) max = n
+        }
+      }
+      return `${prefix}${String(max + 1).padStart(3, '0')}`
+    }
+
+    const normalizeSpecMock = (spec: Record<string, unknown> | undefined): MockComponentSpec => {
+      const list = (value: unknown): string[] => {
+        const out: string[] = []
+        if (Array.isArray(value)) {
+          for (const v of value) {
+            const s = trimText(v)
+            if (s && !out.includes(s)) out.push(s)
+          }
+        }
+        return out
+      }
+      const s = spec ?? {}
+      return {
+        dimensions: trimText(s.dimensions),
+        states: list(s.states),
+        events: list(s.events),
+        accessibility: trimText(s.accessibility),
+      }
+    }
+
+    const componentSnapshotMock = (c: MockDesignComponent) => ({
+      componentKey: c.componentKey,
+      name: c.name,
+      category: c.category,
+      description: c.description,
+      htmlTemplate: c.htmlTemplate,
+      css: c.css,
+      tailwindClasses: c.tailwindClasses,
+      spec: clone(c.spec),
+    })
+
+    const pushVersionMock = (d: MockDomain, comp: MockDesignComponent, note: string) => {
+      if (!d.componentVersions[comp.id]) d.componentVersions[comp.id] = []
+      d.componentVersions[comp.id].push({
+        id: nextId('ver'),
+        componentId: comp.id,
+        version: comp.version,
+        note,
+        author: 'user',
+        createdAt: nowIso(),
+        snapshot: componentSnapshotMock(comp),
+      })
+    }
+
+    const createComponentMock = (
+      project: MockProject,
+      d: MockDomain,
+      input: Record<string, unknown>,
+      auditAction: string,
+      extra: Record<string, unknown> = {},
+    ): MockDesignComponent => {
+      const name = trimText(input.name)
+      if (!name) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'name' })
+      const html = trimText(input.htmlTemplate)
+      if (!html) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'htmlTemplate' })
+      const category = trimText(input.category) || 'other'
+      const variantInput = trimText(input.variant) || name
+      const variant = slugVariantMock(variantInput, 'default')
+      const key = nextComponentKeyMock(d, category, variant)
+      const now = nowIso()
+      const comp: MockDesignComponent = {
+        id: nextId('comp'),
+        projectId: project.id,
+        componentKey: key,
+        name,
+        category,
+        description: trimText(input.description),
+        htmlTemplate: html,
+        css: trimText(input.css),
+        tailwindClasses: trimText(input.tailwindClasses),
+        spec: normalizeSpecMock(input.spec as Record<string, unknown> | undefined),
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      }
+      d.designComponents.push(comp)
+      pushVersionMock(d, comp, trimText(input.note))
+      addActivity(project.id, auditAction)
+      persist()
+      return comp
+    }
+
     const api = {
       AuthStatus: async () => ({ needsSetup: false, authenticated: true, username: 'tengku' }),
       AuthLogin: async (username: string) => ({ needsSetup: false, authenticated: true, username }),
@@ -606,6 +1006,7 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         }
         projects.unshift(project)
         domain[id] = emptyDomain()
+        ensureDefaultTokens(id, domain[id])
         projectSettings[id] = tpl.stackNote ? { initial_stack: tpl.stackNote } : {}
         addActivity(id, 'project.create')
         settings['ui.last_project_id'] = id
@@ -1396,6 +1797,211 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
           lines.push(`### ${dg.title} (${dg.kind})`, '', `~~~${dg.kind}`, dg.source, '~~~', '')
         }
         return { format: 'markdown', filename: `arsitektur-${slug}.md`, content: lines.join('\n') + '\n' }
+      },
+
+      // --- Design System: tokens, components, versions, builtins & preview (sesi 08) ---
+      DesignTokensList: async (projectId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        ensureDefaultTokens(p.id, d)
+        return clone(
+          [...d.designTokens].sort(
+            (a, b) => a.category.localeCompare(b.category) || a.tokenKey.localeCompare(b.tokenKey),
+          ),
+        )
+      },
+      DesignTokensCreate: async (projectId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const category = trimText(input.category)
+        const tokenKey = trimText(input.tokenKey)
+        const value = trimText(input.value)
+        if (!tokenKey) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'tokenKey' })
+        if (!/^[a-z0-9][a-z0-9.-]*$/.test(tokenKey)) {
+          fail('MF-VAL-400', 'Token key harus huruf kecil, angka, titik, atau strip dan diawali huruf/angka.', {
+            field: 'tokenKey',
+          })
+        }
+        if (!value) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'value' })
+        if (d.designTokens.some((tok) => tok.tokenKey === tokenKey)) {
+          fail('MF-DB-409', 'Token key sudah digunakan di proyek ini.', { field: 'tokenKey' })
+        }
+        const now = nowIso()
+        const tok: MockDesignToken = {
+          id: nextId('tok'),
+          projectId: p.id,
+          category: category || 'color',
+          tokenKey,
+          value,
+          notes: trimText(input.notes),
+          createdAt: now,
+          updatedAt: now,
+        }
+        d.designTokens.push(tok)
+        addActivity(p.id, 'design.token.create')
+        persist()
+        return clone(tok)
+      },
+      DesignTokensUpdate: async (projectId: string, id: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const tok = d.designTokens.find((x) => x.id === id)
+        if (!tok) fail('MF-DB-404', 'Token tidak ditemukan.')
+        const tokenKey = trimText(input.tokenKey)
+        const value = trimText(input.value)
+        if (!tokenKey) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'tokenKey' })
+        if (!value) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'value' })
+        if (d.designTokens.some((x) => x.tokenKey === tokenKey && x.id !== id)) {
+          fail('MF-DB-409', 'Token key sudah digunakan di proyek ini.', { field: 'tokenKey' })
+        }
+        tok.category = trimText(input.category) || tok.category
+        tok.tokenKey = tokenKey
+        tok.value = value
+        tok.notes = trimText(input.notes)
+        tok.updatedAt = nowIso()
+        addActivity(p.id, 'design.token.update')
+        persist()
+        return clone(tok)
+      },
+      DesignTokensDelete: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const idx = d.designTokens.findIndex((x) => x.id === id)
+        if (idx < 0) fail('MF-DB-404', 'Token tidak ditemukan.')
+        d.designTokens.splice(idx, 1)
+        addActivity(p.id, 'design.token.delete')
+        persist()
+      },
+      DesignBuiltinsList: async (projectId: string) => {
+        const p = findProject(projectId)
+        void p
+        return clone(mockBuiltins.map(builtinMeta))
+      },
+      DesignComponentsList: async (projectId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        return clone(
+          [...d.designComponents].sort(
+            (a, b) => a.category.localeCompare(b.category) || a.componentKey.localeCompare(b.componentKey),
+          ),
+        )
+      },
+      DesignComponentsCreate: async (projectId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        return clone(createComponentMock(p, d, input, 'design.component.create'))
+      },
+      DesignComponentsUpdate: async (projectId: string, id: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const comp = d.designComponents.find((x) => x.id === id)
+        if (!comp) fail('MF-DB-404', 'Komponen tidak ditemukan.')
+        const name = trimText(input.name)
+        if (!name) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'name' })
+        const html = trimText(input.htmlTemplate)
+        if (!html) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'htmlTemplate' })
+        const category = trimText(input.category) || comp.category
+        const description = trimText(input.description)
+        const css = trimText(input.css)
+        const tailwindClasses = trimText(input.tailwindClasses)
+        const spec = normalizeSpecMock(input.spec as Record<string, unknown> | undefined)
+        const changed =
+          comp.name !== name ||
+          comp.category !== category ||
+          comp.description !== description ||
+          comp.htmlTemplate !== html ||
+          comp.css !== css ||
+          comp.tailwindClasses !== tailwindClasses ||
+          JSON.stringify(comp.spec) !== JSON.stringify(spec)
+        if (!changed) return clone(comp)
+        comp.name = name
+        comp.category = category
+        comp.description = description
+        comp.htmlTemplate = html
+        comp.css = css
+        comp.tailwindClasses = tailwindClasses
+        comp.spec = spec
+        comp.version += 1
+        comp.updatedAt = nowIso()
+        pushVersionMock(d, comp, trimText(input.note))
+        addActivity(p.id, 'design.component.update')
+        persist()
+        return clone(comp)
+      },
+      DesignComponentsDelete: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const idx = d.designComponents.findIndex((x) => x.id === id)
+        if (idx < 0) fail('MF-DB-404', 'Komponen tidak ditemukan.')
+        d.designComponents.splice(idx, 1)
+        delete d.componentVersions[id]
+        addActivity(p.id, 'design.component.delete')
+        persist()
+      },
+      DesignComponentsCloneBuiltin: async (projectId: string, builtinKey: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const def = mockBuiltins.find((b) => b.key === builtinKey)
+        if (!def) fail('MF-DB-404', 'Komponen bawaan tidak ditemukan.')
+        return clone(
+          createComponentMock(
+            p,
+            d,
+            {
+              name: def.name,
+              category: def.category,
+              variant: def.variant,
+              description: def.description,
+              htmlTemplate: def.html,
+              css: def.css,
+              tailwindClasses: def.tailwindClasses,
+              spec: def.spec,
+              note: 'Disalin dari komponen bawaan ' + def.key,
+            },
+            'design.component.clone',
+          ),
+        )
+      },
+      DesignComponentVersionsList: async (projectId: string, componentId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        if (!d.designComponents.some((c) => c.id === componentId)) {
+          fail('MF-DB-404', 'Komponen tidak ditemukan.')
+        }
+        return clone([...(d.componentVersions[componentId] ?? [])].sort((a, b) => b.version - a.version))
+      },
+      DesignComponentVersionsRestore: async (projectId: string, componentId: string, version: number) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const comp = d.designComponents.find((c) => c.id === componentId)
+        if (!comp) fail('MF-DB-404', 'Komponen tidak ditemukan.')
+        if (!Number.isInteger(version) || version < 1) {
+          fail('MF-VAL-400', 'Versi tidak valid.', { field: 'version' })
+        }
+        const entry = (d.componentVersions[componentId] ?? []).find((v) => v.version === version)
+        if (!entry) fail('MF-DB-404', 'Versi komponen tidak ditemukan.')
+        const snap = entry.snapshot
+        comp.name = snap.name
+        comp.category = snap.category
+        comp.description = snap.description
+        comp.htmlTemplate = snap.htmlTemplate
+        comp.css = snap.css
+        comp.tailwindClasses = snap.tailwindClasses
+        comp.spec = clone(snap.spec)
+        comp.version += 1
+        comp.updatedAt = nowIso()
+        pushVersionMock(d, comp, `Dipulihkan dari versi ${version}`)
+        addActivity(p.id, 'design.component.restore')
+        persist()
+        return clone(comp)
+      },
+      DesignPreviewHtml: async (projectId: string) => {
+        const p = findProject(projectId)
+        return buildPreviewHtmlMock(p, domainFor(p), '')
+      },
+      DesignPreviewHtmlFor: async (projectId: string, componentKey: string) => {
+        const p = findProject(projectId)
+        return buildPreviewHtmlMock(p, domainFor(p), trimText(componentKey))
       },
     }
 
