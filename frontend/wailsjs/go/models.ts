@@ -1482,3 +1482,408 @@ export namespace projects {
 
 }
 
+export namespace uiux {
+	
+	export class FlowTransition {
+	    from_node: string;
+	    event: string;
+	    to_page: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new FlowTransition(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.from_node = source["from_node"];
+	        this.event = source["event"];
+	        this.to_page = source["to_page"];
+	    }
+	}
+	export class Interaction {
+	    id: string;
+	    projectId: string;
+	    nodeId: string;
+	    event: string;
+	    effectType: string;
+	    target: string;
+	    specJson: string;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Interaction(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.nodeId = source["nodeId"];
+	        this.event = source["event"];
+	        this.effectType = source["effectType"];
+	        this.target = source["target"];
+	        this.specJson = source["specJson"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class InteractionInput {
+	    event: string;
+	    effectType: string;
+	    target: string;
+	    specJson: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new InteractionInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.event = source["event"];
+	        this.effectType = source["effectType"];
+	        this.target = source["target"];
+	        this.specJson = source["specJson"];
+	    }
+	}
+	export class Node {
+	    id: string;
+	    projectId: string;
+	    pageId: string;
+	    nodeKey: string;
+	    tag: string;
+	    label: string;
+	    parentId: string;
+	    parentKey: string;
+	    classes: string;
+	    tailwindClasses: string;
+	    positionJson: string;
+	    specJson: string;
+	    createdAt: string;
+	    updatedAt: string;
+	    lastChangedVersion: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Node(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.pageId = source["pageId"];
+	        this.nodeKey = source["nodeKey"];
+	        this.tag = source["tag"];
+	        this.label = source["label"];
+	        this.parentId = source["parentId"];
+	        this.parentKey = source["parentKey"];
+	        this.classes = source["classes"];
+	        this.tailwindClasses = source["tailwindClasses"];
+	        this.positionJson = source["positionJson"];
+	        this.specJson = source["specJson"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	        this.lastChangedVersion = source["lastChangedVersion"];
+	    }
+	}
+	export class NodeRelation {
+	    id: string;
+	    relation: string;
+	    fromNodeId: string;
+	    fromNodeKey: string;
+	    toNodeId: string;
+	    toNodeKey: string;
+	    direction: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new NodeRelation(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.relation = source["relation"];
+	        this.fromNodeId = source["fromNodeId"];
+	        this.fromNodeKey = source["fromNodeKey"];
+	        this.toNodeId = source["toNodeId"];
+	        this.toNodeKey = source["toNodeKey"];
+	        this.direction = source["direction"];
+	    }
+	}
+	export class NodeSnapshot {
+	    nodeKey: string;
+	    tag: string;
+	    label: string;
+	    parentKey: string;
+	    classes: string;
+	    tailwindClasses: string;
+	    positionJson: string;
+	    specJson: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new NodeSnapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.nodeKey = source["nodeKey"];
+	        this.tag = source["tag"];
+	        this.label = source["label"];
+	        this.parentKey = source["parentKey"];
+	        this.classes = source["classes"];
+	        this.tailwindClasses = source["tailwindClasses"];
+	        this.positionJson = source["positionJson"];
+	        this.specJson = source["specJson"];
+	    }
+	}
+	export class NodeState {
+	    id: string;
+	    projectId: string;
+	    nodeId: string;
+	    state: string;
+	    specJson: string;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new NodeState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.nodeId = source["nodeId"];
+	        this.state = source["state"];
+	        this.specJson = source["specJson"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class Page {
+	    id: string;
+	    projectId: string;
+	    name: string;
+	    route: string;
+	    description: string;
+	    layoutJson: string;
+	    responsiveRulesJson: string;
+	    uxFlow: FlowTransition[];
+	    html: string;
+	    version: number;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Page(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.name = source["name"];
+	        this.route = source["route"];
+	        this.description = source["description"];
+	        this.layoutJson = source["layoutJson"];
+	        this.responsiveRulesJson = source["responsiveRulesJson"];
+	        this.uxFlow = this.convertValues(source["uxFlow"], FlowTransition);
+	        this.html = source["html"];
+	        this.version = source["version"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class PageDetail {
+	    page: Page;
+	    nodes: Node[];
+	    states: NodeState[];
+	    interactions: Interaction[];
+	
+	    static createFrom(source: any = {}) {
+	        return new PageDetail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.page = this.convertValues(source["page"], Page);
+	        this.nodes = this.convertValues(source["nodes"], Node);
+	        this.states = this.convertValues(source["states"], NodeState);
+	        this.interactions = this.convertValues(source["interactions"], Interaction);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class PageInput {
+	    name: string;
+	    route: string;
+	    description: string;
+	    layoutJson: string;
+	    responsiveRulesJson: string;
+	    uxFlow: FlowTransition[];
+	
+	    static createFrom(source: any = {}) {
+	        return new PageInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.route = source["route"];
+	        this.description = source["description"];
+	        this.layoutJson = source["layoutJson"];
+	        this.responsiveRulesJson = source["responsiveRulesJson"];
+	        this.uxFlow = this.convertValues(source["uxFlow"], FlowTransition);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class SaveResult {
+	    page: Page;
+	    version: number;
+	    html: string;
+	    assignedKeys: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new SaveResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.page = this.convertValues(source["page"], Page);
+	        this.version = source["version"];
+	        this.html = source["html"];
+	        this.assignedKeys = source["assignedKeys"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class StateInput {
+	    state: string;
+	    specJson: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StateInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.state = source["state"];
+	        this.specJson = source["specJson"];
+	    }
+	}
+	export class Version {
+	    id: string;
+	    projectId: string;
+	    pageId: string;
+	    version: number;
+	    html: string;
+	    nodes: NodeSnapshot[];
+	    note: string;
+	    author: string;
+	    createdAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Version(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.pageId = source["pageId"];
+	        this.version = source["version"];
+	        this.html = source["html"];
+	        this.nodes = this.convertValues(source["nodes"], NodeSnapshot);
+	        this.note = source["note"];
+	        this.author = source["author"];
+	        this.createdAt = source["createdAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+

@@ -14,6 +14,7 @@ import (
 	"myflow/internal/design"
 	"myflow/internal/idea"
 	"myflow/internal/projects"
+	"myflow/internal/uiux"
 )
 
 func newTestApp(t *testing.T) *App {
@@ -947,4 +948,217 @@ func TestDesignBindingsFlow(t *testing.T) {
 	} else {
 		requireCode(t, err, apperr.CodeAuthUnauthorized)
 	}
+}
+
+func TestUiUxBindingsRequireAuth(t *testing.T) {
+	app := newTestApp(t)
+
+	calls := []struct {
+		name string
+		call func() error
+	}{
+		{"UiPagesList", func() error { _, err := app.UiPagesList("p"); return err }},
+		{"UiPagesCreate", func() error { _, err := app.UiPagesCreate("p", uiux.PageInput{}); return err }},
+		{"UiPagesUpdate", func() error { _, err := app.UiPagesUpdate("p", "id", uiux.PageInput{}); return err }},
+		{"UiPagesDelete", func() error { return app.UiPagesDelete("p", "id") }},
+		{"UiPageGet", func() error { _, err := app.UiPageGet("p", "id"); return err }},
+		{"UiPageSave", func() error { _, err := app.UiPageSave("p", "id", "", "", nil); return err }},
+		{"UiPageVersionsList", func() error { _, err := app.UiPageVersionsList("p", "id"); return err }},
+		{"UiPageVersionsRestore", func() error { _, err := app.UiPageVersionsRestore("p", "id", 1, ""); return err }},
+		{"UiPagePreviewHtml", func() error { _, err := app.UiPagePreviewHtml("p", "id", "preview"); return err }},
+		{"UiNodeStatesList", func() error { _, err := app.UiNodeStatesList("p", "n"); return err }},
+		{"UiNodeStatesCreate", func() error { _, err := app.UiNodeStatesCreate("p", "n", uiux.StateInput{}); return err }},
+		{"UiNodeStatesUpdate", func() error { _, err := app.UiNodeStatesUpdate("p", "n", "s", uiux.StateInput{}); return err }},
+		{"UiNodeStatesDelete", func() error { return app.UiNodeStatesDelete("p", "n", "s") }},
+		{"UiNodeInteractionsList", func() error { _, err := app.UiNodeInteractionsList("p", "n"); return err }},
+		{"UiNodeInteractionsCreate", func() error {
+			_, err := app.UiNodeInteractionsCreate("p", "n", uiux.InteractionInput{})
+			return err
+		}},
+		{"UiNodeInteractionsUpdate", func() error {
+			_, err := app.UiNodeInteractionsUpdate("p", "n", "i", uiux.InteractionInput{})
+			return err
+		}},
+		{"UiNodeInteractionsDelete", func() error { return app.UiNodeInteractionsDelete("p", "n", "i") }},
+		{"UiNodeRelations", func() error { _, err := app.UiNodeRelations("n"); return err }},
+	}
+	for _, c := range calls {
+		if err := c.call(); err == nil {
+			t.Errorf("%s harus ditolak sebelum login", c.name)
+		} else {
+			requireCode(t, err, apperr.CodeAuthUnauthorized)
+		}
+	}
+}
+
+func TestUiUxBindingsFlow(t *testing.T) {
+	app := newTestApp(t)
+	if _, err := app.AuthSetup("tengku", "rahasia-kuat-123"); err != nil {
+		t.Fatalf("AuthSetup: %v", err)
+	}
+	created, err := app.ProjectCreate(projects.ProjectInput{Name: "Toko Online"})
+	if err != nil {
+		t.Fatalf("ProjectCreate: %v", err)
+	}
+	pID := created.Project.ID
+
+	if list, err := app.UiPagesList(pID); err != nil || len(list) != 0 {
+		t.Fatalf("UiPagesList awal = %+v, %v", list, err)
+	}
+	page, err := app.UiPagesCreate(pID, uiux.PageInput{Name: "Daftar Produk", Route: "/produk"})
+	if err != nil || page.Version != 1 || page.Route != "/produk" {
+		t.Fatalf("UiPagesCreate = %+v, %v", page, err)
+	}
+
+	// Preview mode PREVIEW/INSPECT memuat CSP + bridge; mode salah ditolak.
+	preview, err := app.UiPagePreviewHtml(pID, page.ID, "preview")
+	if err != nil || !strings.Contains(preview, "connect-src 'none'") || !strings.Contains(preview, "var MODE = 'preview';") {
+		t.Fatalf("UiPagePreviewHtml preview gagal: %v", err)
+	}
+	if _, err := app.UiPagePreviewHtml(pID, page.ID, "debug"); err == nil {
+		t.Fatal("mode debug harus ditolak di sesi 09")
+	} else {
+		requireCode(t, err, apperr.CodeValInvalid)
+	}
+
+	// Save dengan 2 ID → node terdaftar + versi 2.
+	html := `<main data-myflow-id="toko-main-01"><button data-myflow-id="toko-btn-simpan-01">Simpan</button><p>Info</p></main>`
+	res, err := app.UiPageSave(pID, page.ID, html, "Isi halaman", nil)
+	if err != nil {
+		t.Fatalf("UiPageSave: %v", err)
+	}
+	if res.Version != 2 || len(res.AssignedKeys) != 1 || res.AssignedKeys[0] != "page-p-01" {
+		t.Fatalf("UiPageSave result = %+v", res)
+	}
+	detail, err := app.UiPageGet(pID, page.ID)
+	if err != nil || len(detail.Nodes) != 3 || len(detail.Page.UXFlow) != 0 {
+		t.Fatalf("UiPageGet = %d node, %v", len(detail.Nodes), err)
+	}
+	var btn uiux.Node
+	for _, n := range detail.Nodes {
+		if n.NodeKey == "toko-btn-simpan-01" {
+			btn = n
+		}
+	}
+	if btn.ID == "" || btn.Tag != "button" || btn.Label != "Simpan" || btn.LastChangedVersion != 2 {
+		t.Fatalf("node tombol = %+v", btn)
+	}
+
+	// Menghapus ID tanpa izin → MF-VAL-NODE_ID_LOST.
+	_, err = app.UiPageSave(pID, page.ID, `<main data-myflow-id="toko-main-01"><p data-myflow-id="page-p-01">Info</p></main>`, "", nil)
+	requireCode(t, err, uiux.CodeNodeIDLost)
+	ae := appErrFrom(t, err)
+	keys, ok := ae.Details["nodeKeys"].([]string)
+	if !ok || len(keys) != 1 || keys[0] != "toko-btn-simpan-01" {
+		t.Errorf("detail nodeKeys = %#v", ae.Details["nodeKeys"])
+	}
+	// Dengan izin eksplisit → sukses.
+	res, err = app.UiPageSave(pID, page.ID, `<main data-myflow-id="toko-main-01"><p data-myflow-id="page-p-01">Info</p></main>`, "Hapus tombol", []string{"toko-btn-simpan-01"})
+	if err != nil || res.Version != 3 {
+		t.Fatalf("UiPageSave allow remove = %+v, %v", res, err)
+	}
+
+	// Node tombol sudah terhapus; state & interaksi diuji pada node p yang tersisa.
+	pNode := envNodeByKey(t, detail, "page-p-01")
+	if after, _ := app.UiPageGet(pID, page.ID); len(after.Nodes) != 2 {
+		t.Fatalf("jumlah node setelah hapus tombol = %d, want 2", len(after.Nodes))
+	}
+	st, err := app.UiNodeStatesCreate(pID, pNode.ID, uiux.StateInput{State: "hover", SpecJSON: `{"color":"#fff"}`})
+	if err != nil || st.State != "hover" {
+		t.Fatalf("UiNodeStatesCreate = %+v, %v", st, err)
+	}
+	if states, err := app.UiNodeStatesList(pID, pNode.ID); err != nil || len(states) != 1 {
+		t.Fatalf("UiNodeStatesList = %+v, %v", states, err)
+	}
+	if _, err := app.UiNodeStatesUpdate(pID, pNode.ID, st.ID, uiux.StateInput{State: "focus"}); err != nil {
+		t.Fatalf("UiNodeStatesUpdate: %v", err)
+	}
+	ix, err := app.UiNodeInteractionsCreate(pID, pNode.ID, uiux.InteractionInput{Event: "click", EffectType: "navigate", Target: "/sukses"})
+	if err != nil || ix.EffectType != "navigate" {
+		t.Fatalf("UiNodeInteractionsCreate = %+v, %v", ix, err)
+	}
+	if list, err := app.UiNodeInteractionsList(pID, pNode.ID); err != nil || len(list) != 1 {
+		t.Fatalf("UiNodeInteractionsList = %+v, %v", list, err)
+	}
+	if _, err := app.UiNodeInteractionsUpdate(pID, pNode.ID, ix.ID, uiux.InteractionInput{Event: "submit", EffectType: "validate"}); err != nil {
+		t.Fatalf("UiNodeInteractionsUpdate: %v", err)
+	}
+	if err := app.UiNodeInteractionsDelete(pID, pNode.ID, ix.ID); err != nil {
+		t.Fatalf("UiNodeInteractionsDelete: %v", err)
+	}
+	if err := app.UiNodeStatesDelete(pID, pNode.ID, st.ID); err != nil {
+		t.Fatalf("UiNodeStatesDelete: %v", err)
+	}
+
+	// Relasi node: halaman punya main → p (page-p-01) dan tombol sudah dihapus.
+	rels, err := app.UiNodeRelations(pNode.ID)
+	if err != nil || len(rels) != 1 || rels[0].Relation != "parent_child" || rels[0].FromNodeKey != "toko-main-01" {
+		t.Fatalf("UiNodeRelations = %+v, %v", rels, err)
+	}
+
+	// Update metadata + UX flow, daftar versi & restore.
+	updated, err := app.UiPagesUpdate(pID, page.ID, uiux.PageInput{
+		Name: "Katalog", Route: "/katalog",
+		UXFlow: []uiux.FlowTransition{{FromNode: "page-p-01", Event: "click", ToPage: "/produk"}},
+	})
+	if err != nil || updated.Name != "Katalog" || len(updated.UXFlow) != 1 {
+		t.Fatalf("UiPagesUpdate = %+v, %v", updated, err)
+	}
+	versions, err := app.UiPageVersionsList(pID, page.ID)
+	if err != nil || len(versions) != 3 || versions[0].Version != 3 {
+		t.Fatalf("UiPageVersionsList = %+v, %v", versions, err)
+	}
+	restored, err := app.UiPageVersionsRestore(pID, page.ID, 2, "")
+	if err != nil || restored.Version != 4 || restored.Page.HTML != versions[1].HTML {
+		t.Fatalf("UiPageVersionsRestore = %+v, %v", restored, err)
+	}
+
+	// Hook knowledge: halaman & node terindeks dan dapat dicari.
+	hits, err := app.KnowledgeSearch(pID, "Katalog", 10)
+	if err != nil || len(hits) == 0 {
+		t.Fatalf("KnowledgeSearch halaman = %+v, %v", hits, err)
+	}
+	pFound := false
+	for _, h := range hits {
+		if h.EntityType == "ui_page" && h.EntityID == page.ID {
+			pFound = true
+		}
+	}
+	if !pFound {
+		t.Errorf("halaman tidak terindeks di knowledge: %+v", hits)
+	}
+	nodeHits, err := app.KnowledgeSearch(pID, "toko-main-01", 10)
+	if err != nil || len(nodeHits) == 0 {
+		t.Fatalf("KnowledgeSearch node = %+v, %v", nodeHits, err)
+	}
+
+	if err := app.UiPagesDelete(pID, page.ID); err != nil {
+		t.Fatalf("UiPagesDelete: %v", err)
+	}
+	if _, err := app.UiPageGet(pID, page.ID); err == nil {
+		t.Fatal("UiPageGet setelah delete harus gagal")
+	} else {
+		requireCode(t, err, apperr.CodeDBNotFound)
+	}
+
+	// Setelah logout, binding ditolak.
+	if err := app.AuthLogout(); err != nil {
+		t.Fatalf("AuthLogout: %v", err)
+	}
+	if _, err := app.UiPagesList(pID); err == nil {
+		t.Fatal("UiPagesList harus ditolak setelah logout")
+	} else {
+		requireCode(t, err, apperr.CodeAuthUnauthorized)
+	}
+}
+
+func envNodeByKey(t *testing.T, detail uiux.PageDetail, key string) uiux.Node {
+	t.Helper()
+	for _, n := range detail.Nodes {
+		if n.NodeKey == key {
+			return n
+		}
+	}
+	t.Fatalf("node %s tidak ada di detail", key)
+	return uiux.Node{}
 }

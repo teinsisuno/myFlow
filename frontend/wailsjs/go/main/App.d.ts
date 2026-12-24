@@ -7,6 +7,7 @@ import {projects} from '../models';
 import {design} from '../models';
 import {appmeta} from '../models';
 import {knowledge} from '../models';
+import {uiux} from '../models';
 
 export function AcceptanceCriteriaCreate(arg1:string,arg2:idea.AcceptanceCriterionInput):Promise<idea.AcceptanceCriterion>;
 
@@ -151,6 +152,42 @@ export function RequirementsSetStatus(arg1:string,arg2:string,arg3:string):Promi
 export function RequirementsUpdate(arg1:string,arg2:string,arg3:idea.RequirementUpdateInput):Promise<idea.Requirement>;
 
 export function SetSetting(arg1:string,arg2:string):Promise<void>;
+
+export function UiNodeInteractionsCreate(arg1:string,arg2:string,arg3:uiux.InteractionInput):Promise<uiux.Interaction>;
+
+export function UiNodeInteractionsDelete(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function UiNodeInteractionsList(arg1:string,arg2:string):Promise<Array<uiux.Interaction>>;
+
+export function UiNodeInteractionsUpdate(arg1:string,arg2:string,arg3:string,arg4:uiux.InteractionInput):Promise<uiux.Interaction>;
+
+export function UiNodeRelations(arg1:string):Promise<Array<uiux.NodeRelation>>;
+
+export function UiNodeStatesCreate(arg1:string,arg2:string,arg3:uiux.StateInput):Promise<uiux.NodeState>;
+
+export function UiNodeStatesDelete(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function UiNodeStatesList(arg1:string,arg2:string):Promise<Array<uiux.NodeState>>;
+
+export function UiNodeStatesUpdate(arg1:string,arg2:string,arg3:string,arg4:uiux.StateInput):Promise<uiux.NodeState>;
+
+export function UiPageGet(arg1:string,arg2:string):Promise<uiux.PageDetail>;
+
+export function UiPagePreviewHtml(arg1:string,arg2:string,arg3:string):Promise<string>;
+
+export function UiPageSave(arg1:string,arg2:string,arg3:string,arg4:string,arg5:Array<string>):Promise<uiux.SaveResult>;
+
+export function UiPageVersionsList(arg1:string,arg2:string):Promise<Array<uiux.Version>>;
+
+export function UiPageVersionsRestore(arg1:string,arg2:string,arg3:number,arg4:string):Promise<uiux.SaveResult>;
+
+export function UiPagesCreate(arg1:string,arg2:uiux.PageInput):Promise<uiux.Page>;
+
+export function UiPagesDelete(arg1:string,arg2:string):Promise<void>;
+
+export function UiPagesList(arg1:string):Promise<Array<uiux.Page>>;
+
+export function UiPagesUpdate(arg1:string,arg2:string,arg3:uiux.PageInput):Promise<uiux.Page>;
 
 export function UserStoriesCreate(arg1:string,arg2:idea.UserStoryInput):Promise<idea.UserStory>;
 

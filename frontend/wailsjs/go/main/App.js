@@ -290,6 +290,78 @@ export function SetSetting(arg1, arg2) {
   return window['go']['main']['App']['SetSetting'](arg1, arg2);
 }
 
+export function UiNodeInteractionsCreate(arg1, arg2, arg3) {
+  return window['go']['main']['App']['UiNodeInteractionsCreate'](arg1, arg2, arg3);
+}
+
+export function UiNodeInteractionsDelete(arg1, arg2, arg3) {
+  return window['go']['main']['App']['UiNodeInteractionsDelete'](arg1, arg2, arg3);
+}
+
+export function UiNodeInteractionsList(arg1, arg2) {
+  return window['go']['main']['App']['UiNodeInteractionsList'](arg1, arg2);
+}
+
+export function UiNodeInteractionsUpdate(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['UiNodeInteractionsUpdate'](arg1, arg2, arg3, arg4);
+}
+
+export function UiNodeRelations(arg1) {
+  return window['go']['main']['App']['UiNodeRelations'](arg1);
+}
+
+export function UiNodeStatesCreate(arg1, arg2, arg3) {
+  return window['go']['main']['App']['UiNodeStatesCreate'](arg1, arg2, arg3);
+}
+
+export function UiNodeStatesDelete(arg1, arg2, arg3) {
+  return window['go']['main']['App']['UiNodeStatesDelete'](arg1, arg2, arg3);
+}
+
+export function UiNodeStatesList(arg1, arg2) {
+  return window['go']['main']['App']['UiNodeStatesList'](arg1, arg2);
+}
+
+export function UiNodeStatesUpdate(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['UiNodeStatesUpdate'](arg1, arg2, arg3, arg4);
+}
+
+export function UiPageGet(arg1, arg2) {
+  return window['go']['main']['App']['UiPageGet'](arg1, arg2);
+}
+
+export function UiPagePreviewHtml(arg1, arg2, arg3) {
+  return window['go']['main']['App']['UiPagePreviewHtml'](arg1, arg2, arg3);
+}
+
+export function UiPageSave(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['UiPageSave'](arg1, arg2, arg3, arg4, arg5);
+}
+
+export function UiPageVersionsList(arg1, arg2) {
+  return window['go']['main']['App']['UiPageVersionsList'](arg1, arg2);
+}
+
+export function UiPageVersionsRestore(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['UiPageVersionsRestore'](arg1, arg2, arg3, arg4);
+}
+
+export function UiPagesCreate(arg1, arg2) {
+  return window['go']['main']['App']['UiPagesCreate'](arg1, arg2);
+}
+
+export function UiPagesDelete(arg1, arg2) {
+  return window['go']['main']['App']['UiPagesDelete'](arg1, arg2);
+}
+
+export function UiPagesList(arg1) {
+  return window['go']['main']['App']['UiPagesList'](arg1);
+}
+
+export function UiPagesUpdate(arg1, arg2, arg3) {
+  return window['go']['main']['App']['UiPagesUpdate'](arg1, arg2, arg3);
+}
+
 export function UserStoriesCreate(arg1, arg2) {
   return window['go']['main']['App']['UserStoriesCreate'](arg1, arg2);
 }

@@ -19,6 +19,7 @@ import (
 	"myflow/internal/knowledge"
 	"myflow/internal/logging"
 	"myflow/internal/projects"
+	"myflow/internal/uiux"
 )
 
 // App adalah struct yang di-bind ke Wails. Binding harus tipis: seluruh logic
@@ -39,6 +40,7 @@ type App struct {
 	knowledge    *knowledge.Service
 	architecture *architecture.Service
 	design       *design.Service
+	uiux         *uiux.Service
 }
 
 // NewApp membuat App baru (belum diinisialisasi).
@@ -127,6 +129,8 @@ func (a *App) init() error {
 	archSvc.SetIndexer(knowledgeSvc)
 	designSvc := design.New(database, logger)
 	designSvc.SetIndexer(knowledgeSvc)
+	uiuxSvc := uiux.New(database, logger)
+	uiuxSvc.SetIndexer(knowledgeSvc)
 
 	a.mu.Lock()
 	a.cfg = cfg
@@ -140,6 +144,7 @@ func (a *App) init() error {
 	a.knowledge = knowledgeSvc
 	a.architecture = archSvc
 	a.design = designSvc
+	a.uiux = uiuxSvc
 	a.initErr = nil
 	a.mu.Unlock()
 
@@ -156,6 +161,7 @@ type services struct {
 	knowledge    *knowledge.Service
 	architecture *architecture.Service
 	design       *design.Service
+	uiux         *uiux.Service
 	logger       *slog.Logger
 }
 
@@ -167,12 +173,12 @@ func (a *App) appServices() (*services, error) {
 		return nil, apperr.Wrap(apperr.CodeAppInternal, "aplikasi gagal diinisialisasi", a.initErr)
 	}
 	if a.meta == nil || a.auth == nil || a.projects == nil || a.idea == nil ||
-		a.knowledge == nil || a.architecture == nil || a.design == nil {
+		a.knowledge == nil || a.architecture == nil || a.design == nil || a.uiux == nil {
 		return nil, apperr.New(apperr.CodeAppInternal, "aplikasi belum diinisialisasi")
 	}
 	return &services{
 		meta: a.meta, auth: a.auth, projects: a.projects, idea: a.idea,
-		knowledge: a.knowledge, architecture: a.architecture, design: a.design, logger: a.logger,
+		knowledge: a.knowledge, architecture: a.architecture, design: a.design, uiux: a.uiux, logger: a.logger,
 	}, nil
 }
 
@@ -232,6 +238,13 @@ func (a *App) protectedArchitecture(op string, fn func(ctx context.Context, svc 
 func (a *App) protectedDesign(op string, fn func(ctx context.Context, svc *design.Service) error) error {
 	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
 		return fn(ctx, s.design)
+	})
+}
+
+// protectedUiUx menjalankan binding UI/UX Design dengan auth guard.
+func (a *App) protectedUiUx(op string, fn func(ctx context.Context, svc *uiux.Service) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.uiux)
 	})
 }
 
@@ -1010,6 +1023,179 @@ func (a *App) DesignPreviewHtmlFor(projectID, componentKey string) (res string, 
 	err = a.protectedDesign("DesignPreviewHtmlFor", func(ctx context.Context, svc *design.Service) error {
 		var e error
 		res, e = svc.PreviewHTML(ctx, projectID, componentKey)
+		return e
+	})
+	return res, err
+}
+
+// --- Binding UI/UX Design (semua terproteksi) ---
+
+// UiPagesList mengembalikan halaman UI proyek.
+func (a *App) UiPagesList(projectID string) (res []uiux.Page, err error) {
+	err = a.protectedUiUx("UiPagesList", func(ctx context.Context, svc *uiux.Service) error {
+		var e error
+		res, e = svc.ListPages(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// UiPagesCreate membuat halaman baru dengan starter HTML kosong.
+func (a *App) UiPagesCreate(projectID string, input uiux.PageInput) (res uiux.Page, err error) {
+	err = a.protectedUiUx("UiPagesCreate", func(ctx context.Context, svc *uiux.Service) error {
+		var e error
+		res, e = svc.CreatePage(ctx, projectID, input)
+		return e
+	})
+	return res, err
+}
+
+// UiPagesUpdate mengubah metadata halaman (nama, route, deskripsi, layout, UX flow).
+func (a *App) UiPagesUpdate(projectID, id string, input uiux.PageInput) (res uiux.Page, err error) {
+	err = a.protectedUiUx("UiPagesUpdate", func(ctx context.Context, svc *uiux.Service) error {
+		var e error
+		res, e = svc.UpdatePage(ctx, projectID, id, input)
+		return e
+	})
+	return res, err
+}
+
+// UiPagesDelete menghapus halaman beserta node & versinya.
+func (a *App) UiPagesDelete(projectID, id string) (err error) {
+	return a.protectedUiUx("UiPagesDelete", func(ctx context.Context, svc *uiux.Service) error {
+		return svc.DeletePage(ctx, projectID, id)
+	})
+}
+
+// UiPageGet mengembalikan halaman lengkap: HTML terbaru, node, state, interaksi.
+func (a *App) UiPageGet(projectID, id string) (res uiux.PageDetail, err error) {
+	err = a.protectedUiUx("UiPageGet", func(ctx context.Context, svc *uiux.Service) error {
+		var e error
+		res, e = svc.GetPage(ctx, projectID, id)
+		return e
+	})
+	return res, err
+}
+
+// UiPageSave menyimpan HTML halaman sebagai versi baru dan merekonsiliasi node.
+func (a *App) UiPageSave(projectID, id, html, note string, allowRemoveKeys []string) (res uiux.SaveResult, err error) {
+	err = a.protectedUiUx("UiPageSave", func(ctx context.Context, svc *uiux.Service) error {
+		var e error
+		res, e = svc.SavePageVersion(ctx, projectID, id, html, note, uiux.SaveOptions{AllowRemoveKeys: allowRemoveKeys})
+		return e
+	})
+	return res, err
+}
+
+// UiPageVersionsList mengembalikan riwayat versi halaman (terbaru dulu).
+func (a *App) UiPageVersionsList(projectID, pageID string) (res []uiux.Version, err error) {
+	err = a.protectedUiUx("UiPageVersionsList", func(ctx context.Context, svc *uiux.Service) error {
+		var e error
+		res, e = svc.ListVersions(ctx, projectID, pageID)
+		return e
+	})
+	return res, err
+}
+
+// UiPageVersionsRestore membuat versi baru dari snapshot versi lama.
+func (a *App) UiPageVersionsRestore(projectID, pageID string, version int, note string) (res uiux.SaveResult, err error) {
+	err = a.protectedUiUx("UiPageVersionsRestore", func(ctx context.Context, svc *uiux.Service) error {
+		var e error
+		res, e = svc.RestorePageVersion(ctx, projectID, pageID, version, note)
+		return e
+	})
+	return res, err
+}
+
+// UiPagePreviewHtml mengembalikan dokumen kanvas sandbox (mode preview|inspect).
+func (a *App) UiPagePreviewHtml(projectID, pageID, mode string) (res string, err error) {
+	err = a.protectedUiUx("UiPagePreviewHtml", func(ctx context.Context, svc *uiux.Service) error {
+		var e error
+		res, e = svc.PreviewHTML(ctx, projectID, pageID, mode)
+		return e
+	})
+	return res, err
+}
+
+// UiNodeStatesList mengembalikan definisi state sebuah node.
+func (a *App) UiNodeStatesList(projectID, nodeID string) (res []uiux.NodeState, err error) {
+	err = a.protectedUiUx("UiNodeStatesList", func(ctx context.Context, svc *uiux.Service) error {
+		var e error
+		res, e = svc.ListStates(ctx, projectID, nodeID)
+		return e
+	})
+	return res, err
+}
+
+// UiNodeStatesCreate menambah definisi state node.
+func (a *App) UiNodeStatesCreate(projectID, nodeID string, input uiux.StateInput) (res uiux.NodeState, err error) {
+	err = a.protectedUiUx("UiNodeStatesCreate", func(ctx context.Context, svc *uiux.Service) error {
+		var e error
+		res, e = svc.CreateState(ctx, projectID, nodeID, input)
+		return e
+	})
+	return res, err
+}
+
+// UiNodeStatesUpdate mengubah definisi state node.
+func (a *App) UiNodeStatesUpdate(projectID, nodeID, id string, input uiux.StateInput) (res uiux.NodeState, err error) {
+	err = a.protectedUiUx("UiNodeStatesUpdate", func(ctx context.Context, svc *uiux.Service) error {
+		var e error
+		res, e = svc.UpdateState(ctx, projectID, nodeID, id, input)
+		return e
+	})
+	return res, err
+}
+
+// UiNodeStatesDelete menghapus definisi state node.
+func (a *App) UiNodeStatesDelete(projectID, nodeID, id string) (err error) {
+	return a.protectedUiUx("UiNodeStatesDelete", func(ctx context.Context, svc *uiux.Service) error {
+		return svc.DeleteState(ctx, projectID, nodeID, id)
+	})
+}
+
+// UiNodeInteractionsList mengembalikan interaksi sebuah node.
+func (a *App) UiNodeInteractionsList(projectID, nodeID string) (res []uiux.Interaction, err error) {
+	err = a.protectedUiUx("UiNodeInteractionsList", func(ctx context.Context, svc *uiux.Service) error {
+		var e error
+		res, e = svc.ListInteractions(ctx, projectID, nodeID)
+		return e
+	})
+	return res, err
+}
+
+// UiNodeInteractionsCreate menambah interaksi node.
+func (a *App) UiNodeInteractionsCreate(projectID, nodeID string, input uiux.InteractionInput) (res uiux.Interaction, err error) {
+	err = a.protectedUiUx("UiNodeInteractionsCreate", func(ctx context.Context, svc *uiux.Service) error {
+		var e error
+		res, e = svc.CreateInteraction(ctx, projectID, nodeID, input)
+		return e
+	})
+	return res, err
+}
+
+// UiNodeInteractionsUpdate mengubah interaksi node.
+func (a *App) UiNodeInteractionsUpdate(projectID, nodeID, id string, input uiux.InteractionInput) (res uiux.Interaction, err error) {
+	err = a.protectedUiUx("UiNodeInteractionsUpdate", func(ctx context.Context, svc *uiux.Service) error {
+		var e error
+		res, e = svc.UpdateInteraction(ctx, projectID, nodeID, id, input)
+		return e
+	})
+	return res, err
+}
+
+// UiNodeInteractionsDelete menghapus interaksi node.
+func (a *App) UiNodeInteractionsDelete(projectID, nodeID, id string) (err error) {
+	return a.protectedUiUx("UiNodeInteractionsDelete", func(ctx context.Context, svc *uiux.Service) error {
+		return svc.DeleteInteraction(ctx, projectID, nodeID, id)
+	})
+}
+
+// UiNodeRelations mengembalikan relasi antarnode untuk sebuah node.
+func (a *App) UiNodeRelations(nodeID string) (res []uiux.NodeRelation, err error) {
+	err = a.protectedUiUx("UiNodeRelations", func(ctx context.Context, svc *uiux.Service) error {
+		var e error
+		res, e = svc.ListNodeRelations(ctx, nodeID)
 		return e
 	})
 	return res, err
