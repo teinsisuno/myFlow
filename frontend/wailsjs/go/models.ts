@@ -341,6 +341,348 @@ export namespace auth {
 
 }
 
+export namespace design {
+	
+	export class ComponentSpec {
+	    dimensions: string;
+	    states: string[];
+	    events: string[];
+	    accessibility: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ComponentSpec(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.dimensions = source["dimensions"];
+	        this.states = source["states"];
+	        this.events = source["events"];
+	        this.accessibility = source["accessibility"];
+	    }
+	}
+	export class Builtin {
+	    key: string;
+	    category: string;
+	    variant: string;
+	    name: string;
+	    description: string;
+	    tailwindClasses: string;
+	    tokens: string[];
+	    spec: ComponentSpec;
+	
+	    static createFrom(source: any = {}) {
+	        return new Builtin(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.category = source["category"];
+	        this.variant = source["variant"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.tailwindClasses = source["tailwindClasses"];
+	        this.tokens = source["tokens"];
+	        this.spec = this.convertValues(source["spec"], ComponentSpec);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Component {
+	    id: string;
+	    projectId: string;
+	    componentKey: string;
+	    name: string;
+	    category: string;
+	    description: string;
+	    htmlTemplate: string;
+	    css: string;
+	    tailwindClasses: string;
+	    spec: ComponentSpec;
+	    version: number;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Component(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.componentKey = source["componentKey"];
+	        this.name = source["name"];
+	        this.category = source["category"];
+	        this.description = source["description"];
+	        this.htmlTemplate = source["htmlTemplate"];
+	        this.css = source["css"];
+	        this.tailwindClasses = source["tailwindClasses"];
+	        this.spec = this.convertValues(source["spec"], ComponentSpec);
+	        this.version = source["version"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ComponentInput {
+	    name: string;
+	    category: string;
+	    variant: string;
+	    description: string;
+	    htmlTemplate: string;
+	    css: string;
+	    tailwindClasses: string;
+	    spec: ComponentSpec;
+	    note: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ComponentInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.category = source["category"];
+	        this.variant = source["variant"];
+	        this.description = source["description"];
+	        this.htmlTemplate = source["htmlTemplate"];
+	        this.css = source["css"];
+	        this.tailwindClasses = source["tailwindClasses"];
+	        this.spec = this.convertValues(source["spec"], ComponentSpec);
+	        this.note = source["note"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ComponentSnapshot {
+	    componentKey: string;
+	    name: string;
+	    category: string;
+	    description: string;
+	    htmlTemplate: string;
+	    css: string;
+	    tailwindClasses: string;
+	    spec: ComponentSpec;
+	
+	    static createFrom(source: any = {}) {
+	        return new ComponentSnapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.componentKey = source["componentKey"];
+	        this.name = source["name"];
+	        this.category = source["category"];
+	        this.description = source["description"];
+	        this.htmlTemplate = source["htmlTemplate"];
+	        this.css = source["css"];
+	        this.tailwindClasses = source["tailwindClasses"];
+	        this.spec = this.convertValues(source["spec"], ComponentSpec);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class ComponentUpdateInput {
+	    name: string;
+	    category: string;
+	    description: string;
+	    htmlTemplate: string;
+	    css: string;
+	    tailwindClasses: string;
+	    spec: ComponentSpec;
+	    note: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ComponentUpdateInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.category = source["category"];
+	        this.description = source["description"];
+	        this.htmlTemplate = source["htmlTemplate"];
+	        this.css = source["css"];
+	        this.tailwindClasses = source["tailwindClasses"];
+	        this.spec = this.convertValues(source["spec"], ComponentSpec);
+	        this.note = source["note"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ComponentVersion {
+	    id: string;
+	    componentId: string;
+	    version: number;
+	    note: string;
+	    author: string;
+	    createdAt: string;
+	    snapshot: ComponentSnapshot;
+	
+	    static createFrom(source: any = {}) {
+	        return new ComponentVersion(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.componentId = source["componentId"];
+	        this.version = source["version"];
+	        this.note = source["note"];
+	        this.author = source["author"];
+	        this.createdAt = source["createdAt"];
+	        this.snapshot = this.convertValues(source["snapshot"], ComponentSnapshot);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Token {
+	    id: string;
+	    projectId: string;
+	    category: string;
+	    tokenKey: string;
+	    value: string;
+	    notes: string;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Token(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.category = source["category"];
+	        this.tokenKey = source["tokenKey"];
+	        this.value = source["value"];
+	        this.notes = source["notes"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class TokenInput {
+	    category: string;
+	    tokenKey: string;
+	    value: string;
+	    notes: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TokenInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.category = source["category"];
+	        this.tokenKey = source["tokenKey"];
+	        this.value = source["value"];
+	        this.notes = source["notes"];
+	    }
+	}
+
+}
+
 export namespace idea {
 	
 	export class AcceptanceCriterion {

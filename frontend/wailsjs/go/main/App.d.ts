@@ -4,6 +4,7 @@ import {idea} from '../models';
 import {architecture} from '../models';
 import {auth} from '../models';
 import {projects} from '../models';
+import {design} from '../models';
 import {appmeta} from '../models';
 import {knowledge} from '../models';
 
@@ -60,6 +61,34 @@ export function DecisionsSetStatus(arg1:string,arg2:string,arg3:string):Promise<
 export function DecisionsUnlock(arg1:string,arg2:string):Promise<architecture.Decision>;
 
 export function DecisionsUpdate(arg1:string,arg2:string,arg3:architecture.DecisionUpdateInput):Promise<architecture.Decision>;
+
+export function DesignBuiltinsList(arg1:string):Promise<Array<design.Builtin>>;
+
+export function DesignComponentVersionsList(arg1:string,arg2:string):Promise<Array<design.ComponentVersion>>;
+
+export function DesignComponentVersionsRestore(arg1:string,arg2:string,arg3:number):Promise<design.Component>;
+
+export function DesignComponentsCloneBuiltin(arg1:string,arg2:string):Promise<design.Component>;
+
+export function DesignComponentsCreate(arg1:string,arg2:design.ComponentInput):Promise<design.Component>;
+
+export function DesignComponentsDelete(arg1:string,arg2:string):Promise<void>;
+
+export function DesignComponentsList(arg1:string):Promise<Array<design.Component>>;
+
+export function DesignComponentsUpdate(arg1:string,arg2:string,arg3:design.ComponentUpdateInput):Promise<design.Component>;
+
+export function DesignPreviewHtml(arg1:string):Promise<string>;
+
+export function DesignPreviewHtmlFor(arg1:string,arg2:string):Promise<string>;
+
+export function DesignTokensCreate(arg1:string,arg2:design.TokenInput):Promise<design.Token>;
+
+export function DesignTokensDelete(arg1:string,arg2:string):Promise<void>;
+
+export function DesignTokensList(arg1:string):Promise<Array<design.Token>>;
+
+export function DesignTokensUpdate(arg1:string,arg2:string,arg3:design.TokenInput):Promise<design.Token>;
 
 export function FileIndexRefresh(arg1:string):Promise<projects.ScanResult>;
 

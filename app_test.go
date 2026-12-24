@@ -11,6 +11,7 @@ import (
 	"myflow/internal/apperr"
 	"myflow/internal/architecture"
 	"myflow/internal/auth"
+	"myflow/internal/design"
 	"myflow/internal/idea"
 	"myflow/internal/projects"
 )
@@ -595,7 +596,8 @@ func TestKnowledgeBindingsFlow(t *testing.T) {
 		t.Fatalf("KnowledgeOverview = %+v, %v", ov, err)
 	}
 	reindex, err := app.KnowledgeReindex(pID)
-	if err != nil || reindex.Total != 2 {
+	// Sejak sesi_08 proyek baru di-seed design token bawaan (ikut terindeks).
+	if err != nil || reindex.Counts["idea"] != 1 || reindex.Counts["requirement"] != 1 || reindex.Total != 23 {
 		t.Fatalf("KnowledgeReindex = %+v, %v", reindex, err)
 	}
 	// Setelah reindex, pencarian tetap berfungsi.
@@ -768,6 +770,180 @@ func TestArchitectureBindingsFlow(t *testing.T) {
 	}
 	if _, err := app.DecisionsList(pID, ""); err == nil {
 		t.Fatal("DecisionsList harus ditolak setelah logout")
+	} else {
+		requireCode(t, err, apperr.CodeAuthUnauthorized)
+	}
+}
+
+func TestDesignBindingsRequireAuth(t *testing.T) {
+	app := newTestApp(t)
+
+	calls := []struct {
+		name string
+		call func() error
+	}{
+		{"DesignTokensList", func() error { _, err := app.DesignTokensList("p"); return err }},
+		{"DesignTokensCreate", func() error { _, err := app.DesignTokensCreate("p", design.TokenInput{}); return err }},
+		{"DesignTokensUpdate", func() error { _, err := app.DesignTokensUpdate("p", "id", design.TokenInput{}); return err }},
+		{"DesignTokensDelete", func() error { return app.DesignTokensDelete("p", "id") }},
+		{"DesignBuiltinsList", func() error { _, err := app.DesignBuiltinsList("p"); return err }},
+		{"DesignComponentsList", func() error { _, err := app.DesignComponentsList("p"); return err }},
+		{"DesignComponentsCreate", func() error { _, err := app.DesignComponentsCreate("p", design.ComponentInput{}); return err }},
+		{"DesignComponentsUpdate", func() error {
+			_, err := app.DesignComponentsUpdate("p", "id", design.ComponentUpdateInput{})
+			return err
+		}},
+		{"DesignComponentsDelete", func() error { return app.DesignComponentsDelete("p", "id") }},
+		{"DesignComponentsCloneBuiltin", func() error { _, err := app.DesignComponentsCloneBuiltin("p", "key"); return err }},
+		{"DesignComponentVersionsList", func() error { _, err := app.DesignComponentVersionsList("p", "id"); return err }},
+		{"DesignComponentVersionsRestore", func() error { _, err := app.DesignComponentVersionsRestore("p", "id", 1); return err }},
+		{"DesignPreviewHtml", func() error { _, err := app.DesignPreviewHtml("p"); return err }},
+		{"DesignPreviewHtmlFor", func() error { _, err := app.DesignPreviewHtmlFor("p", "key"); return err }},
+	}
+	for _, c := range calls {
+		if err := c.call(); err == nil {
+			t.Errorf("%s harus ditolak sebelum login", c.name)
+		} else {
+			requireCode(t, err, apperr.CodeAuthUnauthorized)
+		}
+	}
+}
+
+func TestDesignBindingsFlow(t *testing.T) {
+	app := newTestApp(t)
+	if _, err := app.AuthSetup("tengku", "rahasia-kuat-123"); err != nil {
+		t.Fatalf("AuthSetup: %v", err)
+	}
+	created, err := app.ProjectCreate(projects.ProjectInput{Name: "Toko Online"})
+	if err != nil {
+		t.Fatalf("ProjectCreate: %v", err)
+	}
+	pID := created.Project.ID
+
+	// Seed default token terjadi saat proyek dibuat.
+	tokens, err := app.DesignTokensList(pID)
+	if err != nil || len(tokens) < 15 {
+		t.Fatalf("DesignTokensList = %d token, %v", len(tokens), err)
+	}
+	var primary design.Token
+	for _, tok := range tokens {
+		if tok.TokenKey == "color-primary" {
+			primary = tok
+		}
+	}
+	if primary.ID == "" || primary.Value != "#3b82f6" {
+		t.Fatalf("token color-primary default = %+v", primary)
+	}
+
+	// Preview awal memuat nilai token default.
+	html, err := app.DesignPreviewHtml(pID)
+	if err != nil || !strings.Contains(html, "--color-primary: #3b82f6;") {
+		t.Fatalf("DesignPreviewHtml awal gagal: %v", err)
+	}
+	if !strings.Contains(html, `data-myflow-id="ds-button-primary-builtin"`) {
+		t.Errorf("preview tidak memuat builtin button primary")
+	}
+
+	// Ubah token → preview mengikuti.
+	if _, err := app.DesignTokensUpdate(pID, primary.ID, design.TokenInput{
+		Category: "color", TokenKey: "color-primary", Value: "#10b981",
+	}); err != nil {
+		t.Fatalf("DesignTokensUpdate: %v", err)
+	}
+	html, err = app.DesignPreviewHtml(pID)
+	if err != nil || !strings.Contains(html, "--color-primary: #10b981;") {
+		t.Fatalf("preview tidak mengikuti token baru: %v", err)
+	}
+
+	// Token CRUD tambahan.
+	extra, err := app.DesignTokensCreate(pID, design.TokenInput{Category: "spacing", TokenKey: "spacing-xl", Value: "32px"})
+	if err != nil || extra.TokenKey != "spacing-xl" {
+		t.Fatalf("DesignTokensCreate = %+v, %v", extra, err)
+	}
+	if err := app.DesignTokensDelete(pID, extra.ID); err != nil {
+		t.Fatalf("DesignTokensDelete: %v", err)
+	}
+
+	// Katalog builtin + preview terfilter.
+	builtins, err := app.DesignBuiltinsList(pID)
+	if err != nil || len(builtins) != 10 {
+		t.Fatalf("DesignBuiltinsList = %d, %v", len(builtins), err)
+	}
+	filtered, err := app.DesignPreviewHtmlFor(pID, "ds-button-primary-builtin")
+	if err != nil {
+		t.Fatalf("DesignPreviewHtmlFor: %v", err)
+	}
+	if strings.Count(filtered, `data-myflow-id="`) != 1 || !strings.Contains(filtered, `data-myflow-id="ds-button-primary-builtin"`) {
+		t.Errorf("preview terfilter tidak berisi tepat satu komponen")
+	}
+
+	// Clone builtin → komponen proyek + versi 1.
+	comp, err := app.DesignComponentsCloneBuiltin(pID, "ds-button-primary-builtin")
+	if err != nil || comp.ComponentKey != "ds-button-primary-001" || comp.Version != 1 {
+		t.Fatalf("DesignComponentsCloneBuiltin = %+v, %v", comp, err)
+	}
+	components, err := app.DesignComponentsList(pID)
+	if err != nil || len(components) != 1 {
+		t.Fatalf("DesignComponentsList = %+v, %v", components, err)
+	}
+	html, err = app.DesignPreviewHtml(pID)
+	if err != nil || !strings.Contains(html, `data-myflow-id="ds-button-primary-001"`) {
+		t.Fatalf("preview tidak memuat komponen proyek: %v", err)
+	}
+
+	// Update → versi 2; restore → versi 3 dengan konten awal.
+	updated, err := app.DesignComponentsUpdate(pID, comp.ID, design.ComponentUpdateInput{
+		Name: "Button Primary Proyek", Category: "button", Description: "Diubah",
+		HTMLTemplate: `<button class="mf-btn mf-btn-primary">Bayar</button>`, CSS: ".mf-btn{color:#fff}",
+		TailwindClasses: "px-4", Spec: design.ComponentSpec{Dimensions: "40px", States: []string{"default"}, Events: []string{"click"}, Accessibility: "Label"},
+		Note: "Ubah label",
+	})
+	if err != nil || updated.Version != 2 || updated.ComponentKey != "ds-button-primary-001" {
+		t.Fatalf("DesignComponentsUpdate = %+v, %v", updated, err)
+	}
+	versions, err := app.DesignComponentVersionsList(pID, comp.ID)
+	if err != nil || len(versions) != 2 || versions[0].Version != 2 || versions[1].Version != 1 {
+		t.Fatalf("DesignComponentVersionsList = %+v, %v", versions, err)
+	}
+	restored, err := app.DesignComponentVersionsRestore(pID, comp.ID, 1)
+	if err != nil || restored.Version != 3 || restored.Name != "Button Primary" {
+		t.Fatalf("DesignComponentVersionsRestore = %+v, %v", restored, err)
+	}
+	versions, err = app.DesignComponentVersionsList(pID, comp.ID)
+	if err != nil || len(versions) != 3 || versions[0].Version != 3 {
+		t.Fatalf("versions setelah restore = %+v, %v", versions, err)
+	}
+
+	// Hook knowledge: komponen & token terindeks.
+	hits, err := app.KnowledgeSearch(pID, "primary", 10)
+	if err != nil || len(hits) == 0 {
+		t.Fatalf("KnowledgeSearch komponen = %+v, %v", hits, err)
+	}
+	foundComp := false
+	for _, h := range hits {
+		if h.EntityType == "design_component" && h.EntityID == comp.ID {
+			foundComp = true
+		}
+	}
+	if !foundComp {
+		t.Errorf("komponen tidak terindeks di knowledge: %+v", hits)
+	}
+
+	if err := app.DesignComponentsDelete(pID, comp.ID); err != nil {
+		t.Fatalf("DesignComponentsDelete: %v", err)
+	}
+	if _, err := app.DesignComponentVersionsList(pID, comp.ID); err == nil {
+		t.Fatal("versi komponen harus hilang setelah delete")
+	} else {
+		requireCode(t, err, apperr.CodeDBNotFound)
+	}
+
+	// Setelah logout, binding ditolak.
+	if err := app.AuthLogout(); err != nil {
+		t.Fatalf("AuthLogout: %v", err)
+	}
+	if _, err := app.DesignPreviewHtml(pID); err == nil {
+		t.Fatal("DesignPreviewHtml harus ditolak setelah logout")
 	} else {
 		requireCode(t, err, apperr.CodeAuthUnauthorized)
 	}

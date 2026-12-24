@@ -110,6 +110,62 @@ export function DecisionsUpdate(arg1, arg2, arg3) {
   return window['go']['main']['App']['DecisionsUpdate'](arg1, arg2, arg3);
 }
 
+export function DesignBuiltinsList(arg1) {
+  return window['go']['main']['App']['DesignBuiltinsList'](arg1);
+}
+
+export function DesignComponentVersionsList(arg1, arg2) {
+  return window['go']['main']['App']['DesignComponentVersionsList'](arg1, arg2);
+}
+
+export function DesignComponentVersionsRestore(arg1, arg2, arg3) {
+  return window['go']['main']['App']['DesignComponentVersionsRestore'](arg1, arg2, arg3);
+}
+
+export function DesignComponentsCloneBuiltin(arg1, arg2) {
+  return window['go']['main']['App']['DesignComponentsCloneBuiltin'](arg1, arg2);
+}
+
+export function DesignComponentsCreate(arg1, arg2) {
+  return window['go']['main']['App']['DesignComponentsCreate'](arg1, arg2);
+}
+
+export function DesignComponentsDelete(arg1, arg2) {
+  return window['go']['main']['App']['DesignComponentsDelete'](arg1, arg2);
+}
+
+export function DesignComponentsList(arg1) {
+  return window['go']['main']['App']['DesignComponentsList'](arg1);
+}
+
+export function DesignComponentsUpdate(arg1, arg2, arg3) {
+  return window['go']['main']['App']['DesignComponentsUpdate'](arg1, arg2, arg3);
+}
+
+export function DesignPreviewHtml(arg1) {
+  return window['go']['main']['App']['DesignPreviewHtml'](arg1);
+}
+
+export function DesignPreviewHtmlFor(arg1, arg2) {
+  return window['go']['main']['App']['DesignPreviewHtmlFor'](arg1, arg2);
+}
+
+export function DesignTokensCreate(arg1, arg2) {
+  return window['go']['main']['App']['DesignTokensCreate'](arg1, arg2);
+}
+
+export function DesignTokensDelete(arg1, arg2) {
+  return window['go']['main']['App']['DesignTokensDelete'](arg1, arg2);
+}
+
+export function DesignTokensList(arg1) {
+  return window['go']['main']['App']['DesignTokensList'](arg1);
+}
+
+export function DesignTokensUpdate(arg1, arg2, arg3) {
+  return window['go']['main']['App']['DesignTokensUpdate'](arg1, arg2, arg3);
+}
+
 export function FileIndexRefresh(arg1) {
   return window['go']['main']['App']['FileIndexRefresh'](arg1);
 }

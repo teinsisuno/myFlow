@@ -14,6 +14,7 @@ import (
 	"myflow/internal/auth"
 	"myflow/internal/config"
 	"myflow/internal/db"
+	"myflow/internal/design"
 	"myflow/internal/idea"
 	"myflow/internal/knowledge"
 	"myflow/internal/logging"
@@ -37,6 +38,7 @@ type App struct {
 	idea         *idea.Service
 	knowledge    *knowledge.Service
 	architecture *architecture.Service
+	design       *design.Service
 }
 
 // NewApp membuat App baru (belum diinisialisasi).
@@ -123,6 +125,8 @@ func (a *App) init() error {
 	ideaSvc.SetIndexer(knowledgeSvc)
 	archSvc := architecture.New(database, logger)
 	archSvc.SetIndexer(knowledgeSvc)
+	designSvc := design.New(database, logger)
+	designSvc.SetIndexer(knowledgeSvc)
 
 	a.mu.Lock()
 	a.cfg = cfg
@@ -135,6 +139,7 @@ func (a *App) init() error {
 	a.idea = ideaSvc
 	a.knowledge = knowledgeSvc
 	a.architecture = archSvc
+	a.design = designSvc
 	a.initErr = nil
 	a.mu.Unlock()
 
@@ -150,6 +155,7 @@ type services struct {
 	idea         *idea.Service
 	knowledge    *knowledge.Service
 	architecture *architecture.Service
+	design       *design.Service
 	logger       *slog.Logger
 }
 
@@ -160,12 +166,13 @@ func (a *App) appServices() (*services, error) {
 	if a.initErr != nil {
 		return nil, apperr.Wrap(apperr.CodeAppInternal, "aplikasi gagal diinisialisasi", a.initErr)
 	}
-	if a.meta == nil || a.auth == nil || a.projects == nil || a.idea == nil || a.knowledge == nil || a.architecture == nil {
+	if a.meta == nil || a.auth == nil || a.projects == nil || a.idea == nil ||
+		a.knowledge == nil || a.architecture == nil || a.design == nil {
 		return nil, apperr.New(apperr.CodeAppInternal, "aplikasi belum diinisialisasi")
 	}
 	return &services{
 		meta: a.meta, auth: a.auth, projects: a.projects, idea: a.idea,
-		knowledge: a.knowledge, architecture: a.architecture, logger: a.logger,
+		knowledge: a.knowledge, architecture: a.architecture, design: a.design, logger: a.logger,
 	}, nil
 }
 
@@ -219,6 +226,28 @@ func (a *App) protectedArchitecture(op string, fn func(ctx context.Context, svc 
 	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
 		return fn(ctx, s.architecture)
 	})
+}
+
+// protectedDesign menjalankan binding design system dengan auth guard.
+func (a *App) protectedDesign(op string, fn func(ctx context.Context, svc *design.Service) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.design)
+	})
+}
+
+// seedDefaultTokens mengisi token bawaan proyek baru secara best-effort
+// (kegagalan dicatat, tidak menggagalkan pembuatan proyek).
+func (a *App) seedDefaultTokens(ctx context.Context, projectID string) {
+	a.mu.Lock()
+	svc := a.design
+	logger := a.logger
+	a.mu.Unlock()
+	if svc == nil {
+		return
+	}
+	if err := svc.EnsureDefaultTokens(ctx, projectID); err != nil && logger != nil {
+		logger.Warn("gagal men-seed token default", "project_id", projectID, "error", err.Error())
+	}
 }
 
 // runBinding adalah satu-satunya boundary binding: panic recovery, auth guard
@@ -353,11 +382,15 @@ func (a *App) ProjectGet(id string) (res projects.ProjectDetail, err error) {
 	return res, err
 }
 
-// ProjectCreate membuat proyek baru (opsional dengan folder workspace).
+// ProjectCreate membuat proyek baru (opsional dengan folder workspace) dan
+// men-seed design token bawaan proyek.
 func (a *App) ProjectCreate(input projects.ProjectInput) (res projects.ProjectDetail, err error) {
 	err = a.protected("ProjectCreate", func(ctx context.Context, _ *appmeta.Service, _ *auth.Service, proj *projects.Service) error {
 		var e error
 		res, e = proj.Create(ctx, input)
+		if e == nil {
+			a.seedDefaultTokens(ctx, res.Project.ID)
+		}
 		return e
 	})
 	return res, err
@@ -841,6 +874,145 @@ func (a *App) ArchitectureDiagramDelete(projectID, id string) (err error) {
 	return a.protectedArchitecture("ArchitectureDiagramDelete", func(ctx context.Context, svc *architecture.Service) error {
 		return svc.DeleteDiagram(ctx, projectID, id)
 	})
+}
+
+// --- Binding Design System (semua terproteksi) ---
+
+// DesignTokensList mengembalikan token proyek; token bawaan di-seed bila belum ada.
+func (a *App) DesignTokensList(projectID string) (res []design.Token, err error) {
+	err = a.protectedDesign("DesignTokensList", func(ctx context.Context, svc *design.Service) error {
+		if e := svc.EnsureDefaultTokens(ctx, projectID); e != nil {
+			return e
+		}
+		var e error
+		res, e = svc.ListTokens(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// DesignTokensCreate menambah design token proyek.
+func (a *App) DesignTokensCreate(projectID string, input design.TokenInput) (res design.Token, err error) {
+	err = a.protectedDesign("DesignTokensCreate", func(ctx context.Context, svc *design.Service) error {
+		var e error
+		res, e = svc.CreateToken(ctx, projectID, input)
+		return e
+	})
+	return res, err
+}
+
+// DesignTokensUpdate mengubah design token proyek.
+func (a *App) DesignTokensUpdate(projectID, id string, input design.TokenInput) (res design.Token, err error) {
+	err = a.protectedDesign("DesignTokensUpdate", func(ctx context.Context, svc *design.Service) error {
+		var e error
+		res, e = svc.UpdateToken(ctx, projectID, id, input)
+		return e
+	})
+	return res, err
+}
+
+// DesignTokensDelete menghapus design token proyek.
+func (a *App) DesignTokensDelete(projectID, id string) (err error) {
+	return a.protectedDesign("DesignTokensDelete", func(ctx context.Context, svc *design.Service) error {
+		return svc.DeleteToken(ctx, projectID, id)
+	})
+}
+
+// DesignBuiltinsList mengembalikan katalog komponen bawaan untuk UI.
+func (a *App) DesignBuiltinsList(projectID string) (res []design.Builtin, err error) {
+	err = a.protectedDesign("DesignBuiltinsList", func(ctx context.Context, svc *design.Service) error {
+		var e error
+		res, e = svc.ListBuiltins(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// DesignComponentsList mengembalikan komponen design system proyek.
+func (a *App) DesignComponentsList(projectID string) (res []design.Component, err error) {
+	err = a.protectedDesign("DesignComponentsList", func(ctx context.Context, svc *design.Service) error {
+		var e error
+		res, e = svc.ListComponents(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// DesignComponentsCreate membuat komponen proyek baru (component_key ditetapkan backend).
+func (a *App) DesignComponentsCreate(projectID string, input design.ComponentInput) (res design.Component, err error) {
+	err = a.protectedDesign("DesignComponentsCreate", func(ctx context.Context, svc *design.Service) error {
+		var e error
+		res, e = svc.CreateComponent(ctx, projectID, input)
+		return e
+	})
+	return res, err
+}
+
+// DesignComponentsUpdate mengubah komponen dan membuat versi baru.
+func (a *App) DesignComponentsUpdate(projectID, id string, input design.ComponentUpdateInput) (res design.Component, err error) {
+	err = a.protectedDesign("DesignComponentsUpdate", func(ctx context.Context, svc *design.Service) error {
+		var e error
+		res, e = svc.UpdateComponent(ctx, projectID, id, input)
+		return e
+	})
+	return res, err
+}
+
+// DesignComponentsDelete menghapus komponen proyek beserta versinya.
+func (a *App) DesignComponentsDelete(projectID, id string) (err error) {
+	return a.protectedDesign("DesignComponentsDelete", func(ctx context.Context, svc *design.Service) error {
+		return svc.DeleteComponent(ctx, projectID, id)
+	})
+}
+
+// DesignComponentsCloneBuiltin menyalin komponen bawaan menjadi komponen proyek.
+func (a *App) DesignComponentsCloneBuiltin(projectID, builtinKey string) (res design.Component, err error) {
+	err = a.protectedDesign("DesignComponentsCloneBuiltin", func(ctx context.Context, svc *design.Service) error {
+		var e error
+		res, e = svc.CloneBuiltin(ctx, projectID, builtinKey)
+		return e
+	})
+	return res, err
+}
+
+// DesignComponentVersionsList mengembalikan riwayat versi komponen (terbaru dulu).
+func (a *App) DesignComponentVersionsList(projectID, componentID string) (res []design.ComponentVersion, err error) {
+	err = a.protectedDesign("DesignComponentVersionsList", func(ctx context.Context, svc *design.Service) error {
+		var e error
+		res, e = svc.ListComponentVersions(ctx, projectID, componentID)
+		return e
+	})
+	return res, err
+}
+
+// DesignComponentVersionsRestore membuat versi baru dari snapshot versi lama.
+func (a *App) DesignComponentVersionsRestore(projectID, componentID string, version int) (res design.Component, err error) {
+	err = a.protectedDesign("DesignComponentVersionsRestore", func(ctx context.Context, svc *design.Service) error {
+		var e error
+		res, e = svc.RestoreComponentVersion(ctx, projectID, componentID, version)
+		return e
+	})
+	return res, err
+}
+
+// DesignPreviewHtml mengembalikan dokumen HTML galeri Design System (siap srcdoc).
+func (a *App) DesignPreviewHtml(projectID string) (res string, err error) {
+	err = a.protectedDesign("DesignPreviewHtml", func(ctx context.Context, svc *design.Service) error {
+		var e error
+		res, e = svc.PreviewHTML(ctx, projectID, "")
+		return e
+	})
+	return res, err
+}
+
+// DesignPreviewHtmlFor mengembalikan preview yang hanya memuat komponen tertentu.
+func (a *App) DesignPreviewHtmlFor(projectID, componentKey string) (res string, err error) {
+	err = a.protectedDesign("DesignPreviewHtmlFor", func(ctx context.Context, svc *design.Service) error {
+		var e error
+		res, e = svc.PreviewHTML(ctx, projectID, componentKey)
+		return e
+	})
+	return res, err
 }
 
 // appCtx mengembalikan context aplikasi (fallback Background).
