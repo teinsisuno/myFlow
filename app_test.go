@@ -10,6 +10,7 @@ import (
 
 	"myflow/internal/apperr"
 	"myflow/internal/auth"
+	"myflow/internal/idea"
 	"myflow/internal/projects"
 )
 
@@ -337,5 +338,167 @@ func TestProjectBindingsFlow(t *testing.T) {
 		t.Fatal("ProjectGet setelah purge harus gagal")
 	} else {
 		requireCode(t, err, apperr.CodeDBNotFound)
+	}
+}
+
+func TestIdeaBindingsRequireAuth(t *testing.T) {
+	app := newTestApp(t)
+
+	calls := []struct {
+		name string
+		call func() error
+	}{
+		{"IdeaGet", func() error { _, err := app.IdeaGet("p"); return err }},
+		{"IdeaSave", func() error { _, err := app.IdeaSave("p", idea.IdeaInput{}); return err }},
+		{"RequirementsList", func() error { _, err := app.RequirementsList("p", "", ""); return err }},
+		{"RequirementsCreate", func() error { _, err := app.RequirementsCreate("p", idea.RequirementInput{}); return err }},
+		{"RequirementsUpdate", func() error { _, err := app.RequirementsUpdate("p", "id", idea.RequirementUpdateInput{}); return err }},
+		{"RequirementsSetStatus", func() error { _, err := app.RequirementsSetStatus("p", "id", "approved"); return err }},
+		{"RequirementsDelete", func() error { return app.RequirementsDelete("p", "id") }},
+		{"UserStoriesList", func() error { _, err := app.UserStoriesList("p"); return err }},
+		{"UserStoriesCreate", func() error { _, err := app.UserStoriesCreate("p", idea.UserStoryInput{}); return err }},
+		{"UserStoriesUpdate", func() error { _, err := app.UserStoriesUpdate("p", "id", idea.UserStoryUpdateInput{}); return err }},
+		{"UserStoriesDelete", func() error { return app.UserStoriesDelete("p", "id") }},
+		{"AcceptanceCriteriaList", func() error { _, err := app.AcceptanceCriteriaList("p"); return err }},
+		{"AcceptanceCriteriaCreate", func() error { _, err := app.AcceptanceCriteriaCreate("p", idea.AcceptanceCriterionInput{}); return err }},
+		{"AcceptanceCriteriaUpdate", func() error {
+			_, err := app.AcceptanceCriteriaUpdate("p", "id", idea.AcceptanceCriterionUpdateInput{})
+			return err
+		}},
+		{"AcceptanceCriteriaDelete", func() error { return app.AcceptanceCriteriaDelete("p", "id") }},
+	}
+	for _, c := range calls {
+		if err := c.call(); err == nil {
+			t.Errorf("%s harus ditolak sebelum login", c.name)
+		} else {
+			requireCode(t, err, apperr.CodeAuthUnauthorized)
+		}
+	}
+}
+
+func TestIdeaBindingsFlow(t *testing.T) {
+	app := newTestApp(t)
+	if _, err := app.AuthSetup("tengku", "rahasia-kuat-123"); err != nil {
+		t.Fatalf("AuthSetup: %v", err)
+	}
+	created, err := app.ProjectCreate(projects.ProjectInput{Name: "Toko Online"})
+	if err != nil {
+		t.Fatalf("ProjectCreate: %v", err)
+	}
+	pID := created.Project.ID
+
+	// Idea: draft kosong → simpan 4 field → complete.
+	empty, err := app.IdeaGet(pID)
+	if err != nil || empty.Status != idea.IdeaStatusDraft || empty.ProjectID != pID {
+		t.Fatalf("IdeaGet awal = %+v, %v", empty, err)
+	}
+	saved, err := app.IdeaSave(pID, idea.IdeaInput{
+		WhatToBuild: "Toko online", Problem: "Sulit menjual", Solution: "Katalog daring", ExpectedOutcome: "Omzet naik",
+	})
+	if err != nil || saved.Status != idea.IdeaStatusComplete {
+		t.Fatalf("IdeaSave = %+v, %v", saved, err)
+	}
+	saved, err = app.IdeaSave(pID, idea.IdeaInput{
+		WhatToBuild: "Toko online", Problem: "Sulit menjual", Solution: "Katalog daring", ExpectedOutcome: "Omzet naik",
+		Description: "Deskripsi tambahan",
+	})
+	if err != nil || saved.Description != "Deskripsi tambahan" {
+		t.Fatalf("IdeaSave kedua = %+v, %v", saved, err)
+	}
+	got, err := app.IdeaGet(pID)
+	if err != nil || got.Description != "Deskripsi tambahan" || got.Status != idea.IdeaStatusComplete {
+		t.Fatalf("IdeaGet = %+v, %v", got, err)
+	}
+	if _, err := app.IdeaGet("tidak-ada"); err == nil {
+		t.Fatal("IdeaGet proyek tidak ada harus gagal")
+	} else {
+		requireCode(t, err, apperr.CodeDBNotFound)
+	}
+
+	// Requirements: draft AI tidak otomatis approved.
+	req, err := app.RequirementsCreate(pID, idea.RequirementInput{Title: "Login", Kind: "functional", Source: "ai"})
+	if err != nil {
+		t.Fatalf("RequirementsCreate: %v", err)
+	}
+	if req.Status != idea.StatusDraft || req.Source != idea.SourceAI || req.Version != 1 {
+		t.Fatalf("requirement AI draft = %+v", req)
+	}
+	list, err := app.RequirementsList(pID, "approved", "")
+	if err != nil || len(list) != 0 {
+		t.Fatalf("RequirementsList approved = %+v, %v", list, err)
+	}
+	req, err = app.RequirementsUpdate(pID, req.ID, idea.RequirementUpdateInput{Title: "Login pengguna", Kind: "functional"})
+	if err != nil || req.Version != 2 {
+		t.Fatalf("RequirementsUpdate = %+v, %v", req, err)
+	}
+	req, err = app.RequirementsSetStatus(pID, req.ID, idea.StatusApproved)
+	if err != nil || req.Status != idea.StatusApproved {
+		t.Fatalf("RequirementsSetStatus = %+v, %v", req, err)
+	}
+	list, err = app.RequirementsList(pID, "approved", "functional")
+	if err != nil || len(list) != 1 || list[0].ID != req.ID {
+		t.Fatalf("RequirementsList approved/functional = %+v, %v", list, err)
+	}
+
+	// User stories.
+	story, err := app.UserStoriesCreate(pID, idea.UserStoryInput{
+		RequirementID: req.ID, AsA: "pelanggan", IWant: "masuk", SoThat: "pesanan tersimpan",
+	})
+	if err != nil || story.Status != idea.StatusDraft {
+		t.Fatalf("UserStoriesCreate = %+v, %v", story, err)
+	}
+	story, err = app.UserStoriesUpdate(pID, story.ID, idea.UserStoryUpdateInput{
+		RequirementID: req.ID, AsA: story.AsA, IWant: story.IWant, SoThat: story.SoThat,
+		Priority: "high", Status: idea.StatusApproved,
+	})
+	if err != nil || story.Status != idea.StatusApproved || story.Priority != "high" {
+		t.Fatalf("UserStoriesUpdate = %+v, %v", story, err)
+	}
+	stories, err := app.UserStoriesList(pID)
+	if err != nil || len(stories) != 1 {
+		t.Fatalf("UserStoriesList = %+v, %v", stories, err)
+	}
+
+	// Acceptance criteria.
+	ac, err := app.AcceptanceCriteriaCreate(pID, idea.AcceptanceCriterionInput{
+		RequirementID: req.ID, StoryID: story.ID, Given: "di halaman login", When: "kredensial benar", Then: "masuk ke dashboard",
+	})
+	if err != nil || ac.Status != idea.StatusDraft {
+		t.Fatalf("AcceptanceCriteriaCreate = %+v, %v", ac, err)
+	}
+	ac, err = app.AcceptanceCriteriaUpdate(pID, ac.ID, idea.AcceptanceCriterionUpdateInput{
+		RequirementID: req.ID, StoryID: story.ID, Given: ac.Given, When: ac.When, Then: ac.Then, Status: idea.StatusApproved,
+	})
+	if err != nil || ac.Status != idea.StatusApproved {
+		t.Fatalf("AcceptanceCriteriaUpdate = %+v, %v", ac, err)
+	}
+	acs, err := app.AcceptanceCriteriaList(pID)
+	if err != nil || len(acs) != 1 {
+		t.Fatalf("AcceptanceCriteriaList = %+v, %v", acs, err)
+	}
+
+	// Hapus berurutan.
+	if err := app.AcceptanceCriteriaDelete(pID, ac.ID); err != nil {
+		t.Fatalf("AcceptanceCriteriaDelete: %v", err)
+	}
+	if err := app.UserStoriesDelete(pID, story.ID); err != nil {
+		t.Fatalf("UserStoriesDelete: %v", err)
+	}
+	if err := app.RequirementsDelete(pID, req.ID); err != nil {
+		t.Fatalf("RequirementsDelete: %v", err)
+	}
+	acs, err = app.AcceptanceCriteriaList(pID)
+	if err != nil || len(acs) != 0 {
+		t.Fatalf("AcceptanceCriteriaList setelah hapus = %+v, %v", acs, err)
+	}
+
+	// Setelah logout semua binding idea ditolak.
+	if err := app.AuthLogout(); err != nil {
+		t.Fatalf("AuthLogout: %v", err)
+	}
+	if _, err := app.IdeaGet(pID); err == nil {
+		t.Fatal("IdeaGet harus ditolak setelah logout")
+	} else {
+		requireCode(t, err, apperr.CodeAuthUnauthorized)
 	}
 }

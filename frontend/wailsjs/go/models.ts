@@ -72,6 +72,323 @@ export namespace auth {
 
 }
 
+export namespace idea {
+	
+	export class AcceptanceCriterion {
+	    id: string;
+	    projectId: string;
+	    requirementId: string;
+	    storyId: string;
+	    given: string;
+	    when: string;
+	    then: string;
+	    status: string;
+	    source: string;
+	    version: number;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AcceptanceCriterion(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.requirementId = source["requirementId"];
+	        this.storyId = source["storyId"];
+	        this.given = source["given"];
+	        this.when = source["when"];
+	        this.then = source["then"];
+	        this.status = source["status"];
+	        this.source = source["source"];
+	        this.version = source["version"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class AcceptanceCriterionInput {
+	    requirementId: string;
+	    storyId: string;
+	    given: string;
+	    when: string;
+	    then: string;
+	    source: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AcceptanceCriterionInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requirementId = source["requirementId"];
+	        this.storyId = source["storyId"];
+	        this.given = source["given"];
+	        this.when = source["when"];
+	        this.then = source["then"];
+	        this.source = source["source"];
+	    }
+	}
+	export class AcceptanceCriterionUpdateInput {
+	    requirementId: string;
+	    storyId: string;
+	    given: string;
+	    when: string;
+	    then: string;
+	    status: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AcceptanceCriterionUpdateInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requirementId = source["requirementId"];
+	        this.storyId = source["storyId"];
+	        this.given = source["given"];
+	        this.when = source["when"];
+	        this.then = source["then"];
+	        this.status = source["status"];
+	    }
+	}
+	export class Idea {
+	    id: string;
+	    projectId: string;
+	    whatToBuild: string;
+	    problem: string;
+	    solution: string;
+	    expectedOutcome: string;
+	    description: string;
+	    targetUsers: string;
+	    businessObjectives: string;
+	    scope: string;
+	    outOfScope: string;
+	    constraints: string;
+	    assumptions: string;
+	    risks: string;
+	    functionalRequirements: string;
+	    nonFunctionalRequirements: string;
+	    status: string;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Idea(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.whatToBuild = source["whatToBuild"];
+	        this.problem = source["problem"];
+	        this.solution = source["solution"];
+	        this.expectedOutcome = source["expectedOutcome"];
+	        this.description = source["description"];
+	        this.targetUsers = source["targetUsers"];
+	        this.businessObjectives = source["businessObjectives"];
+	        this.scope = source["scope"];
+	        this.outOfScope = source["outOfScope"];
+	        this.constraints = source["constraints"];
+	        this.assumptions = source["assumptions"];
+	        this.risks = source["risks"];
+	        this.functionalRequirements = source["functionalRequirements"];
+	        this.nonFunctionalRequirements = source["nonFunctionalRequirements"];
+	        this.status = source["status"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class IdeaInput {
+	    whatToBuild: string;
+	    problem: string;
+	    solution: string;
+	    expectedOutcome: string;
+	    description: string;
+	    targetUsers: string;
+	    businessObjectives: string;
+	    scope: string;
+	    outOfScope: string;
+	    constraints: string;
+	    assumptions: string;
+	    risks: string;
+	    functionalRequirements: string;
+	    nonFunctionalRequirements: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new IdeaInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.whatToBuild = source["whatToBuild"];
+	        this.problem = source["problem"];
+	        this.solution = source["solution"];
+	        this.expectedOutcome = source["expectedOutcome"];
+	        this.description = source["description"];
+	        this.targetUsers = source["targetUsers"];
+	        this.businessObjectives = source["businessObjectives"];
+	        this.scope = source["scope"];
+	        this.outOfScope = source["outOfScope"];
+	        this.constraints = source["constraints"];
+	        this.assumptions = source["assumptions"];
+	        this.risks = source["risks"];
+	        this.functionalRequirements = source["functionalRequirements"];
+	        this.nonFunctionalRequirements = source["nonFunctionalRequirements"];
+	    }
+	}
+	export class Requirement {
+	    id: string;
+	    projectId: string;
+	    title: string;
+	    description: string;
+	    kind: string;
+	    status: string;
+	    source: string;
+	    version: number;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Requirement(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.title = source["title"];
+	        this.description = source["description"];
+	        this.kind = source["kind"];
+	        this.status = source["status"];
+	        this.source = source["source"];
+	        this.version = source["version"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class RequirementInput {
+	    title: string;
+	    description: string;
+	    kind: string;
+	    source: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RequirementInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.title = source["title"];
+	        this.description = source["description"];
+	        this.kind = source["kind"];
+	        this.source = source["source"];
+	    }
+	}
+	export class RequirementUpdateInput {
+	    title: string;
+	    description: string;
+	    kind: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RequirementUpdateInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.title = source["title"];
+	        this.description = source["description"];
+	        this.kind = source["kind"];
+	    }
+	}
+	export class UserStory {
+	    id: string;
+	    projectId: string;
+	    requirementId: string;
+	    title: string;
+	    asA: string;
+	    iWant: string;
+	    soThat: string;
+	    priority: string;
+	    status: string;
+	    source: string;
+	    version: number;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UserStory(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.requirementId = source["requirementId"];
+	        this.title = source["title"];
+	        this.asA = source["asA"];
+	        this.iWant = source["iWant"];
+	        this.soThat = source["soThat"];
+	        this.priority = source["priority"];
+	        this.status = source["status"];
+	        this.source = source["source"];
+	        this.version = source["version"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class UserStoryInput {
+	    requirementId: string;
+	    title: string;
+	    asA: string;
+	    iWant: string;
+	    soThat: string;
+	    priority: string;
+	    source: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UserStoryInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requirementId = source["requirementId"];
+	        this.title = source["title"];
+	        this.asA = source["asA"];
+	        this.iWant = source["iWant"];
+	        this.soThat = source["soThat"];
+	        this.priority = source["priority"];
+	        this.source = source["source"];
+	    }
+	}
+	export class UserStoryUpdateInput {
+	    requirementId: string;
+	    title: string;
+	    asA: string;
+	    iWant: string;
+	    soThat: string;
+	    priority: string;
+	    status: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UserStoryUpdateInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requirementId = source["requirementId"];
+	        this.title = source["title"];
+	        this.asA = source["asA"];
+	        this.iWant = source["iWant"];
+	        this.soThat = source["soThat"];
+	        this.priority = source["priority"];
+	        this.status = source["status"];
+	    }
+	}
+
+}
+
 export namespace projects {
 	
 	export class AIStatus {

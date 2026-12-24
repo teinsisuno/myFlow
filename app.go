@@ -13,6 +13,7 @@ import (
 	"myflow/internal/auth"
 	"myflow/internal/config"
 	"myflow/internal/db"
+	"myflow/internal/idea"
 	"myflow/internal/logging"
 	"myflow/internal/projects"
 )
@@ -31,6 +32,7 @@ type App struct {
 	meta     *appmeta.Service
 	auth     *auth.Service
 	projects *projects.Service
+	idea     *idea.Service
 }
 
 // NewApp membuat App baru (belum diinisialisasi).
@@ -112,6 +114,7 @@ func (a *App) init() error {
 		_ = closer.Close()
 		return err
 	}
+	ideaSvc := idea.New(database, logger)
 
 	a.mu.Lock()
 	a.cfg = cfg
@@ -121,6 +124,7 @@ func (a *App) init() error {
 	a.meta = meta
 	a.auth = authSvc
 	a.projects = projSvc
+	a.idea = ideaSvc
 	a.initErr = nil
 	a.mu.Unlock()
 
@@ -128,17 +132,28 @@ func (a *App) init() error {
 	return nil
 }
 
-// services memastikan inisialisasi berhasil dan mengembalikan service utama.
-func (a *App) services() (*appmeta.Service, *auth.Service, *projects.Service, *slog.Logger, error) {
+// services adalah kumpulan dependensi yang tersedia di boundary binding.
+type services struct {
+	meta     *appmeta.Service
+	auth     *auth.Service
+	projects *projects.Service
+	idea     *idea.Service
+	logger   *slog.Logger
+}
+
+// appServices memastikan inisialisasi berhasil dan mengembalikan service utama.
+func (a *App) appServices() (*services, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.initErr != nil {
-		return nil, nil, nil, nil, apperr.Wrap(apperr.CodeAppInternal, "aplikasi gagal diinisialisasi", a.initErr)
+		return nil, apperr.Wrap(apperr.CodeAppInternal, "aplikasi gagal diinisialisasi", a.initErr)
 	}
-	if a.meta == nil || a.auth == nil || a.projects == nil {
-		return nil, nil, nil, nil, apperr.New(apperr.CodeAppInternal, "aplikasi belum diinisialisasi")
+	if a.meta == nil || a.auth == nil || a.projects == nil || a.idea == nil {
+		return nil, apperr.New(apperr.CodeAppInternal, "aplikasi belum diinisialisasi")
 	}
-	return a.meta, a.auth, a.projects, a.logger, nil
+	return &services{
+		meta: a.meta, auth: a.auth, projects: a.projects, idea: a.idea, logger: a.logger,
+	}, nil
 }
 
 // recoverBinding mengubah panic di boundary binding menjadi error envelope
@@ -160,31 +175,42 @@ func (a *App) recoverBinding(err *error, op string) {
 
 // public menjalankan binding publik (tidak memerlukan sesi).
 func (a *App) public(op string, fn func(ctx context.Context, meta *appmeta.Service, authSvc *auth.Service, proj *projects.Service) error) error {
-	return a.runBinding(op, false, fn)
+	return a.runBinding(op, false, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.meta, s.auth, s.projects)
+	})
 }
 
 // protected menjalankan binding yang memerlukan sesi valid (auth guard).
 func (a *App) protected(op string, fn func(ctx context.Context, meta *appmeta.Service, authSvc *auth.Service, proj *projects.Service) error) error {
-	return a.runBinding(op, true, fn)
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.meta, s.auth, s.projects)
+	})
+}
+
+// protectedIdea menjalankan binding The Idea dengan auth guard.
+func (a *App) protectedIdea(op string, fn func(ctx context.Context, ideaSvc *idea.Service) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.idea)
+	})
 }
 
 // runBinding adalah satu-satunya boundary binding: panic recovery, auth guard
 // (bila protected), dan pencatatan error dengan correlation_id (PRD §14.4).
-func (a *App) runBinding(op string, requireAuth bool, fn func(ctx context.Context, meta *appmeta.Service, authSvc *auth.Service, proj *projects.Service) error) (err error) {
+func (a *App) runBinding(op string, requireAuth bool, fn func(ctx context.Context, s *services) error) (err error) {
 	defer a.recoverBinding(&err, op)
 
-	meta, authSvc, proj, logger, serr := a.services()
+	s, serr := a.appServices()
 	if serr != nil {
-		return a.failBinding(serr, op, logger)
+		return a.failBinding(serr, op, nil)
 	}
 	ctx := a.appCtx()
 	if requireAuth {
-		if aerr := authSvc.RequireAuth(ctx); aerr != nil {
-			return a.failBinding(aerr, op, logger)
+		if aerr := s.auth.RequireAuth(ctx); aerr != nil {
+			return a.failBinding(aerr, op, s.logger)
 		}
 	}
-	if ferr := fn(ctx, meta, authSvc, proj); ferr != nil {
-		return a.failBinding(ferr, op, logger)
+	if ferr := fn(ctx, s); ferr != nil {
+		return a.failBinding(ferr, op, s.logger)
 	}
 	return nil
 }
@@ -430,6 +456,149 @@ func (a *App) DashboardSummary(projectID string) (res projects.DashboardSummary,
 		return e
 	})
 	return res, err
+}
+
+// --- Binding The Idea, requirements, user stories & acceptance criteria (semua terproteksi) ---
+
+// IdeaGet mengembalikan isi The Idea proyek (draft kosong bila belum disimpan).
+func (a *App) IdeaGet(projectID string) (res idea.Idea, err error) {
+	err = a.protectedIdea("IdeaGet", func(ctx context.Context, svc *idea.Service) error {
+		var e error
+		res, e = svc.GetIdea(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// IdeaSave menyimpan (upsert) empat field wajib dan field tambahan The Idea.
+func (a *App) IdeaSave(projectID string, input idea.IdeaInput) (res idea.Idea, err error) {
+	err = a.protectedIdea("IdeaSave", func(ctx context.Context, svc *idea.Service) error {
+		var e error
+		res, e = svc.SaveIdea(ctx, projectID, input)
+		return e
+	})
+	return res, err
+}
+
+// RequirementsList mengembalikan requirement proyek dengan filter status/kind.
+func (a *App) RequirementsList(projectID, status, kind string) (res []idea.Requirement, err error) {
+	err = a.protectedIdea("RequirementsList", func(ctx context.Context, svc *idea.Service) error {
+		var e error
+		res, e = svc.RequirementsList(ctx, projectID, status, kind)
+		return e
+	})
+	return res, err
+}
+
+// RequirementsCreate membuat requirement berstatus draft (termasuk draft AI).
+func (a *App) RequirementsCreate(projectID string, input idea.RequirementInput) (res idea.Requirement, err error) {
+	err = a.protectedIdea("RequirementsCreate", func(ctx context.Context, svc *idea.Service) error {
+		var e error
+		res, e = svc.CreateRequirement(ctx, projectID, input)
+		return e
+	})
+	return res, err
+}
+
+// RequirementsUpdate mengubah konten requirement dan menaikkan versinya.
+func (a *App) RequirementsUpdate(projectID, id string, input idea.RequirementUpdateInput) (res idea.Requirement, err error) {
+	err = a.protectedIdea("RequirementsUpdate", func(ctx context.Context, svc *idea.Service) error {
+		var e error
+		res, e = svc.UpdateRequirement(ctx, projectID, id, input)
+		return e
+	})
+	return res, err
+}
+
+// RequirementsSetStatus menjalankan transisi status requirement yang tervalidasi.
+func (a *App) RequirementsSetStatus(projectID, id, status string) (res idea.Requirement, err error) {
+	err = a.protectedIdea("RequirementsSetStatus", func(ctx context.Context, svc *idea.Service) error {
+		var e error
+		res, e = svc.SetRequirementStatus(ctx, projectID, id, status)
+		return e
+	})
+	return res, err
+}
+
+// RequirementsDelete menghapus requirement dari proyek.
+func (a *App) RequirementsDelete(projectID, id string) (err error) {
+	return a.protectedIdea("RequirementsDelete", func(ctx context.Context, svc *idea.Service) error {
+		return svc.DeleteRequirement(ctx, projectID, id)
+	})
+}
+
+// UserStoriesList mengembalikan seluruh user story proyek.
+func (a *App) UserStoriesList(projectID string) (res []idea.UserStory, err error) {
+	err = a.protectedIdea("UserStoriesList", func(ctx context.Context, svc *idea.Service) error {
+		var e error
+		res, e = svc.UserStoriesList(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// UserStoriesCreate membuat user story berstatus draft.
+func (a *App) UserStoriesCreate(projectID string, input idea.UserStoryInput) (res idea.UserStory, err error) {
+	err = a.protectedIdea("UserStoriesCreate", func(ctx context.Context, svc *idea.Service) error {
+		var e error
+		res, e = svc.CreateUserStory(ctx, projectID, input)
+		return e
+	})
+	return res, err
+}
+
+// UserStoriesUpdate mengubah konten dan/atau status user story.
+func (a *App) UserStoriesUpdate(projectID, id string, input idea.UserStoryUpdateInput) (res idea.UserStory, err error) {
+	err = a.protectedIdea("UserStoriesUpdate", func(ctx context.Context, svc *idea.Service) error {
+		var e error
+		res, e = svc.UpdateUserStory(ctx, projectID, id, input)
+		return e
+	})
+	return res, err
+}
+
+// UserStoriesDelete menghapus user story dari proyek.
+func (a *App) UserStoriesDelete(projectID, id string) (err error) {
+	return a.protectedIdea("UserStoriesDelete", func(ctx context.Context, svc *idea.Service) error {
+		return svc.DeleteUserStory(ctx, projectID, id)
+	})
+}
+
+// AcceptanceCriteriaList mengembalikan seluruh acceptance criteria proyek.
+func (a *App) AcceptanceCriteriaList(projectID string) (res []idea.AcceptanceCriterion, err error) {
+	err = a.protectedIdea("AcceptanceCriteriaList", func(ctx context.Context, svc *idea.Service) error {
+		var e error
+		res, e = svc.AcceptanceCriteriaList(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// AcceptanceCriteriaCreate membuat acceptance criteria berstatus draft.
+func (a *App) AcceptanceCriteriaCreate(projectID string, input idea.AcceptanceCriterionInput) (res idea.AcceptanceCriterion, err error) {
+	err = a.protectedIdea("AcceptanceCriteriaCreate", func(ctx context.Context, svc *idea.Service) error {
+		var e error
+		res, e = svc.CreateAcceptanceCriterion(ctx, projectID, input)
+		return e
+	})
+	return res, err
+}
+
+// AcceptanceCriteriaUpdate mengubah konten, relasi, dan/atau status acceptance criteria.
+func (a *App) AcceptanceCriteriaUpdate(projectID, id string, input idea.AcceptanceCriterionUpdateInput) (res idea.AcceptanceCriterion, err error) {
+	err = a.protectedIdea("AcceptanceCriteriaUpdate", func(ctx context.Context, svc *idea.Service) error {
+		var e error
+		res, e = svc.UpdateAcceptanceCriterion(ctx, projectID, id, input)
+		return e
+	})
+	return res, err
+}
+
+// AcceptanceCriteriaDelete menghapus acceptance criteria dari proyek.
+func (a *App) AcceptanceCriteriaDelete(projectID, id string) (err error) {
+	return a.protectedIdea("AcceptanceCriteriaDelete", func(ctx context.Context, svc *idea.Service) error {
+		return svc.DeleteAcceptanceCriterion(ctx, projectID, id)
+	})
 }
 
 // appCtx mengembalikan context aplikasi (fallback Background).
