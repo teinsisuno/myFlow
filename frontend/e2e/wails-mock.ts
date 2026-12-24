@@ -39,6 +39,10 @@ export interface MockSeed {
  * Meng-inject mock `window.go.main.App` sebelum modul frontend dieksekusi.
  * Mock meniru kontrak binding Go (PRD §19: E2E memakai Vite dev server + mock
  * di boundary `window.go`, bukan WebView2).
+ *
+ * State mock dipersist ke `sessionStorage` agar `page.reload()` tetap
+ * menemukan data yang tersimpan (auth, proyek, The Idea, requirements, dll.).
+ * Setiap konteks/tes Playwright baru mulai dengan sessionStorage kosong.
  */
 export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise<void> {
   await page.addInitScript((seedArg: MockSeed) => {
@@ -57,9 +61,77 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       folder?: Record<string, unknown>
     }
 
+    interface MockIdea {
+      id: string
+      projectId: string
+      whatToBuild: string
+      problem: string
+      solution: string
+      expectedOutcome: string
+      description: string
+      targetUsers: string
+      businessObjectives: string
+      scope: string
+      outOfScope: string
+      constraints: string
+      assumptions: string
+      risks: string
+      functionalRequirements: string
+      nonFunctionalRequirements: string
+      status: string
+      createdAt: string
+      updatedAt: string
+    }
+
+    interface MockRequirement {
+      id: string
+      projectId: string
+      title: string
+      description: string
+      kind: string
+      status: string
+      source: string
+      version: number
+      createdAt: string
+      updatedAt: string
+    }
+
+    interface MockUserStory {
+      id: string
+      projectId: string
+      requirementId: string
+      title: string
+      asA: string
+      iWant: string
+      soThat: string
+      priority: string
+      status: string
+      source: string
+      version: number
+      createdAt: string
+      updatedAt: string
+    }
+
+    interface MockAcceptanceCriterion {
+      id: string
+      projectId: string
+      requirementId: string
+      storyId: string
+      given: string
+      when: string
+      then: string
+      status: string
+      source: string
+      version: number
+      createdAt: string
+      updatedAt: string
+    }
+
     interface MockDomain {
-      ideas: Array<{ whatToBuild: string; problem: string; solution: string; expectedOutcome: string }>
-      requirements: Array<{ status: string }>
+      idea: MockIdea | null
+      requirements: MockRequirement[]
+      stories: MockUserStory[]
+      criteria: MockAcceptanceCriterion[]
       decisions: Array<{ status: string }>
       tokens: number
       components: number
@@ -73,6 +145,16 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       openIssues: number
     }
 
+    interface PersistedState {
+      projects: MockProject[]
+      domain: Record<string, MockDomain>
+      activities: Record<string, Array<Record<string, unknown>>>
+      projectSettings: Record<string, Record<string, string>>
+      settings: Record<string, string>
+      seq: number
+    }
+
+    const STORAGE_KEY = 'myflow-e2e-mock-state'
     const w = window as unknown as { go: unknown }
     const nowIso = () => new Date().toISOString()
     const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
@@ -86,16 +168,18 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       { id: 'tpl-api', templateKey: 'rest-api', name: 'REST API', description: '', kind: 'builtin', stackNote: '', createdAt: nowIso(), updatedAt: nowIso() },
       { id: 'tpl-full', templateKey: 'fullstack-app', name: 'Full-stack Application', description: '', kind: 'builtin', stackNote: '', createdAt: nowIso(), updatedAt: nowIso() },
     ]
-    const projects: MockProject[] = []
-    const domain: Record<string, MockDomain> = {}
-    const activities: Record<string, Array<Record<string, unknown>>> = {}
-    const projectSettings: Record<string, Record<string, string>> = {}
+    let projects: MockProject[] = []
+    let domain: Record<string, MockDomain> = {}
+    let activities: Record<string, Array<Record<string, unknown>>> = {}
+    let projectSettings: Record<string, Record<string, string>> = {}
     let seq = 0
     const nextId = (prefix: string) => `${prefix}-${++seq}`
 
     const emptyDomain = (): MockDomain => ({
-      ideas: [],
+      idea: null,
       requirements: [],
+      stories: [],
+      criteria: [],
       decisions: [],
       tokens: 0,
       components: 0,
@@ -109,55 +193,132 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       openIssues: 0,
     })
 
-    for (const sp of seedArg.projects ?? []) {
-      const now = nowIso()
-      projects.push({
-        id: sp.id,
-        userId: '',
-        name: sp.name,
-        description: sp.description ?? '',
-        status: sp.status ?? 'active',
-        templateId: 'tpl-blank',
-        templateKey: 'blank',
-        templateName: 'Blank Project',
-        deletedAt: '',
-        createdAt: now,
-        updatedAt: now,
-      })
-      const d = emptyDomain()
-      if (sp.ideaComplete) {
-        d.ideas.push({ whatToBuild: 'A', problem: 'B', solution: 'C', expectedOutcome: 'D' })
+    const persist = () => {
+      try {
+        const state: PersistedState = {
+          projects,
+          domain,
+          activities,
+          projectSettings,
+          settings,
+          seq,
+        }
+        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+      } catch {
+        // Persistensi mock best-effort; kegagalan storage tidak memblokir UI.
       }
-      for (let i = 0; i < (sp.approvedRequirements ?? 0); i++) d.requirements.push({ status: 'approved' })
-      for (let i = 0; i < (sp.draftRequirements ?? 0); i++) d.requirements.push({ status: 'draft' })
-      for (let i = 0; i < (sp.lockedDecisions ?? 0); i++) d.decisions.push({ status: 'locked' })
-      for (let i = 0; i < (sp.draftDecisions ?? 0); i++) d.decisions.push({ status: 'draft' })
-      d.tokens = sp.tokens ?? 0
-      d.components = sp.components ?? 0
-      d.pages = sp.pages ?? 0
-      for (let i = 0; i < (sp.nodesWithKey ?? 0); i++) d.nodes.push({ nodeKey: `node-${i + 1}` })
-      for (let i = 0; i < (sp.nodesMissingKey ?? 0); i++) d.nodes.push({ nodeKey: '' })
-      d.endpoints = sp.endpoints ?? 0
-      d.bindings = sp.connectedBindings ?? 0
-      for (let i = 0; i < (sp.tasksCompleted ?? 0); i++) d.tasks.push({ status: 'completed' })
-      for (let i = 0; i < (sp.tasksRunning ?? 0); i++) d.tasks.push({ status: 'running' })
-      for (let i = 0; i < (sp.tasksWaitingApproval ?? 0); i++) d.tasks.push({ status: 'waiting_approval' })
-      d.gitRepos = sp.gitRepos ?? 0
-      d.gitCommits = sp.gitCommits ?? 0
-      d.openIssues = sp.openIssues ?? 0
-      domain[sp.id] = d
+    }
 
-      const acts = sp.activities ?? ['project.create']
-      activities[sp.id] = acts
-        .map((action, idx) => ({
-          id: nextId('act'),
-          actor: 'user',
-          action,
-          entityType: 'project',
-          entityId: sp.id,
-          createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, idx)).toISOString(),
-        }))
-        .reverse()
+    let restored = false
+    try {
+      const raw = sessionStorage.getItem(STORAGE_KEY)
+      if (raw) {
+        const state = JSON.parse(raw) as PersistedState
+        projects = state.projects ?? []
+        domain = state.domain ?? {}
+        activities = state.activities ?? {}
+        projectSettings = state.projectSettings ?? {}
+        Object.assign(settings, state.settings ?? {})
+        seq = state.seq ?? 0
+        restored = true
+      }
+    } catch {
+      restored = false
+    }
+
+    const makeRequirement = (
+      projectId: string,
+      status: string,
+      idx: number,
+      now: string,
+    ): MockRequirement => ({
+      id: nextId('req'),
+      projectId,
+      title: `Requirement ${status} ${idx + 1}`,
+      description: '',
+      kind: 'functional',
+      status,
+      source: 'user',
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+    })
+
+    if (!restored) {
+      for (const sp of seedArg.projects ?? []) {
+        const now = nowIso()
+        projects.push({
+          id: sp.id,
+          userId: '',
+          name: sp.name,
+          description: sp.description ?? '',
+          status: sp.status ?? 'active',
+          templateId: 'tpl-blank',
+          templateKey: 'blank',
+          templateName: 'Blank Project',
+          deletedAt: '',
+          createdAt: now,
+          updatedAt: now,
+        })
+        const d = emptyDomain()
+        if (sp.ideaComplete) {
+          d.idea = {
+            id: nextId('idea'),
+            projectId: sp.id,
+            whatToBuild: 'A',
+            problem: 'B',
+            solution: 'C',
+            expectedOutcome: 'D',
+            description: '',
+            targetUsers: '',
+            businessObjectives: '',
+            scope: '',
+            outOfScope: '',
+            constraints: '',
+            assumptions: '',
+            risks: '',
+            functionalRequirements: '',
+            nonFunctionalRequirements: '',
+            status: 'complete',
+            createdAt: now,
+            updatedAt: now,
+          }
+        }
+        for (let i = 0; i < (sp.approvedRequirements ?? 0); i++) {
+          d.requirements.push(makeRequirement(sp.id, 'approved', i, now))
+        }
+        for (let i = 0; i < (sp.draftRequirements ?? 0); i++) {
+          d.requirements.push(makeRequirement(sp.id, 'draft', i, now))
+        }
+        for (let i = 0; i < (sp.lockedDecisions ?? 0); i++) d.decisions.push({ status: 'locked' })
+        for (let i = 0; i < (sp.draftDecisions ?? 0); i++) d.decisions.push({ status: 'draft' })
+        d.tokens = sp.tokens ?? 0
+        d.components = sp.components ?? 0
+        d.pages = sp.pages ?? 0
+        for (let i = 0; i < (sp.nodesWithKey ?? 0); i++) d.nodes.push({ nodeKey: `node-${i + 1}` })
+        for (let i = 0; i < (sp.nodesMissingKey ?? 0); i++) d.nodes.push({ nodeKey: '' })
+        d.endpoints = sp.endpoints ?? 0
+        d.bindings = sp.connectedBindings ?? 0
+        for (let i = 0; i < (sp.tasksCompleted ?? 0); i++) d.tasks.push({ status: 'completed' })
+        for (let i = 0; i < (sp.tasksRunning ?? 0); i++) d.tasks.push({ status: 'running' })
+        for (let i = 0; i < (sp.tasksWaitingApproval ?? 0); i++) d.tasks.push({ status: 'waiting_approval' })
+        d.gitRepos = sp.gitRepos ?? 0
+        d.gitCommits = sp.gitCommits ?? 0
+        d.openIssues = sp.openIssues ?? 0
+        domain[sp.id] = d
+
+        const acts = sp.activities ?? ['project.create']
+        activities[sp.id] = acts
+          .map((action, idx) => ({
+            id: nextId('act'),
+            actor: 'user',
+            action,
+            entityType: 'project',
+            entityId: sp.id,
+            createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, idx)).toISOString(),
+          }))
+          .reverse()
+      }
     }
 
     const fail = (code: string, message: string, details: Record<string, unknown> = {}) => {
@@ -168,6 +329,11 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       const found = projects.find((p) => p.id === id)
       if (!found || (!includeDeleted && found.deletedAt)) return fail('MF-DB-404', 'Proyek tidak ditemukan.')
       return found
+    }
+
+    const domainFor = (project: MockProject): MockDomain => {
+      if (!domain[project.id]) domain[project.id] = emptyDomain()
+      return domain[project.id]
     }
 
     const addActivity = (projectId: string, action: string) => {
@@ -182,6 +348,13 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       })
     }
 
+    const ideaIsComplete = (idea: MockIdea | null): boolean =>
+      idea !== null &&
+      idea.whatToBuild.trim() !== '' &&
+      idea.problem.trim() !== '' &&
+      idea.solution.trim() !== '' &&
+      idea.expectedOutcome.trim() !== ''
+
     const summaryFor = (project: MockProject) => {
       const d = domain[project.id] ?? emptyDomain()
       const approvedRequirements = d.requirements.filter((r) => r.status === 'approved').length
@@ -190,13 +363,7 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       const completedTasks = d.tasks.filter((t) => t.status === 'completed').length
       const runningTasks = d.tasks.filter((t) => t.status === 'running').length
       const waitingTasks = d.tasks.filter((t) => t.status === 'waiting_approval').length
-      const ideaComplete = d.ideas.some(
-        (i) =>
-          i.whatToBuild.trim() !== '' &&
-          i.problem.trim() !== '' &&
-          i.solution.trim() !== '' &&
-          i.expectedOutcome.trim() !== '',
-      )
+      const ideaComplete = ideaIsComplete(d.idea)
       const checks = [
         { key: 'idea', weight: 10, achieved: ideaComplete },
         { key: 'requirements', weight: 10, achieved: approvedRequirements >= 1 },
@@ -223,6 +390,51 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       }
     }
 
+    // --- Aturan status mirip internal/idea ---
+    const WORKFLOW_STATUSES = ['draft', 'approved', 'rejected', 'superseded']
+    const WORKFLOW_TARGETS: Record<string, string> = {
+      approve: 'approved',
+      reject: 'rejected',
+      supersede: 'superseded',
+      restoreDraft: 'draft',
+    }
+    const REQUIREMENT_KINDS = ['functional', 'nonfunctional', 'constraint', 'assumption', 'risk', 'scope']
+    const PRIORITIES = ['low', 'medium', 'high', 'critical']
+    const canTransition = (from: string, to: string): boolean =>
+      (from === 'draft' && (to === 'approved' || to === 'rejected')) ||
+      (from === 'approved' && to === 'superseded') ||
+      (from === 'rejected' && to === 'draft')
+
+    const trimText = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+
+    const emptyIdea = (projectId: string): MockIdea => ({
+      id: '',
+      projectId,
+      whatToBuild: '',
+      problem: '',
+      solution: '',
+      expectedOutcome: '',
+      description: '',
+      targetUsers: '',
+      businessObjectives: '',
+      scope: '',
+      outOfScope: '',
+      constraints: '',
+      assumptions: '',
+      risks: '',
+      functionalRequirements: '',
+      nonFunctionalRequirements: '',
+      status: 'draft',
+      createdAt: '',
+      updatedAt: '',
+    })
+
+    const validateWorkflowStatus = (from: string, to: unknown) => {
+      if (typeof to === 'string' && to !== '' && to !== from && !canTransition(from, to)) {
+        fail('MF-VAL-400', `Transisi status ${from} → ${to} tidak diizinkan.`, { from, to })
+      }
+    }
+
     const api = {
       AuthStatus: async () => ({ needsSetup: false, authenticated: true, username: 'tengku' }),
       AuthLogin: async (username: string) => ({ needsSetup: false, authenticated: true, username }),
@@ -242,6 +454,7 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       GetSetting: async (key: string) => settings[key] ?? '',
       SetSetting: async (key: string, value: string) => {
         settings[key] = value
+        persist()
       },
       ProjectsTemplates: async () => clone(templates),
       ProjectsList: async (status: string) => {
@@ -294,6 +507,7 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         projectSettings[id] = tpl.stackNote ? { initial_stack: tpl.stackNote } : {}
         addActivity(id, 'project.create')
         settings['ui.last_project_id'] = id
+        persist()
         return { project: clone(project), settings: clone(projectSettings[id]) }
       },
       ProjectUpdate: async (id: string, input: { name: string; description: string }) => {
@@ -302,23 +516,27 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         p.description = (input.description ?? '').trim()
         p.updatedAt = nowIso()
         addActivity(id, 'project.update')
+        persist()
         return clone(p)
       },
       ProjectArchive: async (id: string) => {
         const p = findProject(id)
         p.status = 'archived'
         addActivity(id, 'project.archive')
+        persist()
       },
       ProjectRestore: async (id: string) => {
         const p = findProject(id, true)
         p.status = 'active'
         p.deletedAt = ''
         addActivity(id, 'project.restore')
+        persist()
       },
       ProjectDelete: async (id: string) => {
         const p = findProject(id)
         p.deletedAt = nowIso()
         addActivity(id, 'project.delete')
+        persist()
       },
       ProjectPurge: async (id: string, confirmName: string) => {
         const p = findProject(id, true)
@@ -329,6 +547,7 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         delete domain[id]
         delete activities[id]
         delete projectSettings[id]
+        persist()
       },
       ProjectDuplicate: async (id: string) => {
         const src = findProject(id)
@@ -346,6 +565,7 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         domain[copy.id] = emptyDomain()
         projectSettings[copy.id] = clone(projectSettings[id] ?? {})
         addActivity(copy.id, 'project.duplicate')
+        persist()
         return clone(copy)
       },
       ProjectFolderConnect: async (projectId: string, path: string) => {
@@ -353,6 +573,7 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         const now = nowIso()
         p.folder = { id: nextId('folder'), projectId, path, kind: 'connected', isActive: true, isNetwork: false, createdAt: now, updatedAt: now }
         addActivity(projectId, 'project.folder.attach')
+        persist()
         return clone(p.folder)
       },
       ProjectFolderCreate: async (projectId: string, path: string) => {
@@ -360,12 +581,14 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         const now = nowIso()
         p.folder = { id: nextId('folder'), projectId, path, kind: 'created', isActive: true, isNetwork: false, createdAt: now, updatedAt: now }
         addActivity(projectId, 'project.folder.attach')
+        persist()
         return clone(p.folder)
       },
       ProjectFolderDetach: async (projectId: string) => {
         const p = findProject(projectId)
         p.folder = undefined
         addActivity(projectId, 'project.folder.detach')
+        persist()
       },
       ProjectFolderScan: async () => ({ files: 0, changed: 0, added: 0, removed: 0 }),
       ProjectTemplateSave: async (input: { name: string; description: string; stackNote: string }) => {
@@ -389,6 +612,320 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         templates.splice(idx, 1)
       },
       DashboardSummary: async (projectId: string) => summaryFor(findProject(projectId)),
+
+      // --- The Idea & requirements (sesi 06) ---
+      IdeaGet: async (projectId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        if (!d.idea) return emptyIdea(p.id)
+        return { ...clone(d.idea), status: ideaIsComplete(d.idea) ? 'complete' : 'draft' }
+      },
+      IdeaSave: async (projectId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const now = nowIso()
+        const prev = d.idea
+        const next: MockIdea = {
+          id: prev?.id || nextId('idea'),
+          projectId: p.id,
+          whatToBuild: trimText(input.whatToBuild),
+          problem: trimText(input.problem),
+          solution: trimText(input.solution),
+          expectedOutcome: trimText(input.expectedOutcome),
+          description: trimText(input.description),
+          targetUsers: trimText(input.targetUsers),
+          businessObjectives: trimText(input.businessObjectives),
+          scope: trimText(input.scope),
+          outOfScope: trimText(input.outOfScope),
+          constraints: trimText(input.constraints),
+          assumptions: trimText(input.assumptions),
+          risks: trimText(input.risks),
+          functionalRequirements: trimText(input.functionalRequirements),
+          nonFunctionalRequirements: trimText(input.nonFunctionalRequirements),
+          status: 'draft',
+          createdAt: prev?.createdAt || now,
+          updatedAt: now,
+        }
+        next.status = ideaIsComplete(next) ? 'complete' : 'draft'
+        d.idea = next
+        persist()
+        return clone(next)
+      },
+      RequirementsList: async (projectId: string, status: string, kind: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        return clone(
+          d.requirements.filter(
+            (r) => (!status || r.status === status) && (!kind || r.kind === kind),
+          ),
+        )
+      },
+      RequirementsCreate: async (projectId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const title = trimText(input.title)
+        if (!title) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'title' })
+        const kind = trimText(input.kind)
+        if (!REQUIREMENT_KINDS.includes(kind)) {
+          fail('MF-VAL-400', 'Jenis requirement tidak valid.', { field: 'kind' })
+        }
+        const source = trimText(input.source) || 'user'
+        if (source !== 'user' && source !== 'ai') fail('MF-VAL-400', 'Sumber tidak valid.', { field: 'source' })
+        const now = nowIso()
+        const req: MockRequirement = {
+          id: nextId('req'),
+          projectId: p.id,
+          title,
+          description: trimText(input.description),
+          kind,
+          status: 'draft',
+          source,
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+        }
+        d.requirements.push(req)
+        addActivity(p.id, 'requirement.create')
+        persist()
+        return clone(req)
+      },
+      RequirementsUpdate: async (projectId: string, id: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const req = d.requirements.find((r) => r.id === id)
+        if (!req) fail('MF-DB-404', 'Requirement tidak ditemukan.')
+        const title = trimText(input.title)
+        if (!title) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'title' })
+        const kind = trimText(input.kind)
+        if (!REQUIREMENT_KINDS.includes(kind)) {
+          fail('MF-VAL-400', 'Jenis requirement tidak valid.', { field: 'kind' })
+        }
+        req.title = title
+        req.description = trimText(input.description)
+        req.kind = kind
+        req.version += 1
+        req.updatedAt = nowIso()
+        addActivity(p.id, 'requirement.update')
+        persist()
+        return clone(req)
+      },
+      RequirementsSetStatus: async (projectId: string, id: string, status: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const req = d.requirements.find((r) => r.id === id)
+        if (!req) fail('MF-DB-404', 'Requirement tidak ditemukan.')
+        if (!WORKFLOW_STATUSES.includes(status)) fail('MF-VAL-400', 'Status tidak valid.', { field: 'status' })
+        if (!canTransition(req.status, status)) {
+          fail('MF-VAL-400', `Transisi status ${req.status} → ${status} tidak diizinkan.`, {
+            from: req.status,
+            to: status,
+          })
+        }
+        req.status = status
+        req.updatedAt = nowIso()
+        addActivity(p.id, 'requirement.status')
+        persist()
+        return clone(req)
+      },
+      RequirementsDelete: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const idx = d.requirements.findIndex((r) => r.id === id)
+        if (idx < 0) fail('MF-DB-404', 'Requirement tidak ditemukan.')
+        d.requirements.splice(idx, 1)
+        d.criteria = d.criteria.filter((c) => c.requirementId !== id)
+        for (const s of d.stories) {
+          if (s.requirementId === id) s.requirementId = ''
+        }
+        addActivity(p.id, 'requirement.delete')
+        persist()
+      },
+      UserStoriesList: async (projectId: string) => {
+        const p = findProject(projectId)
+        return clone(domainFor(p).stories)
+      },
+      UserStoriesCreate: async (projectId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const asA = trimText(input.asA)
+        const iWant = trimText(input.iWant)
+        const soThat = trimText(input.soThat)
+        if (!asA) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'asA' })
+        if (!iWant) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'iWant' })
+        if (!soThat) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'soThat' })
+        const requirementId = trimText(input.requirementId)
+        if (requirementId && !d.requirements.some((r) => r.id === requirementId)) {
+          fail('MF-VAL-400', 'Requirement tidak ditemukan di proyek ini.', { field: 'requirementId' })
+        }
+        const priority = trimText(input.priority) || 'medium'
+        if (!PRIORITIES.includes(priority)) fail('MF-VAL-400', 'Prioritas tidak valid.', { field: 'priority' })
+        const source = trimText(input.source) || 'user'
+        if (source !== 'user' && source !== 'ai') fail('MF-VAL-400', 'Sumber tidak valid.', { field: 'source' })
+        const now = nowIso()
+        const story: MockUserStory = {
+          id: nextId('story'),
+          projectId: p.id,
+          requirementId,
+          title: trimText(input.title),
+          asA,
+          iWant,
+          soThat,
+          priority,
+          status: 'draft',
+          source,
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+        }
+        d.stories.push(story)
+        addActivity(p.id, 'user_story.create')
+        persist()
+        return clone(story)
+      },
+      UserStoriesUpdate: async (projectId: string, id: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const story = d.stories.find((s) => s.id === id)
+        if (!story) fail('MF-DB-404', 'User story tidak ditemukan.')
+        const asA = trimText(input.asA)
+        const iWant = trimText(input.iWant)
+        const soThat = trimText(input.soThat)
+        if (!asA) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'asA' })
+        if (!iWant) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'iWant' })
+        if (!soThat) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'soThat' })
+        const requirementId = trimText(input.requirementId)
+        if (requirementId && !d.requirements.some((r) => r.id === requirementId)) {
+          fail('MF-VAL-400', 'Requirement tidak ditemukan di proyek ini.', { field: 'requirementId' })
+        }
+        const priority = trimText(input.priority) || 'medium'
+        if (!PRIORITIES.includes(priority)) fail('MF-VAL-400', 'Prioritas tidak valid.', { field: 'priority' })
+        const targetStatus = trimText(input.status)
+        validateWorkflowStatus(story.status, targetStatus)
+        const contentChanged =
+          story.requirementId !== requirementId ||
+          story.title !== trimText(input.title) ||
+          story.asA !== asA ||
+          story.iWant !== iWant ||
+          story.soThat !== soThat ||
+          story.priority !== priority
+        const statusChanged = targetStatus !== '' && targetStatus !== story.status
+        if (!contentChanged && !statusChanged) return clone(story)
+        story.requirementId = requirementId
+        story.title = trimText(input.title)
+        story.asA = asA
+        story.iWant = iWant
+        story.soThat = soThat
+        story.priority = priority
+        if (statusChanged) story.status = WORKFLOW_TARGETS[targetStatus] ?? targetStatus
+        if (contentChanged) story.version += 1
+        story.updatedAt = nowIso()
+        addActivity(p.id, contentChanged ? 'user_story.update' : 'user_story.status')
+        persist()
+        return clone(story)
+      },
+      UserStoriesDelete: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const idx = d.stories.findIndex((s) => s.id === id)
+        if (idx < 0) fail('MF-DB-404', 'User story tidak ditemukan.')
+        d.stories.splice(idx, 1)
+        d.criteria = d.criteria.filter((c) => c.storyId !== id)
+        addActivity(p.id, 'user_story.delete')
+        persist()
+      },
+      AcceptanceCriteriaList: async (projectId: string) => {
+        const p = findProject(projectId)
+        return clone(domainFor(p).criteria)
+      },
+      AcceptanceCriteriaCreate: async (projectId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const given = trimText(input.given)
+        const when = trimText(input.when)
+        const then = trimText(input.then)
+        if (!given) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'given' })
+        if (!when) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'when' })
+        if (!then) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'then' })
+        const requirementId = trimText(input.requirementId)
+        const storyId = trimText(input.storyId)
+        if (requirementId && !d.requirements.some((r) => r.id === requirementId)) {
+          fail('MF-VAL-400', 'Requirement tidak ditemukan di proyek ini.', { field: 'requirementId' })
+        }
+        if (storyId && !d.stories.some((s) => s.id === storyId)) {
+          fail('MF-VAL-400', 'User story tidak ditemukan di proyek ini.', { field: 'storyId' })
+        }
+        const source = trimText(input.source) || 'user'
+        if (source !== 'user' && source !== 'ai') fail('MF-VAL-400', 'Sumber tidak valid.', { field: 'source' })
+        const now = nowIso()
+        const criterion: MockAcceptanceCriterion = {
+          id: nextId('ac'),
+          projectId: p.id,
+          requirementId,
+          storyId,
+          given,
+          when,
+          then,
+          status: 'draft',
+          source,
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+        }
+        d.criteria.push(criterion)
+        addActivity(p.id, 'acceptance_criterion.create')
+        persist()
+        return clone(criterion)
+      },
+      AcceptanceCriteriaUpdate: async (projectId: string, id: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const criterion = d.criteria.find((c) => c.id === id)
+        if (!criterion) fail('MF-DB-404', 'Acceptance criteria tidak ditemukan.')
+        const given = trimText(input.given)
+        const when = trimText(input.when)
+        const then = trimText(input.then)
+        if (!given) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'given' })
+        if (!when) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'when' })
+        if (!then) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'then' })
+        const requirementId = trimText(input.requirementId)
+        const storyId = trimText(input.storyId)
+        if (requirementId && !d.requirements.some((r) => r.id === requirementId)) {
+          fail('MF-VAL-400', 'Requirement tidak ditemukan di proyek ini.', { field: 'requirementId' })
+        }
+        if (storyId && !d.stories.some((s) => s.id === storyId)) {
+          fail('MF-VAL-400', 'User story tidak ditemukan di proyek ini.', { field: 'storyId' })
+        }
+        const targetStatus = trimText(input.status)
+        validateWorkflowStatus(criterion.status, targetStatus)
+        const contentChanged =
+          criterion.requirementId !== requirementId ||
+          criterion.storyId !== storyId ||
+          criterion.given !== given ||
+          criterion.when !== when ||
+          criterion.then !== then
+        const statusChanged = targetStatus !== '' && targetStatus !== criterion.status
+        if (!contentChanged && !statusChanged) return clone(criterion)
+        criterion.requirementId = requirementId
+        criterion.storyId = storyId
+        criterion.given = given
+        criterion.when = when
+        criterion.then = then
+        if (statusChanged) criterion.status = WORKFLOW_TARGETS[targetStatus] ?? targetStatus
+        if (contentChanged) criterion.version += 1
+        criterion.updatedAt = nowIso()
+        addActivity(p.id, contentChanged ? 'acceptance_criterion.update' : 'acceptance_criterion.status')
+        persist()
+        return clone(criterion)
+      },
+      AcceptanceCriteriaDelete: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const idx = d.criteria.findIndex((c) => c.id === id)
+        if (idx < 0) fail('MF-DB-404', 'Acceptance criteria tidak ditemukan.')
+        d.criteria.splice(idx, 1)
+        addActivity(p.id, 'acceptance_criterion.delete')
+        persist()
+      },
     }
 
     w.go = { main: { App: api } }
