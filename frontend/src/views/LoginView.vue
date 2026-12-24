@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { AuthLogin } from '../../wailsjs/go/main/App'
 import { toApiError } from '../lib/api'
-import { t } from '../i18n/id'
+import { t } from '../i18n'
 
 const emit = defineEmits<{ (e: 'authenticated', username: string): void }>()
 
@@ -17,7 +17,7 @@ async function submit() {
 
   const trimmedUsername = username.value.trim()
   if (!trimmedUsername || !password.value) {
-    submitError.value = t.login.required
+    submitError.value = t('login.required')
     return
   }
 
@@ -42,17 +42,17 @@ async function submit() {
           <i class="bx bx-log-in-circle text-xl" aria-hidden="true"></i>
         </div>
         <div>
-          <p class="text-[11px] font-medium text-mf-muted">{{ t.appName }}</p>
-          <h1 class="text-xl font-semibold text-mf-text">{{ t.login.title }}</h1>
+          <p class="text-[11px] font-medium text-mf-muted">{{ t('appName') }}</p>
+          <h1 class="text-xl font-semibold text-mf-text">{{ t('login.title') }}</h1>
         </div>
       </header>
 
-      <p class="mb-4 text-[13px] text-mf-muted">{{ t.login.subtitle }}</p>
+      <p class="mb-4 text-[13px] text-mf-muted">{{ t('login.subtitle') }}</p>
 
       <form novalidate class="flex flex-col gap-4" @submit.prevent="submit">
         <div class="flex flex-col gap-1">
           <label for="login-username" class="text-[11px] font-medium text-mf-muted">
-            {{ t.common.username }}
+            {{ t('common.username') }}
           </label>
           <input
             id="login-username"
@@ -66,7 +66,7 @@ async function submit() {
 
         <div class="flex flex-col gap-1">
           <label for="login-password" class="text-[11px] font-medium text-mf-muted">
-            {{ t.common.password }}
+            {{ t('common.password') }}
           </label>
           <input
             id="login-password"
@@ -92,7 +92,7 @@ async function submit() {
           :disabled="submitting"
         >
           <i class="bx bx-log-in" aria-hidden="true"></i>
-          {{ submitting ? t.login.submitting : t.login.submit }}
+          {{ submitting ? t('login.submitting') : t('login.submit') }}
         </button>
       </form>
     </section>

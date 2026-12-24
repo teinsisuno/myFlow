@@ -84,13 +84,20 @@ Vue lib/api.ts: toApiError() → ApiError { code, message, details, correlationI
 
 ```text
 frontend/src/
-├── main.ts             bootstrap Vue + Pinia
-├── App.vue             root (bootstrap sementara; diganti App Shell di sesi_04)
+├── main.ts             bootstrap Vue + Pinia + vue-i18n + router
+├── App.vue             root: RouterView + layar error fatal (Coba lagi)
 ├── style.css           token --mf-* (dark default/light) + Tailwind v4 @theme
 ├── lib/
 │   ├── api.ts          ApiError + toApiError() + call()
 │   └── format.ts       formatBytes, truncate
-├── router/ stores/ i18n/ components/ views/   (sesi_04+)
+├── i18n/               index.ts (vue-i18n), id.ts, en.ts (key identik)
+├── router/             index.ts (routes + createAppRouter), guard.ts
+├── stores/             auth.ts, ui.ts (tema, locale, panel aktivitas, tab settings)
+├── composables/        useLogout.ts
+├── components/
+│   ├── layout/         AppShell.vue, Sidebar.vue, Header.vue, ActivityPanel.vue
+│   └── common/         PageHeader.vue, EmptyState.vue
+├── views/              SetupView, LoginView, DashboardView…BackendWiringView, SettingsView
 └── generated/          tipe TS hasil generate kontrak (sesi_12+)
 ```
 
@@ -132,4 +139,14 @@ Folder workspace proyek dipilih/dibuat pengguna dan terpisah dari lokasi data My
 - **Startup**: `RestoreSession` memvalidasi `session.bin` (DPAPI) → hash token → baris `user_sessions` aktif → expiry; file rusak/tampered/token asing/kedaluwarsa → file dihapus + sesi dicabut.
 - **Guard binding (`app.go`)**: `public(...)` untuk `AuthStatus`, `AuthSetup`, `AuthLogin`, `AuthLogout`; `protected(...)` (wajib sesi valid → `MF-AUTH-401`) untuk `Health`, `GetAppInfo`, `GetSetting`, `SetSetting`. Panic di boundary ditangkap `recoverBinding` → `MF-APP-500` + `correlation_id` + stack di log.
 - **Audit**: `auth.setup`, `auth.login`, `auth.login_failed`, `auth.logout`, `auth.session_expired` (tanpa password/token).
-- **UI sementara (diganti sesi_04)**: `views/SetupView.vue`, `views/LoginView.vue`, layar terautentikasi sementara di `App.vue`; string terpusat di `src/i18n/id.ts`.
+- **UI autentikasi**: `views/SetupView.vue`, `views/LoginView.vue` (string lewat vue-i18n); `App.vue` meneruskan event `authenticated` ke store + router menuju App Shell (§8).
+
+## 8. App Shell, Routing, Tema & i18n (sesi 04)
+
+- **Router (`src/router/index.ts`)**: hash history (Wails menyajikan aset statis). `/setup` dan `/login` di luar shell; route aplikasi bersarang di bawah `AppShell`: `/dashboard`, `/idea`, `/architecture`, `/design-system`, `/ui-ux`, `/backend-wiring`, `/settings`; `/` → `/dashboard`; catch-all → `/`. `meta.titleKey` menentukan judul halaman di Header. `/settings` menerima `?tab=umum|ai|agent|mcp|backup|io|tentang` (nilai asing jatuh ke `umum`).
+- **Guard (`src/router/guard.ts`)**: `beforeEach` memanggil `auth.refresh()` (binding `AuthStatus`) pada setiap navigasi sehingga sesi kedaluwarsa terdeteksi. Belum setup → `/setup`; belum login → `/login`; sudah login tidak boleh ke `/setup`/`/login` → `/dashboard`. Bila `AuthStatus` gagal, navigasi dihentikan dan `App.vue` menampilkan layar error + tombol Coba lagi.
+- **Store**: `stores/auth.ts` (needsSetup, authenticated, username, refresh/setup/login/logout, fatalError); `stores/ui.ts` (theme, locale, activityPanelOpen, settingsTab, activityCount untuk badge Activity — diisi data nyata mulai sesi_13).
+- **Tema & bahasa**: `ui.theme` (`dark|light`) dan `ui.locale` (`id|en`) dipersist ke `app_settings` lewat `GetSetting`/`SetSetting` (terproteksi auth), dimuat `AppShell.onMounted`. Perubahan langsung diterapkan (`data-theme`, `document.documentElement.lang`, locale vue-i18n); bila persist gagal pilihan dikembalikan dan `prefsError` ditampilkan.
+- **i18n**: `vue-i18n` composition mode; `id.ts` default, `en.ts`; paritas key diuji Vitest. Semua string UI lewat katalog (tidak ada teks hardcode di template).
+- **App Shell**: Sidebar 240px (brand, slot `project-switcher` dengan status kosong sampai sesi_05, 6 menu bernomor + ikon Boxicons, footer user + Logout), Header 48px (judul halaman, tombol Activity + badge, Settings, toggle tema, menu pengguna), `ActivityPanel` slide-over 380px (tab Task/Approval dengan empty state jujur sampai data nyata sesi_13).
+- **Views**: `DashboardView`…`BackendWiringView` masih placeholder berlabel jelas (`PageHeader` + `EmptyState`, tanpa tombol mati) sampai sesi masing-masing. `SettingsView`: tab Umum (bahasa & tema) dan Tentang (`GetAppInfo`: aplikasi, versi, platform, path data/DB/log, status DB, versi schema) berfungsi; tab lain panel info tanpa kontrol palsu.

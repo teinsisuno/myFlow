@@ -1,0 +1,19 @@
+import { computed } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAuthStore } from '../stores/auth'
+
+/** Alur logout bersama untuk Sidebar dan menu pengguna di Header. */
+export function useLogout() {
+  const auth = useAuthStore()
+  const router = useRouter()
+  const loggingOut = computed(() => auth.loggingOut)
+
+  async function logout(): Promise<void> {
+    const ok = await auth.logout()
+    if (ok) {
+      await router.replace({ name: 'login' })
+    }
+  }
+
+  return { logout, loggingOut }
+}

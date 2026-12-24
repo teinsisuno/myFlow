@@ -7,7 +7,7 @@ Legenda: `PENDING` · `IN_PROGRESS` · `DONE` · `BLOCKED`
 | 01 | `sesi_01_engineering_foundation.md` | DONE | 2026-12-24 | Fondasi Wails v2+Vue 3+TS+Tailwind v4; config/logging/redaksi/apperr; SQLite modernc + migration runner (`0001_init`); `appmeta` + binding Health/GetAppInfo/GetSetting/SetSetting; CI; docs; `scripts/verify.ps1` lulus; `wails build` → `build/bin/myflow.exe`; smoke test OK |
 | 02 | `sesi_02_database_schema.md` | DONE | 2026-12-24 | Migrasi 0002–0013 (56 tabel + FTS5 `knowledge_fts` + trigger; semua FK ber-index); `db.WithTx/NewID/MapError`, `dbtest.OpenTemp`; paket `internal/audit`; 49 test Go lulus; docs/database.md diperbarui; verify + smoke OK |
 | 03 | `sesi_03_auth_session.md` | DONE | 2026-12-24 | `internal/secure` DPAPI (crypt32); `internal/auth` argon2id PHC + service sesi backend (token DPAPI di `session.bin`, DB hash-only), rate limit 5/60dtk & 10/15mnt, idle 8j absolut 7h konfigurabel; guard binding `public`/`protected` + panic recovery; UI SetupView/LoginView + string id.ts; audit; test Go + 7 Vitest auth lulus |
-| 04 | `sesi_04_app_shell.md` | PENDING | — | — |
+| 04 | `sesi_04_app_shell.md` | DONE | 2026-12-24 | Router hash + guard auth di setiap navigasi (refresh `AuthStatus`); App Shell (Sidebar 240px, Header 48px, ActivityPanel slide-over 380px); tema dark/light & i18n id/en (vue-i18n) dipersist ke `app_settings` (`ui.theme`, `ui.locale`); `SettingsView` 7 tab (Umum & Tentang berfungsi, sisanya panel info tanpa kontrol palsu); 6 view placeholder berlabel jelas; 130 Vitest (+112) lulus; `verify.ps1` + `wails build` OK; smoke start OK |
 | 05 | `sesi_05_projects_dashboard.md` | PENDING | — | — |
 | 06 | `sesi_06_idea_requirements.md` | PENDING | — | — |
 | 07 | `sesi_07_knowledge_architecture.md` | PENDING | — | — |

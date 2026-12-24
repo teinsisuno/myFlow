@@ -71,6 +71,13 @@ wails dev
 
 Lihat `docs/database.md` §2. Ringkas: tambah `internal/db/migrations/NNNN_nama.sql`, jalankan `go test ./internal/db/...`, perbarui `docs/database.md`.
 
+## Frontend (Vue)
+
+- Struktur: `src/router/` (route + guard auth), `src/stores/` (`auth`, `ui`), `src/i18n/` (`index.ts`, `id.ts`, `en.ts`), `src/components/layout/` (AppShell, Sidebar, Header, ActivityPanel), `src/components/common/` (PageHeader, EmptyState), `src/views/`.
+- Router memakai hash history; guard memanggil `AuthStatus` di setiap navigasi.
+- Preferensi `ui.theme` dan `ui.locale` disimpan di `app_settings` (binding `GetSetting`/`SetSetting`, wajib sesi login) dan dimuat saat AppShell dipasang.
+- Test komponen/store me-mock binding dengan `vi.mock('../../wailsjs/go/main/App', ...)` (path relatif sesuai lokasi spec) dan memakai Pinia + `createMemoryHistory()` agar tidak menyentuh backend.
+
 ## Binding Wails
 
 - Metode publik pada `*App` di `app.go` otomatis menjadi binding di `frontend/wailsjs/go/main/App.js` (generated saat `wails build` / `wails generate module`).

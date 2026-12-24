@@ -1,0 +1,156 @@
+/**
+ * English message catalog. Key structure must stay identical to `id.ts`
+ * (verified by `i18n.spec.ts`).
+ */
+export const t = {
+  appName: 'MyFlow',
+  common: {
+    loading: 'Loading…',
+    username: 'Username',
+    password: 'Password',
+    processing: 'Processing…',
+    retry: 'Retry',
+    close: 'Close',
+  },
+  errors: {
+    fatalTitle: 'Something went wrong',
+    retry: 'Retry',
+  },
+  setup: {
+    title: 'Create local account',
+    subtitle: 'This account is stored on this computer and protects your project data.',
+    confirmLabel: 'Confirm password',
+    hint: 'Username 3–32 characters (letters, numbers, dot, underscore, hyphen). Password at least 8 characters.',
+    submit: 'Create Account',
+    submitting: 'Creating account…',
+    usernameInvalid:
+      'Username must be 3–32 characters and may only contain letters, numbers, dots, underscores, or hyphens.',
+    passwordTooShort: 'Password must be at least 8 characters.',
+    passwordMismatch: 'Password confirmation does not match.',
+  },
+  login: {
+    title: 'Sign in to MyFlow',
+    subtitle: 'Enter your local account username and password.',
+    submit: 'Sign in',
+    submitting: 'Checking…',
+    required: 'Username and password are required.',
+  },
+  nav: {
+    label: 'Main navigation',
+    dashboard: 'Dashboard',
+    idea: 'The Idea',
+    architecture: 'Architecture Discussion',
+    designSystem: 'Design System',
+    uiUx: 'UI/UX Design',
+    backendWiring: 'Backend Wiring',
+  },
+  sidebar: {
+    projectLabel: 'Active project',
+    noProject: 'No project yet',
+    noProjectHint: 'Multi-project support is coming in the next update.',
+    accountLabel: 'User account',
+    logout: 'Sign out',
+    loggingOut: 'Signing out…',
+  },
+  header: {
+    activity: 'Activity & Approvals',
+    activityBadge: 'Activity & Approvals, {count} running or pending',
+    settings: 'Settings',
+    themeToLight: 'Use light theme',
+    themeToDark: 'Use dark theme',
+    userMenu: 'User menu',
+    signedInAs: 'Signed in as {username}',
+    logout: 'Sign out',
+    loggingOut: 'Signing out…',
+  },
+  activity: {
+    title: 'Activity & Approvals',
+    close: 'Close activity panel',
+    tabsLabel: 'Activity panel tabs',
+    tabTasks: 'Tasks',
+    tabApprovals: 'Approvals',
+    tasksEmpty: 'No AI tasks yet',
+    tasksEmptyHint: 'Running AI tasks will appear here.',
+    approvalsEmpty: 'No pending approvals',
+    approvalsEmptyHint: 'Approval requests for risky actions will appear here.',
+  },
+  pages: {
+    dashboard: {
+      title: 'Dashboard',
+      description: 'Overview of the active project, development progress, recent activity, and system status.',
+    },
+    idea: {
+      title: 'The Idea',
+      description: 'Turn an idea into structured requirements, user stories, and acceptance criteria.',
+    },
+    architecture: {
+      title: 'Architecture Discussion',
+      description: 'Discuss and lock architecture, technology stack, and project structure decisions.',
+    },
+    designSystem: {
+      title: 'Design System',
+      description: 'Manage project design tokens, components, and design system versions.',
+    },
+    uiUx: {
+      title: 'UI/UX Design',
+      description: 'Design pages, interactive canvas, preview, inspect, and project UX flows.',
+    },
+    backendWiring: {
+      title: 'Backend Wiring',
+      description: 'Map API endpoints, validation, and UI node bindings to the project backend.',
+    },
+    settings: {
+      title: 'Settings',
+      description: 'Application preferences, AI integrations, and application and database information.',
+    },
+  },
+  placeholder: {
+    title: 'Feature not available yet',
+    description: 'This page is still a scaffold. There is no data or action available here yet.',
+  },
+  settings: {
+    tabsLabel: 'Settings tabs',
+    tabs: {
+      umum: 'General',
+      ai: 'AI Providers',
+      agent: 'Agent & Permission',
+      mcp: 'MCP & Local API',
+      backup: 'Backup & Restore',
+      io: 'Import/Export',
+      tentang: 'About',
+    },
+    general: {
+      languageTitle: 'Language',
+      languageDesc: 'Application interface language. Changes are saved immediately.',
+      langId: 'Bahasa Indonesia',
+      langEn: 'English',
+      themeTitle: 'Theme',
+      themeDesc: 'Dark or light appearance. Changes are saved immediately.',
+      themeDark: 'Dark',
+      themeLight: 'Light',
+    },
+    about: {
+      appName: 'Application',
+      version: 'Version',
+      platform: 'Platform',
+      dataDir: 'Data location',
+      dbPath: 'Database file',
+      logsDir: 'Log location',
+      database: 'Database status',
+      schemaVersion: 'Schema version',
+      connected: 'Connected',
+      disconnected: 'Disconnected',
+      loading: 'Loading application information…',
+      loadError: 'Failed to load application information.',
+    },
+    unavailable: {
+      title: 'Not available yet',
+      ai: 'AI provider, model, and API key settings (stored encrypted) will be available in a future update.',
+      agent:
+        'Default agent, automatic permission level, and terminal allowlist configuration will be available in a future update.',
+      mcp: 'MCP server and Local API settings (toggle, port, token) will be available in a future update.',
+      backup: 'Backup, restore, and backup scheduling will be available in a future update.',
+      io: 'Project import and export will be available in a future update.',
+    },
+  },
+} as const

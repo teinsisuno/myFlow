@@ -2,7 +2,7 @@
 import { reactive, ref } from 'vue'
 import { AuthSetup } from '../../wailsjs/go/main/App'
 import { toApiError } from '../lib/api'
-import { t } from '../i18n/id'
+import { t } from '../i18n'
 
 const emit = defineEmits<{ (e: 'authenticated', username: string): void }>()
 
@@ -19,13 +19,13 @@ function validate(): boolean {
   fieldErrors.confirm = ''
 
   if (!usernamePattern.test(form.username.trim())) {
-    fieldErrors.username = t.setup.usernameInvalid
+    fieldErrors.username = t('setup.usernameInvalid')
   }
   if (form.password.length < 8) {
-    fieldErrors.password = t.setup.passwordTooShort
+    fieldErrors.password = t('setup.passwordTooShort')
   }
   if (form.confirm !== form.password) {
-    fieldErrors.confirm = t.setup.passwordMismatch
+    fieldErrors.confirm = t('setup.passwordMismatch')
   }
   return !fieldErrors.username && !fieldErrors.password && !fieldErrors.confirm
 }
@@ -55,17 +55,17 @@ async function submit() {
           <i class="bx bx-shield-alt-2 text-xl" aria-hidden="true"></i>
         </div>
         <div>
-          <p class="text-[11px] font-medium text-mf-muted">{{ t.appName }}</p>
-          <h1 class="text-xl font-semibold text-mf-text">{{ t.setup.title }}</h1>
+          <p class="text-[11px] font-medium text-mf-muted">{{ t('appName') }}</p>
+          <h1 class="text-xl font-semibold text-mf-text">{{ t('setup.title') }}</h1>
         </div>
       </header>
 
-      <p class="mb-4 text-[13px] text-mf-muted">{{ t.setup.subtitle }}</p>
+      <p class="mb-4 text-[13px] text-mf-muted">{{ t('setup.subtitle') }}</p>
 
       <form novalidate class="flex flex-col gap-4" @submit.prevent="submit">
         <div class="flex flex-col gap-1">
           <label for="setup-username" class="text-[11px] font-medium text-mf-muted">
-            {{ t.common.username }}
+            {{ t('common.username') }}
           </label>
           <input
             id="setup-username"
@@ -84,7 +84,7 @@ async function submit() {
 
         <div class="flex flex-col gap-1">
           <label for="setup-password" class="text-[11px] font-medium text-mf-muted">
-            {{ t.common.password }}
+            {{ t('common.password') }}
           </label>
           <input
             id="setup-password"
@@ -103,7 +103,7 @@ async function submit() {
 
         <div class="flex flex-col gap-1">
           <label for="setup-confirm" class="text-[11px] font-medium text-mf-muted">
-            {{ t.setup.confirmLabel }}
+            {{ t('setup.confirmLabel') }}
           </label>
           <input
             id="setup-confirm"
@@ -120,7 +120,7 @@ async function submit() {
           </p>
         </div>
 
-        <p class="text-[11px] text-mf-muted">{{ t.setup.hint }}</p>
+        <p class="text-[11px] text-mf-muted">{{ t('setup.hint') }}</p>
 
         <p
           v-if="submitError"
@@ -136,7 +136,7 @@ async function submit() {
           :disabled="submitting"
         >
           <i class="bx bx-user-plus" aria-hidden="true"></i>
-          {{ submitting ? t.setup.submitting : t.setup.submit }}
+          {{ submitting ? t('setup.submitting') : t('setup.submit') }}
         </button>
       </form>
     </section>

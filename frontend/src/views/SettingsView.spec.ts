@@ -1,0 +1,179 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { GetAppInfo, SetSetting } from '../../wailsjs/go/main/App'
+import type { appmeta } from '../../wailsjs/go/models'
+import SettingsView from './SettingsView.vue'
+import { useUiStore } from '../stores/ui'
+import { i18n, setI18nLocale } from '../i18n'
+import { t as id } from '../i18n/id'
+import { t as en } from '../i18n/en'
+
+vi.mock('../../wailsjs/go/main/App', () => ({
+  AuthStatus: vi.fn(),
+  AuthLogin: vi.fn(),
+  AuthSetup: vi.fn(),
+  AuthLogout: vi.fn(),
+  GetAppInfo: vi.fn(),
+  GetSetting: vi.fn(),
+  SetSetting: vi.fn(),
+}))
+
+enableAutoUnmount(afterEach)
+
+const mockedGetAppInfo = vi.mocked(GetAppInfo)
+const mockedSetSetting = vi.mocked(SetSetting)
+
+const appInfo = {
+  name: 'MyFlow',
+  version: '1.2.3',
+  platform: 'windows/amd64',
+  dataDir: 'C:\\data',
+  dbPath: 'C:\\data\\myflow.db',
+  logsDir: 'C:\\logs',
+  schemaVersion: 13,
+  dbOk: true,
+} as unknown as appmeta.AppInfo
+
+const Dummy = { template: '<div />' }
+
+async function mountAt(path: string) {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/settings', name: 'settings', component: Dummy }],
+  })
+  await router.push(path)
+  const wrapper = mount(SettingsView, { global: { plugins: [pinia, router] } })
+  await flushPromises()
+  return { wrapper, router, pinia }
+}
+
+describe('SettingsView', () => {
+  beforeEach(() => {
+    setI18nLocale('id')
+    document.documentElement.dataset.theme = 'dark'
+    mockedGetAppInfo.mockReset().mockResolvedValue(appInfo)
+    mockedSetSetting.mockReset().mockResolvedValue(undefined)
+  })
+
+  it('default menampilkan tab Umum dengan 7 tab dan pilihan bahasa/tema', async () => {
+    const { wrapper } = await mountAt('/settings')
+
+    const tabs = wrapper.findAll('[role="tab"]')
+    expect(tabs).toHaveLength(7)
+    expect(tabs[0].attributes('aria-selected')).toBe('true')
+    expect(tabs[0].text()).toBe(id.settings.tabs.umum)
+    expect(tabs[1].text()).toBe(id.settings.tabs.ai)
+    expect(tabs[6].text()).toBe(id.settings.tabs.tentang)
+
+    expect(wrapper.text()).toContain(id.settings.general.languageTitle)
+    expect(wrapper.text()).toContain(id.settings.general.themeTitle)
+    expect(wrapper.findAll('input[type="radio"]')).toHaveLength(4)
+    expect(wrapper.findAll('button')).toHaveLength(0)
+  })
+
+  it('?tab=tentang menampilkan informasi aplikasi dari binding', async () => {
+    const { wrapper } = await mountAt('/settings?tab=tentang')
+    const text = wrapper.text()
+
+    expect(mockedGetAppInfo).toHaveBeenCalled()
+    expect(text).toContain('MyFlow')
+    expect(text).toContain('1.2.3')
+    expect(text).toContain('windows/amd64')
+    expect(text).toContain('C:\\data')
+    expect(text).toContain('C:\\data\\myflow.db')
+    expect(text).toContain('C:\\logs')
+    expect(text).toContain(id.settings.about.connected)
+    expect(text).toContain('13')
+  })
+
+  it.each(['ai', 'agent', 'mcp', 'backup', 'io'] as const)(
+    '?tab=%s menampilkan panel info belum tersedia tanpa kontrol',
+    async (tab) => {
+      const { wrapper } = await mountAt(`/settings?tab=${tab}`)
+      const text = wrapper.text()
+
+      expect(text).toContain(id.settings.unavailable.title)
+      expect(text).toContain(id.settings.unavailable[tab])
+      expect(wrapper.findAll('input')).toHaveLength(0)
+      expect(wrapper.findAll('button')).toHaveLength(0)
+    },
+  )
+
+  it('query tab tidak dikenal jatuh ke tab Umum', async () => {
+    const { wrapper } = await mountAt('/settings?tab=tidak-ada')
+
+    expect(wrapper.findAll('[role="tab"]')[0].attributes('aria-selected')).toBe('true')
+    expect(wrapper.findAll('input[type="radio"]')).toHaveLength(4)
+  })
+
+  it('mengubah bahasa memperbarui i18n, document.lang, dan menyimpan app_settings', async () => {
+    const { wrapper } = await mountAt('/settings')
+
+    await wrapper.find('input[name="ui-locale"][value="en"]').setValue(true)
+    await flushPromises()
+
+    expect(mockedSetSetting).toHaveBeenCalledWith('ui.locale', 'en')
+    expect(i18n.global.locale.value).toBe('en')
+    expect(document.documentElement.lang).toBe('en')
+    expect(wrapper.findAll('[role="tab"]')[0].text()).toBe(en.settings.tabs.umum)
+    expect(wrapper.text()).toContain(en.settings.general.themeTitle)
+  })
+
+  it('mengubah tema memperbarui data-theme dan menyimpan app_settings', async () => {
+    const { wrapper } = await mountAt('/settings')
+
+    await wrapper.find('input[name="ui-theme"][value="light"]').setValue(true)
+    await flushPromises()
+
+    expect(mockedSetSetting).toHaveBeenCalledWith('ui.theme', 'light')
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(useUiStore().theme).toBe('light')
+  })
+
+  it('menampilkan error persistensi dan mengembalikan pilihan', async () => {
+    mockedSetSetting.mockRejectedValue(
+      JSON.stringify({ code: 'MF-DB-500', message: 'gagal menyimpan setting' }),
+    )
+    const { wrapper } = await mountAt('/settings')
+
+    await wrapper.find('input[name="ui-locale"][value="en"]').setValue(true)
+    await flushPromises()
+
+    expect(useUiStore().locale).toBe('id')
+    expect(wrapper.find('[role="alert"]').text()).toContain('gagal menyimpan setting')
+  })
+
+  it('klik tab Tentang memperbarui query rute dan menampilkan info', async () => {
+    const { wrapper, router } = await mountAt('/settings')
+    const aboutTab = wrapper.findAll('[role="tab"]')[6]
+
+    await aboutTab.trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.query.tab).toBe('tentang')
+    expect(wrapper.text()).toContain(appInfo.version)
+    expect(useUiStore().settingsTab).toBe('tentang')
+  })
+
+  it('gagal memuat info menampilkan error dan tombol coba lagi berfungsi', async () => {
+    mockedGetAppInfo
+      .mockRejectedValueOnce(JSON.stringify({ code: 'MF-DB-500', message: 'database tidak dapat dihubungi' }))
+      .mockResolvedValueOnce(appInfo)
+    const { wrapper } = await mountAt('/settings?tab=tentang')
+
+    expect(wrapper.text()).toContain(id.settings.about.loadError)
+    expect(wrapper.text()).toContain('database tidak dapat dihubungi')
+
+    const retry = wrapper.findAll('button').find((b) => b.text().includes(id.common.retry))
+    expect(retry).toBeDefined()
+    await retry!.trigger('click')
+    await flushPromises()
+
+    expect(mockedGetAppInfo).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain(appInfo.version)
+  })
+})

@@ -1,14 +1,20 @@
 /**
- * String UI terpusat (Bahasa Indonesia) untuk fase autentikasi.
- * Akan dipindahkan ke vue-i18n pada sesi_04.
+ * Katalog pesan Bahasa Indonesia (locale default).
+ * Semua string UI aplikasi berada di sini dan di `en.ts` dengan struktur key identik.
  */
 export const t = {
   appName: 'MyFlow',
-  loading: 'Memuat…',
   common: {
+    loading: 'Memuat…',
     username: 'Username',
     password: 'Password',
     processing: 'Memproses…',
+    retry: 'Coba lagi',
+    close: 'Tutup',
+  },
+  errors: {
+    fatalTitle: 'Terjadi kesalahan',
+    retry: 'Coba lagi',
   },
   setup: {
     title: 'Buat akun lokal',
@@ -29,28 +35,122 @@ export const t = {
     submitting: 'Memeriksa…',
     required: 'Username dan password wajib diisi.',
   },
-  home: {
-    title: 'Selamat datang',
-    signedInAs: 'Masuk sebagai',
+  nav: {
+    label: 'Navigasi utama',
+    dashboard: 'Dashboard',
+    idea: 'The Idea',
+    architecture: 'Diskusi Arsitektur',
+    designSystem: 'Design System',
+    uiUx: 'Desain UI/UX',
+    backendWiring: 'Integrasi Backend',
+  },
+  sidebar: {
+    projectLabel: 'Proyek aktif',
+    noProject: 'Belum ada proyek',
+    noProjectHint: 'Dukungan multi-proyek tersedia pada pembaruan berikutnya.',
+    accountLabel: 'Akun pengguna',
     logout: 'Keluar',
     loggingOut: 'Keluar…',
-    checkIpc: 'Uji IPC',
-    checking: 'Memeriksa…',
-    systemHealthy: 'Sistem sehat',
-    systemChecking: 'Memeriksa…',
-    platform: 'Platform',
-    database: 'Database',
-    schemaVersion: 'Versi schema',
-    dataDir: 'Lokasi data',
-    dbPath: 'File database',
-    connected: 'terhubung',
-    disconnected: 'tidak terhubung',
-    lastCheck: 'Pemeriksaan terakhir',
-    version: 'Versi',
-    shellNote: 'Tampilan sementara — App Shell lengkap hadir pada sesi_04.',
   },
-  errors: {
-    fatalTitle: 'Terjadi kesalahan',
-    retry: 'Coba lagi',
+  header: {
+    activity: 'Aktivitas & Persetujuan',
+    activityBadge: 'Aktivitas & Persetujuan, {count} berjalan atau menunggu',
+    settings: 'Pengaturan',
+    themeToLight: 'Gunakan tema terang',
+    themeToDark: 'Gunakan tema gelap',
+    userMenu: 'Menu pengguna',
+    signedInAs: 'Masuk sebagai {username}',
+    logout: 'Keluar',
+    loggingOut: 'Keluar…',
+  },
+  activity: {
+    title: 'Aktivitas & Persetujuan',
+    close: 'Tutup panel aktivitas',
+    tabsLabel: 'Tab panel aktivitas',
+    tabTasks: 'Task',
+    tabApprovals: 'Approval',
+    tasksEmpty: 'Belum ada task AI',
+    tasksEmptyHint: 'Task AI yang berjalan akan muncul di sini.',
+    approvalsEmpty: 'Tidak ada approval menunggu',
+    approvalsEmptyHint: 'Permintaan persetujuan aksi berisiko akan muncul di sini.',
+  },
+  pages: {
+    dashboard: {
+      title: 'Dashboard',
+      description: 'Ringkasan proyek aktif, progres pengembangan, aktivitas terakhir, dan status sistem.',
+    },
+    idea: {
+      title: 'The Idea',
+      description: 'Ubah gagasan menjadi requirement terstruktur, user story, dan acceptance criteria.',
+    },
+    architecture: {
+      title: 'Diskusi Arsitektur',
+      description: 'Diskusikan dan kunci keputusan arsitektur, stack teknologi, dan struktur proyek.',
+    },
+    designSystem: {
+      title: 'Design System',
+      description: 'Kelola token desain, komponen, dan versi design system proyek.',
+    },
+    uiUx: {
+      title: 'Desain UI/UX',
+      description: 'Rancang halaman, kanvas interaktif, preview, inspect, dan alur UX proyek.',
+    },
+    backendWiring: {
+      title: 'Integrasi Backend',
+      description: 'Petakan endpoint API, validasi, dan binding node UI ke backend proyek.',
+    },
+    settings: {
+      title: 'Pengaturan',
+      description: 'Preferensi aplikasi, integrasi AI, serta informasi aplikasi dan database.',
+    },
+  },
+  placeholder: {
+    title: 'Fitur belum tersedia',
+    description: 'Halaman ini masih berupa kerangka. Belum ada data atau aksi yang dapat dijalankan di sini.',
+  },
+  settings: {
+    tabsLabel: 'Tab pengaturan',
+    tabs: {
+      umum: 'Umum',
+      ai: 'AI Providers',
+      agent: 'Agent & Permission',
+      mcp: 'MCP & Local API',
+      backup: 'Backup & Restore',
+      io: 'Import/Export',
+      tentang: 'Tentang',
+    },
+    general: {
+      languageTitle: 'Bahasa',
+      languageDesc: 'Bahasa antarmuka aplikasi. Perubahan langsung disimpan.',
+      langId: 'Bahasa Indonesia',
+      langEn: 'English',
+      themeTitle: 'Tema',
+      themeDesc: 'Tampilan gelap atau terang. Perubahan langsung disimpan.',
+      themeDark: 'Gelap',
+      themeLight: 'Terang',
+    },
+    about: {
+      appName: 'Aplikasi',
+      version: 'Versi',
+      platform: 'Platform',
+      dataDir: 'Lokasi data',
+      dbPath: 'File database',
+      logsDir: 'Lokasi log',
+      database: 'Status database',
+      schemaVersion: 'Versi schema',
+      connected: 'Terhubung',
+      disconnected: 'Tidak terhubung',
+      loading: 'Memuat informasi aplikasi…',
+      loadError: 'Gagal memuat informasi aplikasi.',
+    },
+    unavailable: {
+      title: 'Belum tersedia',
+      ai: 'Pengaturan provider AI, model, dan API key (tersimpan terenkripsi) tersedia pada pembaruan berikutnya.',
+      agent:
+        'Konfigurasi agent default, batas izin otomatis, dan allowlist perintah terminal tersedia pada pembaruan berikutnya.',
+      mcp: 'Pengaturan server MCP dan Local API (toggle, port, token) tersedia pada pembaruan berikutnya.',
+      backup: 'Backup, restore, dan jadwal backup tersedia pada pembaruan berikutnya.',
+      io: 'Import dan export proyek tersedia pada pembaruan berikutnya.',
+    },
   },
 } as const
