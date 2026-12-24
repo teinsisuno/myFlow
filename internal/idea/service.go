@@ -42,15 +42,40 @@ const (
 	maxLongTextLen  = 10000
 )
 
+// KnowledgeIndexer menyegarkan satu entitas di indeks pengetahuan proyek
+// setelah data berubah (dipenuhi *knowledge.Service).
+type KnowledgeIndexer interface {
+	RefreshEntity(ctx context.Context, projectID, entityType, entityID string) error
+}
+
 // Service mengelola data The Idea dan turunannya.
 type Service struct {
-	db     *db.DB
-	logger *slog.Logger
+	db      *db.DB
+	logger  *slog.Logger
+	indexer KnowledgeIndexer
 }
 
 // New membuat Service idea.
 func New(database *db.DB, logger *slog.Logger) *Service {
 	return &Service{db: database, logger: logger}
+}
+
+// SetIndexer memasang hook indeks pengetahuan (opsional; nil = tanpa indeks).
+func (s *Service) SetIndexer(indexer KnowledgeIndexer) {
+	s.indexer = indexer
+}
+
+// refreshKnowledge memanggil hook indeks setelah mutasi sukses. Kegagalan
+// indeks hanya dicatat ke log; data utama tetap tersimpan (ReindexProject
+// dapat membangun ulang indeks).
+func (s *Service) refreshKnowledge(ctx context.Context, projectID, entityType, entityID string) {
+	if s.indexer == nil {
+		return
+	}
+	if err := s.indexer.RefreshEntity(ctx, projectID, entityType, entityID); err != nil && s.logger != nil {
+		s.logger.Warn("gagal memperbarui indeks pengetahuan",
+			"entity_type", entityType, "entity_id", entityID, "error", err.Error())
+	}
 }
 
 // rowQuerier dipenuhi *sql.DB dan *sql.Tx.

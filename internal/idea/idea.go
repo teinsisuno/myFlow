@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"myflow/internal/db"
+	"myflow/internal/knowledge"
 )
 
 // Idea adalah isi project_ideas untuk satu proyek. Status dihitung:
@@ -186,5 +187,10 @@ func (s *Service) SaveIdea(ctx context.Context, projectID string, input IdeaInpu
 	if err != nil {
 		return Idea{}, err
 	}
-	return s.GetIdea(ctx, projectID)
+	saved, err := s.GetIdea(ctx, projectID)
+	if err != nil {
+		return Idea{}, err
+	}
+	s.refreshKnowledge(ctx, projectID, knowledge.EntityIdea, saved.ID)
+	return saved, nil
 }

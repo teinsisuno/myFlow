@@ -8,6 +8,7 @@ import (
 
 	"myflow/internal/audit"
 	"myflow/internal/db"
+	"myflow/internal/knowledge"
 )
 
 // UserStory adalah user story proyek (tabel user_stories). Update menerima
@@ -197,11 +198,13 @@ func (s *Service) CreateUserStory(ctx context.Context, projectID string, input U
 	if err != nil {
 		return UserStory{}, err
 	}
-	return UserStory{
+	created := UserStory{
 		ID: id, ProjectID: projectID, RequirementID: f.requirementID, Title: f.title,
 		AsA: f.asA, IWant: f.iWant, SoThat: f.soThat, Priority: f.priority,
 		Status: StatusDraft, Source: source, Version: 1, CreatedAt: now, UpdatedAt: now,
-	}, nil
+	}
+	s.refreshKnowledge(ctx, projectID, knowledge.EntityUserStory, id)
+	return created, nil
 }
 
 // UpdateUserStory mengubah konten dan/atau menjalankan transisi status story.
@@ -299,6 +302,7 @@ func (s *Service) UpdateUserStory(ctx context.Context, projectID, id string, inp
 	if err != nil {
 		return UserStory{}, err
 	}
+	s.refreshKnowledge(ctx, projectID, knowledge.EntityUserStory, id)
 	return result, nil
 }
 
@@ -308,7 +312,7 @@ func (s *Service) DeleteUserStory(ctx context.Context, projectID, id string) err
 	if err := ensureProject(ctx, s.db, projectID); err != nil {
 		return err
 	}
-	return s.db.WithTx(ctx, func(tx *sql.Tx) error {
+	err := s.db.WithTx(ctx, func(tx *sql.Tx) error {
 		cur, err := scanUserStory(tx.QueryRowContext(ctx,
 			userStorySelect+` WHERE id = ? AND project_id = ?`, id, projectID))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -329,4 +333,9 @@ func (s *Service) DeleteUserStory(ctx context.Context, projectID, id string) err
 			Details:    map[string]any{"title": cur.Title},
 		})
 	})
+	if err != nil {
+		return err
+	}
+	s.refreshKnowledge(ctx, projectID, knowledge.EntityUserStory, id)
+	return nil
 }

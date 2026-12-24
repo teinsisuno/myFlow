@@ -8,6 +8,7 @@ import (
 
 	"myflow/internal/audit"
 	"myflow/internal/db"
+	"myflow/internal/knowledge"
 )
 
 // Requirement adalah satu butir requirement proyek (tabel requirements).
@@ -162,11 +163,13 @@ func (s *Service) CreateRequirement(ctx context.Context, projectID string, input
 	if err != nil {
 		return Requirement{}, err
 	}
-	return Requirement{
+	created := Requirement{
 		ID: id, ProjectID: projectID, Title: title, Description: description,
 		Kind: kind, Status: StatusDraft, Source: source, Version: 1,
 		CreatedAt: now, UpdatedAt: now,
-	}, nil
+	}
+	s.refreshKnowledge(ctx, projectID, knowledge.EntityRequirement, id)
+	return created, nil
 }
 
 // UpdateRequirement mengubah konten requirement dan menaikkan version.
@@ -225,6 +228,7 @@ func (s *Service) UpdateRequirement(ctx context.Context, projectID, id string, i
 	if err != nil {
 		return Requirement{}, err
 	}
+	s.refreshKnowledge(ctx, projectID, knowledge.EntityRequirement, id)
 	return result, nil
 }
 
@@ -275,6 +279,7 @@ func (s *Service) SetRequirementStatus(ctx context.Context, projectID, id, statu
 	if err != nil {
 		return Requirement{}, err
 	}
+	s.refreshKnowledge(ctx, projectID, knowledge.EntityRequirement, id)
 	return result, nil
 }
 
@@ -284,7 +289,7 @@ func (s *Service) DeleteRequirement(ctx context.Context, projectID, id string) e
 	if err := ensureProject(ctx, s.db, projectID); err != nil {
 		return err
 	}
-	return s.db.WithTx(ctx, func(tx *sql.Tx) error {
+	err := s.db.WithTx(ctx, func(tx *sql.Tx) error {
 		cur, err := scanRequirement(tx.QueryRowContext(ctx,
 			requirementSelect+` WHERE id = ? AND project_id = ?`, id, projectID))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -305,4 +310,9 @@ func (s *Service) DeleteRequirement(ctx context.Context, projectID, id string) e
 			Details:    map[string]any{"title": cur.Title},
 		})
 	})
+	if err != nil {
+		return err
+	}
+	s.refreshKnowledge(ctx, projectID, knowledge.EntityRequirement, id)
+	return nil
 }

@@ -8,6 +8,7 @@ import (
 
 	"myflow/internal/audit"
 	"myflow/internal/db"
+	"myflow/internal/knowledge"
 )
 
 // AcceptanceCriterion adalah acceptance criteria Given/When/Then (tabel
@@ -175,11 +176,13 @@ func (s *Service) CreateAcceptanceCriterion(ctx context.Context, projectID strin
 	if err != nil {
 		return AcceptanceCriterion{}, err
 	}
-	return AcceptanceCriterion{
+	created := AcceptanceCriterion{
 		ID: id, ProjectID: projectID, RequirementID: f.requirementID, StoryID: f.storyID,
 		Given: f.given, When: f.when, Then: f.then, Status: StatusDraft, Source: source,
 		Version: 1, CreatedAt: now, UpdatedAt: now,
-	}, nil
+	}
+	s.refreshKnowledge(ctx, projectID, knowledge.EntityAcceptanceCriterion, id)
+	return created, nil
 }
 
 // UpdateAcceptanceCriterion mengubah konten, relasi, dan/atau status AC.
@@ -279,6 +282,7 @@ func (s *Service) UpdateAcceptanceCriterion(ctx context.Context, projectID, id s
 	if err != nil {
 		return AcceptanceCriterion{}, err
 	}
+	s.refreshKnowledge(ctx, projectID, knowledge.EntityAcceptanceCriterion, id)
 	return result, nil
 }
 
@@ -287,7 +291,7 @@ func (s *Service) DeleteAcceptanceCriterion(ctx context.Context, projectID, id s
 	if err := ensureProject(ctx, s.db, projectID); err != nil {
 		return err
 	}
-	return s.db.WithTx(ctx, func(tx *sql.Tx) error {
+	err := s.db.WithTx(ctx, func(tx *sql.Tx) error {
 		cur, err := scanAcceptanceCriterion(tx.QueryRowContext(ctx,
 			acceptanceCriterionSelect+` WHERE id = ? AND project_id = ?`, id, projectID))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -308,4 +312,9 @@ func (s *Service) DeleteAcceptanceCriterion(ctx context.Context, projectID, id s
 			Details:    map[string]any{"then": cur.Then},
 		})
 	})
+	if err != nil {
+		return err
+	}
+	s.refreshKnowledge(ctx, projectID, knowledge.EntityAcceptanceCriterion, id)
+	return nil
 }
