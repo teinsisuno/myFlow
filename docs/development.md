@@ -76,7 +76,7 @@ Lihat `docs/database.md` §2. Ringkas: tambah `internal/db/migrations/NNNN_nama.
 
 ## Frontend (Vue)
 
-- Struktur: `src/router/` (route + guard auth), `src/stores/` (`auth`, `ui`, `project`), `src/i18n/` (`index.ts`, `id.ts`, `en.ts`), `src/composables/` (`useLogout`, `useAutosave`), `src/components/layout/` (AppShell, Sidebar, Header, ActivityPanel), `src/components/common/` (PageHeader, EmptyState, ModalDialog), `src/components/project/` (ProjectSwitcher, ProjectFormModal, ManageProjectsModal), `src/views/`.
+- Struktur: `src/router/` (route + guard auth), `src/stores/` (`auth`, `ui`, `project`), `src/i18n/` (`index.ts`, `id.ts`, `en.ts`), `src/lib/` (`api`, `format`, `idea`), `src/composables/` (`useLogout`, `useAutosave`), `src/components/layout/` (AppShell, Sidebar, Header, ActivityPanel), `src/components/common/` (PageHeader, EmptyState, ModalDialog), `src/components/project/` (ProjectSwitcher, ProjectFormModal, ManageProjectsModal), `src/components/idea/` (IdeaForm, RequirementsPanel, UserStoriesPanel, AcceptanceCriteriaPanel, StatusBadge), `src/views/`.
 - Router memakai hash history; guard memanggil `AuthStatus` di setiap navigasi.
 - Preferensi `ui.theme` dan `ui.locale` disimpan di `app_settings` (binding `GetSetting`/`SetSetting`, wajib sesi login) dan dimuat saat AppShell dipasang.
 - Test komponen/store me-mock binding dengan `vi.mock('../../wailsjs/go/main/App', ...)` (path relatif sesuai lokasi spec) dan memakai Pinia + `createMemoryHistory()` agar tidak menyentuh backend.
@@ -89,11 +89,13 @@ Lihat `docs/database.md` §2. Ringkas: tambah `internal/db/migrations/NNNN_nama.
 
 ## E2E Playwright
 
-- Frontend dijalankan lewat Vite dev server (`npm run dev`, port 5173) oleh `playwright.config.ts`; binding `window.go.main.App` di-mock lewat `page.addInitScript` di `frontend/e2e/wails-mock.ts` (mock stateful: auth terautentikasi, `GetSetting`/`SetSetting`, proyek, template, `DashboardSummary` deterministik).
+- Frontend dijalankan lewat Vite dev server (`npm run dev`, port 5173) oleh `playwright.config.ts`; binding `window.go.main.App` di-mock lewat `page.addInitScript` di `frontend/e2e/wails-mock.ts` (mock stateful: auth terautentikasi, `GetSetting`/`SetSetting`, proyek, template, `DashboardSummary` deterministik, plus The Idea/requirements/user stories/acceptance criteria dengan validasi transisi status seperti backend). State mock dipersist ke `sessionStorage` (`myflow-e2e-mock-state`) sehingga `page.reload()` tetap menemukan data yang tersimpan; tiap tes/konteks Playwright baru mulai dari state kosong.
 - Sekali di mesin dev: `cd frontend; npx playwright install chromium` (±450 MiB; browser disimpan di `%LOCALAPPDATA%\ms-playwright`).
 - Jalankan: `npm --prefix frontend run test:e2e` atau `cd frontend; npm run test:e2e`.
 - `scripts/verify.ps1` menjalankan E2E otomatis bila folder `chromium-*` Playwright terdeteksi; bila tidak ada, tahap E2E dilewati dengan pesan.
-- Skenario saat ini (`e2e/project-dashboard.spec.ts`): (1) dashboard tanpa proyek → buat proyek lewat modal → proyek muncul di Project Switcher → dashboard menampilkan progress 0% & empty state jujur → Kelola Proyek; (2) dashboard dengan proyek ber-data domain mock menampilkan Overall Progress 100% (8/8 checklist) beserta seluruh widget terhitung (rumus sama dengan `internal/projects.DashboardSummary`).
+- Skenario saat ini:
+  - `e2e/project-dashboard.spec.ts`: (1) dashboard tanpa proyek → buat proyek lewat modal → proyek muncul di Project Switcher → dashboard menampilkan progress 0% & empty state jujur → Kelola Proyek; (2) dashboard dengan proyek ber-data domain mock menampilkan Overall Progress 100% (8/8 checklist) beserta seluruh widget terhitung (rumus sama dengan `internal/projects.DashboardSummary`).
+  - `e2e/idea.spec.ts`: (1) buat proyek → buka The Idea → isi 4 field wajib → autosave "Tersimpan" → reload halaman → keempat field & status "Lengkap" tetap tampil (mock persisten `sessionStorage`); (2) tambah requirement → badge Draft → Setujui → Disetujui, lalu requirement kedua → Tolak → Ditolak.
 
 ## CI
 

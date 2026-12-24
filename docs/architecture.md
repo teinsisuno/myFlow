@@ -89,7 +89,8 @@ frontend/src/
 ├── style.css           token --mf-* (dark default/light) + Tailwind v4 @theme
 ├── lib/
 │   ├── api.ts          ApiError + toApiError() + call()
-│   └── format.ts       formatBytes, truncate
+│   ├── format.ts       formatBytes, truncate
+│   └── idea.ts         transisi status workflow, daftar kind/priority
 ├── i18n/               index.ts (vue-i18n), id.ts, en.ts (key identik)
 ├── router/             index.ts (routes + createAppRouter), guard.ts
 ├── stores/             auth.ts, ui.ts, project.ts (daftar proyek, proyek aktif, template)
@@ -97,8 +98,10 @@ frontend/src/
 ├── components/
 │   ├── layout/         AppShell.vue, Sidebar.vue, Header.vue, ActivityPanel.vue
 │   ├── common/         PageHeader.vue, EmptyState.vue, ModalDialog.vue
-│   └── project/        ProjectSwitcher.vue, ProjectFormModal.vue, ManageProjectsModal.vue
-├── views/              SetupView, LoginView, DashboardView…BackendWiringView, SettingsView
+│   ├── project/        ProjectSwitcher.vue, ProjectFormModal.vue, ManageProjectsModal.vue
+│   └── idea/           IdeaForm.vue, RequirementsPanel.vue, UserStoriesPanel.vue,
+│                       AcceptanceCriteriaPanel.vue, StatusBadge.vue
+├── views/              SetupView, LoginView, DashboardView, IdeaView…BackendWiringView, SettingsView
 └── generated/          tipe TS hasil generate kontrak (sesi_12+)
 
 frontend/e2e/            tes Playwright (Vite dev server + mock window.go)
@@ -168,3 +171,16 @@ Folder workspace proyek dipilih/dibuat pengguna dan terpisah dari lokasi data My
 - **Binding (`app.go`, semua `protected`)**: `ProjectsList`, `ProjectGet`, `ProjectCreate`, `ProjectUpdate`, `ProjectArchive`, `ProjectRestore`, `ProjectDelete`, `ProjectPurge`, `ProjectDuplicate`, `ProjectsTemplates`, `ProjectTemplateSave`, `ProjectTemplateDelete`, `ProjectFolderConnect`, `ProjectFolderCreate`, `ProjectFolderDetach`, `ProjectFolderScan`, `DashboardSummary`.
 - **Single-instance (`main.go`, `single_instance_windows.go`)**: named mutex `Local\MyFlow.SingleInstance` via `CreateMutex`; `ERROR_ALREADY_EXISTS` → `MessageBox` singkat lalu keluar kode 0. Build non-Windows memakai stub no-op.
 - **Frontend**: `stores/project.ts` menyimpan `projects`, `templates`, `activeProjectId` (persist `app_settings.ui.last_project_id`), serta aksi CRUD yang memanggil binding lalu memuat ulang daftar. `AppShell` mengisi slot `project-switcher` Sidebar dengan `ProjectSwitcher.vue` (dropdown ganti proyek, daftar arsip + pulihkan, tombol Proyek Baru & Kelola Proyek). `ProjectFormModal.vue` dipakai untuk buat/ubah proyek (nama, deskripsi, template, mode folder Buat Baru / Hubungkan Folder / Nanti Saja). `ManageProjectsModal.vue` menyediakan aksi arsip, pulihkan, ganduplikasi, ubah, dan hapus permanen dengan konfirmasi mengetik nama proyek. `DashboardView.vue` menampilkan summary nyata (loading/error/retry, empty state jujur saat belum ada proyek/aktif, checklist + widget + aktivitas). `useAutosave` (debounce default 800 ms, status `idle|saving|saved|error`, `flush()` saat unmount) disiapkan untuk form sesi_06+.
+
+## 10. The Idea, Requirements, User Stories & Acceptance Criteria (sesi 06)
+
+- **`internal/idea`**
+  - `project_ideas` (satu baris per proyek): `GetIdea` mengembalikan draft kosong (bukan error) bila proyek belum punya idea; `SaveIdea` upsert. Semua field di-trim, maksimal 20.000 rune/field; field wajib boleh kosong saat draft autosave. `Idea.Status` dihitung: `complete` bila keempat field wajib non-kosong, selain itu `draft`.
+  - `requirements`, `user_stories`, `acceptance_criteria`: CRUD terfilter `project_id`. Item baru selalu `status: draft`, `version: 1`, `source: user|ai` (default `user`) — draft AI tidak pernah otomatis approved. Edit konten menaikkan `version`. Transisi status tervalidasi `draft → approved|rejected`, `approved → superseded`, `rejected → draft`; transisi lain ditolak `MF-VAL-400`, setiap transisi sukses dicatat ke `audit_logs` (`*.status` dengan `from`/`to`).
+  - Requirement: `SetRequirementStatus(projectID, id, status)`. User story & acceptance criteria: `Update` menerima konten + `status` sekaligus (status kosong/sama = dipertahankan); perubahan konten dan transisi status diaudit terpisah (`*.update`, `*.status`).
+  - Relasi opsional: `user_stories.requirement_id`, `acceptance_criteria.requirement_id`/`story_id` wajib merujuk entitas proyek yang sama (`MF-VAL-400`); AC boleh berdiri sendiri, terkait requirement, story, atau keduanya. Hapus requirement → AC terkait ter-cascade, story tetap (`SET NULL`); hapus story → AC terkait ter-cascade.
+  - Validasi isian: requirement `title` wajib (maks 300) + `kind` enum; user story `as_a`/`i_want`/`so_that` wajib (maks 2.000) + `priority` enum `low|medium|high|critical` (default `medium`); AC `given`/`when`/`then` wajib (maks 2.000).
+  - Audit action: `requirement.create|update|status|delete`, `user_story.create|update|status|delete`, `acceptance_criterion.create|update|status|delete`. Autosave idea tidak diaudit (mencegah banjir log); label aksi ini tersedia di Dashboard Recent Activities.
+  - Isolasi proyek: proyek tidak ada/soft-deleted → `MF-DB-404`; item proyek lain → `MF-DB-404`; relasi ke proyek lain → `MF-VAL-400` field terkait.
+- **Binding (`app.go`, semua `protected`)**: `IdeaGet`, `IdeaSave`, `RequirementsList(projectID, status, kind)`, `RequirementsCreate`, `RequirementsUpdate`, `RequirementsSetStatus`, `RequirementsDelete`, `UserStoriesList`, `UserStoriesCreate`, `UserStoriesUpdate`, `UserStoriesDelete`, `AcceptanceCriteriaList`, `AcceptanceCriteriaCreate`, `AcceptanceCriteriaUpdate`, `AcceptanceCriteriaDelete`. Boundary binding memakai struct `services` dan helper `protectedIdea` sehingga binding lama tidak berubah dan service baru mudah ditambahkan.
+- **Frontend**: `views/IdeaView.vue` berisi 4 tab (Gagasan/Requirements/User Stories/Acceptance Criteria); memuat daftar requirement/story/AC proyek aktif paralel dengan penjaga respons usang saat ganti proyek. `components/idea/IdeaForm.vue`: grid 2×2 empat textarea wajib, panel field tambahan collapsible, autosave `useAutosave` debounce 800 ms (payload membawa `projectId`), tombol Simpan eksplisit (schedule + flush), badge status `draft|complete`, peringatan field wajib kosong (tidak memblokir autosave), catatan fitur AI belum aktif ("Fitur AI tersedia setelah provider dikonfigurasi (sesi 12–14)") tanpa tombol mati. Panel Requirements/User Stories/Acceptance Criteria menyediakan CRUD via modal, badge status/sumber (dan prioritas), filter status/jenis pada Requirements, tombol transisi sesuai status, konfirmasi hapus inline, serta error + Coba lagi. Semua teks lewat i18n `id`/`en`.
