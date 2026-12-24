@@ -127,12 +127,62 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       updatedAt: string
     }
 
+    interface MockArchMessage {
+      id: string
+      projectId: string
+      sessionId: string
+      role: string
+      content: string
+      meta: Record<string, unknown>
+      createdAt: string
+    }
+
+    interface MockDecision {
+      id: string
+      projectId: string
+      decisionCode: string
+      title: string
+      description: string
+      rationale: string
+      alternatives: string[]
+      status: string
+      version: number
+      createdAt: string
+      updatedAt: string
+      approvedAt: string
+      lockedAt: string
+    }
+
+    interface MockModule {
+      id: string
+      projectId: string
+      name: string
+      description: string
+      responsibility: string
+      dependsOn: string[]
+      createdAt: string
+      updatedAt: string
+    }
+
+    interface MockDiagram {
+      id: string
+      projectId: string
+      title: string
+      kind: string
+      source: string
+      createdAt: string
+      updatedAt: string
+    }
+
     interface MockDomain {
       idea: MockIdea | null
       requirements: MockRequirement[]
       stories: MockUserStory[]
       criteria: MockAcceptanceCriterion[]
-      decisions: Array<{ status: string }>
+      messages: MockArchMessage[]
+      decisions: MockDecision[]
+      modules: MockModule[]
+      diagrams: MockDiagram[]
       tokens: number
       components: number
       pages: number
@@ -180,7 +230,10 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       requirements: [],
       stories: [],
       criteria: [],
+      messages: [],
       decisions: [],
+      modules: [],
+      diagrams: [],
       tokens: 0,
       components: 0,
       pages: 0,
@@ -244,6 +297,22 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       updatedAt: now,
     })
 
+    const makeSeedDecision = (projectId: string, status: string, idx: number, now: string): MockDecision => ({
+      id: nextId('dec'),
+      projectId,
+      decisionCode: `ADR-${String(idx + 1).padStart(3, '0')}`,
+      title: `Keputusan ${status} ${idx + 1}`,
+      description: '',
+      rationale: '',
+      alternatives: [],
+      status,
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+      approvedAt: '',
+      lockedAt: '',
+    })
+
     if (!restored) {
       for (const sp of seedArg.projects ?? []) {
         const now = nowIso()
@@ -290,8 +359,13 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         for (let i = 0; i < (sp.draftRequirements ?? 0); i++) {
           d.requirements.push(makeRequirement(sp.id, 'draft', i, now))
         }
-        for (let i = 0; i < (sp.lockedDecisions ?? 0); i++) d.decisions.push({ status: 'locked' })
-        for (let i = 0; i < (sp.draftDecisions ?? 0); i++) d.decisions.push({ status: 'draft' })
+        let decisionIdx = 0
+        for (let i = 0; i < (sp.lockedDecisions ?? 0); i++) {
+          d.decisions.push(makeSeedDecision(sp.id, 'locked', decisionIdx++, now))
+        }
+        for (let i = 0; i < (sp.draftDecisions ?? 0); i++) {
+          d.decisions.push(makeSeedDecision(sp.id, 'draft', decisionIdx++, now))
+        }
         d.tokens = sp.tokens ?? 0
         d.components = sp.components ?? 0
         d.pages = sp.pages ?? 0
@@ -333,7 +407,12 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
 
     const domainFor = (project: MockProject): MockDomain => {
       if (!domain[project.id]) domain[project.id] = emptyDomain()
-      return domain[project.id]
+      const d = domain[project.id]
+      d.messages ??= []
+      d.decisions ??= []
+      d.modules ??= []
+      d.diagrams ??= []
+      return d
     }
 
     const addActivity = (projectId: string, action: string) => {
@@ -406,6 +485,29 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       (from === 'rejected' && to === 'draft')
 
     const trimText = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+
+    const DECISION_STATUSES = ['draft', 'approved', 'locked', 'superseded']
+    const decisionStatusAllowed = (from: string, to: string): boolean =>
+      (from === 'draft' && (to === 'approved' || to === 'superseded')) ||
+      (from === 'approved' && (to === 'locked' || to === 'superseded'))
+
+    const normalizeList = (value: unknown): string[] => {
+      if (!Array.isArray(value)) return []
+      const out: string[] = []
+      for (const item of value) {
+        const v = trimText(item)
+        if (v && !out.includes(v)) out.push(v)
+      }
+      return out
+    }
+
+    const slugify = (name: string): string => {
+      const slug = name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+      return slug || 'proyek'
+    }
 
     const emptyIdea = (projectId: string): MockIdea => ({
       id: '',
@@ -925,6 +1027,375 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         d.criteria.splice(idx, 1)
         addActivity(p.id, 'acceptance_criterion.delete')
         persist()
+      },
+
+      // --- Architecture discussion, decisions, modules, diagrams & export (sesi 07) ---
+      ArchitectureMessagesList: async (projectId: string, sessionId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        return clone(d.messages.filter((m) => !sessionId || m.sessionId === sessionId))
+      },
+      ArchitectureMessageAppend: async (
+        projectId: string,
+        role: string,
+        content: string,
+        meta: Record<string, unknown> | null,
+      ) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const r = trimText(role).toLowerCase()
+        if (!['user', 'assistant', 'system'].includes(r)) {
+          fail('MF-VAL-400', 'Role pesan tidak valid.', { field: 'role' })
+        }
+        const text = trimText(content)
+        if (!text) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'content' })
+        const message: MockArchMessage = {
+          id: nextId('msg'),
+          projectId: p.id,
+          sessionId: '',
+          role: r,
+          content: text,
+          meta: meta && typeof meta === 'object' ? clone(meta) : {},
+          createdAt: nowIso(),
+        }
+        d.messages.push(message)
+        persist()
+        return clone(message)
+      },
+      DecisionsList: async (projectId: string, status: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        return clone(
+          d.decisions
+            .filter((x) => !status || x.status === status)
+            .sort((a, b) => a.decisionCode.localeCompare(b.decisionCode)),
+        )
+      },
+      DecisionsCreate: async (projectId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const title = trimText(input.title)
+        if (!title) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'title' })
+        let maxNum = 0
+        for (const dec of d.decisions) {
+          const match = /^ADR-(\d+)$/.exec(dec.decisionCode)
+          if (match) maxNum = Math.max(maxNum, Number(match[1]))
+        }
+        const now = nowIso()
+        const decision: MockDecision = {
+          id: nextId('dec'),
+          projectId: p.id,
+          decisionCode: `ADR-${String(maxNum + 1).padStart(3, '0')}`,
+          title,
+          description: trimText(input.description),
+          rationale: trimText(input.rationale),
+          alternatives: normalizeList(input.alternatives),
+          status: 'draft',
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+          approvedAt: '',
+          lockedAt: '',
+        }
+        d.decisions.push(decision)
+        addActivity(p.id, 'decision.create')
+        persist()
+        return clone(decision)
+      },
+      DecisionsUpdate: async (projectId: string, id: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const decision = d.decisions.find((x) => x.id === id)
+        if (!decision) fail('MF-DB-404', 'Keputusan tidak ditemukan.')
+        if (decision.status === 'locked') {
+          fail('MF-VAL-400', 'Keputusan terkunci tidak dapat diubah. Buka kunci terlebih dahulu.', { field: 'status' })
+        }
+        const title = trimText(input.title)
+        if (!title) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'title' })
+        decision.title = title
+        decision.description = trimText(input.description)
+        decision.rationale = trimText(input.rationale)
+        decision.alternatives = normalizeList(input.alternatives)
+        decision.version += 1
+        decision.updatedAt = nowIso()
+        addActivity(p.id, 'decision.update')
+        persist()
+        return clone(decision)
+      },
+      DecisionsSetStatus: async (projectId: string, id: string, status: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const decision = d.decisions.find((x) => x.id === id)
+        if (!decision) fail('MF-DB-404', 'Keputusan tidak ditemukan.')
+        if (!DECISION_STATUSES.includes(status)) fail('MF-VAL-400', 'Status tidak valid.', { field: 'status' })
+        if (decision.status === 'locked') {
+          fail('MF-VAL-400', 'Keputusan terkunci hanya dapat dibuka melalui Unlock.', { field: 'status' })
+        }
+        if (!decisionStatusAllowed(decision.status, status)) {
+          fail('MF-VAL-400', `Transisi status ${decision.status} → ${status} tidak diizinkan.`, {
+            from: decision.status,
+            to: status,
+          })
+        }
+        const now = nowIso()
+        decision.status = status
+        if (status === 'approved' && !decision.approvedAt) decision.approvedAt = now
+        if (status === 'locked') decision.lockedAt = now
+        decision.updatedAt = now
+        const action =
+          status === 'approved' ? 'decision.approve' : status === 'locked' ? 'decision.lock' : 'decision.supersede'
+        addActivity(p.id, action)
+        persist()
+        return clone(decision)
+      },
+      DecisionsUnlock: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const decision = d.decisions.find((x) => x.id === id)
+        if (!decision) fail('MF-DB-404', 'Keputusan tidak ditemukan.')
+        if (decision.status !== 'locked') {
+          fail('MF-VAL-400', 'Keputusan tidak dalam status terkunci.', { field: 'status' })
+        }
+        decision.status = 'approved'
+        decision.lockedAt = ''
+        decision.updatedAt = nowIso()
+        addActivity(p.id, 'decision.unlock')
+        persist()
+        return clone(decision)
+      },
+      DecisionsDelete: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const idx = d.decisions.findIndex((x) => x.id === id)
+        if (idx < 0) fail('MF-DB-404', 'Keputusan tidak ditemukan.')
+        if (d.decisions[idx].status === 'locked') {
+          fail('MF-VAL-400', 'Keputusan terkunci tidak dapat dihapus. Buka kunci terlebih dahulu.', { field: 'status' })
+        }
+        d.decisions.splice(idx, 1)
+        addActivity(p.id, 'decision.delete')
+        persist()
+      },
+      DecisionsCompare: async (projectId: string, ids: string[]) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const unique: string[] = []
+        for (const raw of ids ?? []) {
+          const id = trimText(raw)
+          if (!id) fail('MF-VAL-400', 'ID keputusan tidak valid.', { field: 'ids' })
+          if (!unique.includes(id)) unique.push(id)
+        }
+        if (unique.length < 2) {
+          fail('MF-VAL-400', 'Pilih minimal dua keputusan untuk dibandingkan.', { field: 'ids' })
+        }
+        const items = unique.map((id) => {
+          const found = d.decisions.find((x) => x.id === id)
+          if (!found) fail('MF-DB-404', 'Keputusan tidak ditemukan.')
+          return found
+        })
+        const fieldsDef: Array<[string, (x: MockDecision) => string]> = [
+          ['title', (x) => x.title],
+          ['description', (x) => x.description],
+          ['rationale', (x) => x.rationale],
+          ['alternatives', (x) => x.alternatives.join('\n')],
+          ['status', (x) => x.status],
+        ]
+        return {
+          decisions: items.map((x) => ({
+            id: x.id,
+            decisionCode: x.decisionCode,
+            title: x.title,
+            status: x.status,
+            version: x.version,
+          })),
+          fields: fieldsDef.map(([field, get]) => {
+            const values = items.map(get)
+            return { field, values, same: values.every((v) => v === values[0]) }
+          }),
+        }
+      },
+      ArchitectureModulesList: async (projectId: string) => {
+        const p = findProject(projectId)
+        return clone(
+          [...domainFor(p).modules].sort((a, b) =>
+            a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+          ),
+        )
+      },
+      ArchitectureModuleCreate: async (projectId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const name = trimText(input.name)
+        if (!name) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'name' })
+        if (d.modules.some((m) => m.name === name)) {
+          fail('MF-DB-409', 'Nama modul sudah digunakan di proyek ini.', { field: 'name' })
+        }
+        const now = nowIso()
+        const mod: MockModule = {
+          id: nextId('mod'),
+          projectId: p.id,
+          name,
+          description: trimText(input.description),
+          responsibility: trimText(input.responsibility),
+          dependsOn: normalizeList(input.dependsOn),
+          createdAt: now,
+          updatedAt: now,
+        }
+        d.modules.push(mod)
+        persist()
+        return clone(mod)
+      },
+      ArchitectureModuleUpdate: async (projectId: string, id: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const mod = d.modules.find((m) => m.id === id)
+        if (!mod) fail('MF-DB-404', 'Modul tidak ditemukan.')
+        const name = trimText(input.name)
+        if (!name) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'name' })
+        if (d.modules.some((m) => m.name === name && m.id !== id)) {
+          fail('MF-DB-409', 'Nama modul sudah digunakan di proyek ini.', { field: 'name' })
+        }
+        mod.name = name
+        mod.description = trimText(input.description)
+        mod.responsibility = trimText(input.responsibility)
+        mod.dependsOn = normalizeList(input.dependsOn)
+        mod.updatedAt = nowIso()
+        persist()
+        return clone(mod)
+      },
+      ArchitectureModuleDelete: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const idx = d.modules.findIndex((m) => m.id === id)
+        if (idx < 0) fail('MF-DB-404', 'Modul tidak ditemukan.')
+        d.modules.splice(idx, 1)
+        persist()
+      },
+      ArchitectureDiagramsList: async (projectId: string) => {
+        const p = findProject(projectId)
+        return clone(domainFor(p).diagrams)
+      },
+      ArchitectureDiagramCreate: async (projectId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const title = trimText(input.title)
+        if (!title) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'title' })
+        const kind = trimText(input.kind) || 'mermaid'
+        if (kind !== 'mermaid' && kind !== 'json') {
+          fail('MF-VAL-400', 'Jenis diagram tidak valid.', { field: 'kind' })
+        }
+        const source = trimText(input.source)
+        if (!source) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'source' })
+        const now = nowIso()
+        const diagram: MockDiagram = {
+          id: nextId('diag'),
+          projectId: p.id,
+          title,
+          kind,
+          source,
+          createdAt: now,
+          updatedAt: now,
+        }
+        d.diagrams.push(diagram)
+        persist()
+        return clone(diagram)
+      },
+      ArchitectureDiagramUpdate: async (projectId: string, id: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const diagram = d.diagrams.find((x) => x.id === id)
+        if (!diagram) fail('MF-DB-404', 'Diagram tidak ditemukan.')
+        const title = trimText(input.title)
+        if (!title) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'title' })
+        const kind = trimText(input.kind) || 'mermaid'
+        if (kind !== 'mermaid' && kind !== 'json') {
+          fail('MF-VAL-400', 'Jenis diagram tidak valid.', { field: 'kind' })
+        }
+        const source = trimText(input.source)
+        if (!source) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'source' })
+        diagram.title = title
+        diagram.kind = kind
+        diagram.source = source
+        diagram.updatedAt = nowIso()
+        persist()
+        return clone(diagram)
+      },
+      ArchitectureDiagramDelete: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const idx = d.diagrams.findIndex((x) => x.id === id)
+        if (idx < 0) fail('MF-DB-404', 'Diagram tidak ditemukan.')
+        d.diagrams.splice(idx, 1)
+        persist()
+      },
+      ArchitectureExport: async (projectId: string, format: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const fmt = trimText(format).toLowerCase()
+        if (fmt !== 'markdown' && fmt !== 'json') {
+          fail('MF-VAL-400', 'Format export harus markdown atau json.', { field: 'format' })
+        }
+        const slug = slugify(p.name)
+        const stack = projectSettings[p.id]?.initial_stack ?? ''
+        if (fmt === 'json') {
+          const data = {
+            exportedAt: nowIso(),
+            project: { id: p.id, name: p.name, description: p.description },
+            stack,
+            decisions: clone(d.decisions),
+            modules: clone(d.modules),
+            folder: { path: '', files: [] },
+            databaseSchemas: [],
+            apiEndpoints: [],
+            diagrams: clone(d.diagrams),
+          }
+          return {
+            format: 'json',
+            filename: `arsitektur-${slug}.json`,
+            content: JSON.stringify(data, null, 2) + '\n',
+          }
+        }
+        const lines: string[] = []
+        lines.push(`# Arsitektur Proyek — ${p.name}`, '')
+        lines.push(`- **Project ID**: ${p.id}`)
+        lines.push(`- **Deskripsi**: ${p.description || '-'}`)
+        lines.push(`- **Diekspor**: ${nowIso()}`, '')
+        lines.push('## Technology Stack', '', stack || '_Belum ada catatan stack._', '')
+        lines.push('## Keputusan Arsitektur', '')
+        if (d.decisions.length === 0) lines.push('_Belum ada keputusan arsitektur._', '')
+        for (const dec of d.decisions) {
+          lines.push(`### ${dec.decisionCode} — ${dec.title}`, '')
+          lines.push(`- **Status**: **${dec.status.toUpperCase()}**`)
+          lines.push(`- **Versi**: ${dec.version}`)
+          lines.push(`- **Dibuat**: ${dec.createdAt}`)
+          if (dec.approvedAt) lines.push(`- **Disetujui**: ${dec.approvedAt}`)
+          if (dec.lockedAt) lines.push(`- **Dikunci**: ${dec.lockedAt}`)
+          lines.push('', '**Deskripsi**', '', dec.description || '-', '')
+          lines.push('**Rasional**', '', dec.rationale || '-', '')
+          lines.push('**Alternatif**', '')
+          if (dec.alternatives.length === 0) lines.push('- -')
+          else for (const alt of dec.alternatives) lines.push(`- ${alt}`)
+          lines.push('')
+        }
+        lines.push('## Modul', '')
+        if (d.modules.length === 0) lines.push('_Belum ada modul._', '')
+        for (const m of d.modules) {
+          lines.push(`### ${m.name}`, '')
+          lines.push(`- **Tanggung jawab**: ${m.responsibility || '-'}`)
+          lines.push(`- **Deskripsi**: ${m.description || '-'}`)
+          lines.push(`- **Bergantung pada**: ${m.dependsOn.length ? m.dependsOn.join(', ') : '-'}`, '')
+        }
+        lines.push('## Struktur Folder', '')
+        const folderPath = typeof p.folder?.path === 'string' ? p.folder.path : ''
+        if (!folderPath) lines.push('_Belum ada folder workspace._', '')
+        else lines.push(`- **Folder workspace**: ${folderPath}`, '')
+        lines.push('## Database Schema', '', '_Belum ada skema database._', '')
+        lines.push('## API', '', '_Belum ada endpoint API._', '')
+        lines.push('## Diagram', '')
+        if (d.diagrams.length === 0) lines.push('_Belum ada diagram._', '')
+        for (const dg of d.diagrams) {
+          lines.push(`### ${dg.title} (${dg.kind})`, '', `~~~${dg.kind}`, dg.source, '~~~', '')
+        }
+        return { format: 'markdown', filename: `arsitektur-${slug}.md`, content: lines.join('\n') + '\n' }
       },
     }
 
