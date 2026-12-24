@@ -41,6 +41,13 @@ const ACTIVITY_LABELS: Record<string, string> = {
   'acceptance_criterion.update': 'dashboard.actions.acceptanceCriterionUpdate',
   'acceptance_criterion.status': 'dashboard.actions.acceptanceCriterionStatus',
   'acceptance_criterion.delete': 'dashboard.actions.acceptanceCriterionDelete',
+  'decision.create': 'dashboard.actions.decisionCreate',
+  'decision.update': 'dashboard.actions.decisionUpdate',
+  'decision.approve': 'dashboard.actions.decisionApprove',
+  'decision.lock': 'dashboard.actions.decisionLock',
+  'decision.unlock': 'dashboard.actions.decisionUnlock',
+  'decision.supersede': 'dashboard.actions.decisionSupersede',
+  'decision.delete': 'dashboard.actions.decisionDelete',
 }
 
 const store = useProjectStore()
