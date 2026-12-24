@@ -56,6 +56,17 @@ const ACTIVITY_LABELS: Record<string, string> = {
   'design.component.delete': 'dashboard.actions.componentDelete',
   'design.component.clone': 'dashboard.actions.componentClone',
   'design.component.restore': 'dashboard.actions.componentRestore',
+  'ui.page.create': 'dashboard.actions.uiPageCreate',
+  'ui.page.update': 'dashboard.actions.uiPageUpdate',
+  'ui.page.delete': 'dashboard.actions.uiPageDelete',
+  'ui.page.save': 'dashboard.actions.uiPageSave',
+  'ui.page.restore': 'dashboard.actions.uiPageRestore',
+  'ui.state.create': 'dashboard.actions.uiStateCreate',
+  'ui.state.update': 'dashboard.actions.uiStateUpdate',
+  'ui.state.delete': 'dashboard.actions.uiStateDelete',
+  'ui.interaction.create': 'dashboard.actions.uiInteractionCreate',
+  'ui.interaction.update': 'dashboard.actions.uiInteractionUpdate',
+  'ui.interaction.delete': 'dashboard.actions.uiInteractionDelete',
 }
 
 const store = useProjectStore()

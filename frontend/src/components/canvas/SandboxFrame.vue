@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { parseCanvasMessage, sanitizeInspectPayload, type InspectPayload } from '../../lib/canvasBridge'
+import {
+  parseCanvasMessage,
+  sanitizeInspectPayload,
+  sanitizeNavigatePayload,
+  type InspectPayload,
+  type NavigatePayload,
+} from '../../lib/canvasBridge'
 
 defineProps<{
   srcdoc: string
@@ -10,6 +16,7 @@ defineProps<{
 const emit = defineEmits<{
   (e: 'ready', payload: unknown): void
   (e: 'inspect', payload: InspectPayload): void
+  (e: 'navigate', payload: NavigatePayload): void
   (e: 'console', payload: unknown): void
   (e: 'error', payload: unknown): void
 }>()
@@ -35,8 +42,13 @@ function onMessage(event: MessageEvent) {
     case 'error':
       emit('error', msg.payload)
       break
+    case 'navigate': {
+      const payload = sanitizeNavigatePayload(msg.payload)
+      if (payload) emit('navigate', payload)
+      break
+    }
     default:
-      // navigate/resize belum dipakai di Design System sesi_08.
+      // resize belum dipakai.
       break
   }
 }

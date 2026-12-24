@@ -4,6 +4,7 @@ import {
   isCanvasMessage,
   parseCanvasMessage,
   sanitizeInspectPayload,
+  sanitizeNavigatePayload,
 } from './canvasBridge'
 
 const frameWindow = {} as Window
@@ -76,5 +77,28 @@ describe('canvasBridge', () => {
     expect(weird!.classes).toBe('')
     expect(weird!.x).toBe(0)
     expect(weird!.y).toBe(0)
+  })
+})
+
+describe('sanitizeNavigatePayload', () => {
+  it('menerima target navigasi internal yang aman', () => {
+    expect(sanitizeNavigatePayload({ target: ' /produk ' })).toEqual({ target: '/produk' })
+    expect(sanitizeNavigatePayload({ target: '#/keranjang' })).toEqual({ target: '#/keranjang' })
+    expect(sanitizeNavigatePayload({ target: 'halaman-2', extra: 'diabaikan' })).toEqual({ target: 'halaman-2' })
+  })
+
+  it('menolak payload bukan objek, target kosong, skema berbahaya, dan membatasi panjang', () => {
+    expect(sanitizeNavigatePayload(null)).toBeNull()
+    expect(sanitizeNavigatePayload('produk')).toBeNull()
+    expect(sanitizeNavigatePayload({})).toBeNull()
+    expect(sanitizeNavigatePayload({ target: 123 })).toBeNull()
+    expect(sanitizeNavigatePayload({ target: '   ' })).toBeNull()
+    expect(sanitizeNavigatePayload({ target: 'javascript:alert(1)' })).toBeNull()
+    expect(sanitizeNavigatePayload({ target: 'DATA:text/html,x' })).toBeNull()
+    expect(sanitizeNavigatePayload({ target: 'vbscript:msgbox' })).toBeNull()
+    const long = sanitizeNavigatePayload({ target: '/produk' + 'x'.repeat(400) })
+    expect(long).not.toBeNull()
+    expect(long!.target).toHaveLength(300)
+    expect(sanitizeNavigatePayload({ target: '/pro\u0000duk' })).toEqual({ target: '/produk' })
   })
 })

@@ -92,3 +92,29 @@ export function sanitizeInspectPayload(payload: unknown): InspectPayload | null 
     y: asCoord(p.y),
   }
 }
+
+/** Payload pesan `navigate` dari kanvas PREVIEW (target internal halaman). */
+export interface NavigatePayload {
+  target: string
+}
+
+const MAX_NAVIGATE_TARGET = 300
+
+/**
+ * Memvalidasi payload `navigate`: hanya target string internal yang aman.
+ * Skema berbahaya (javascript:/data:/vbscript:) dan karakter kontrol dibuang;
+ * shell tetap mencocokkan target hanya ke halaman proyek.
+ */
+export function sanitizeNavigatePayload(payload: unknown): NavigatePayload | null {
+  if (!payload || typeof payload !== 'object') return null
+  const raw = (payload as Record<string, unknown>).target
+  if (typeof raw !== 'string') return null
+  const target = raw
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .slice(0, MAX_NAVIGATE_TARGET)
+  if (!target) return null
+  if (/^(javascript|data|vbscript):/i.test(target)) return null
+  return { target }
+}

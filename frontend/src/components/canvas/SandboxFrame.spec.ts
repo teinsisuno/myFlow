@@ -74,13 +74,28 @@ describe('SandboxFrame', () => {
     dispatchMessage({ source: 'myflow-canvas', type: 'bogus', payload: { id: 'x' } }, frameWindow)
     // Payload inspect tanpa id.
     dispatchMessage({ source: 'myflow-canvas', type: 'inspect', payload: { tag: 'button' } }, frameWindow)
-    // Tipe valid tetapi tidak diemit di sesi_08.
+    // Payload navigate tidak valid (tanpa target string).
     dispatchMessage({ source: 'myflow-canvas', type: 'navigate', payload: { to: '/' } }, frameWindow)
 
     expect(wrapper.emitted('inspect')).toBeUndefined()
     expect(wrapper.emitted('ready')).toBeUndefined()
     expect(wrapper.emitted('console')).toBeUndefined()
     expect(wrapper.emitted('error')).toBeUndefined()
+    expect(wrapper.emitted('navigate')).toBeUndefined()
+  })
+
+  it('meneruskan navigate internal yang valid sebagai payload tersanitasi', async () => {
+    const { wrapper, frameWindow } = await mountFrame()
+    dispatchMessage({ source: 'myflow-canvas', type: 'navigate', payload: { target: ' /produk ' } }, frameWindow)
+    expect(wrapper.emitted('navigate')![0][0]).toEqual({ target: '/produk' })
+
+    dispatchMessage({ source: 'myflow-canvas', type: 'navigate', payload: { target: 'javascript:alert(1)' } }, frameWindow)
+    dispatchMessage({ source: 'other', type: 'navigate', payload: { target: '/produk' } }, frameWindow)
+    expect(wrapper.emitted('navigate')).toHaveLength(1)
+
+    // resize belum dipakai (masih diabaikan).
+    dispatchMessage({ source: 'myflow-canvas', type: 'resize', payload: { height: 400 } }, frameWindow)
+    expect(wrapper.emitted('navigate')).toHaveLength(1)
   })
 
   it('meneruskan ready, console, dan error dari iframe', async () => {
