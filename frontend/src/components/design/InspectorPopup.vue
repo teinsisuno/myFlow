@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { InspectorData } from '../../lib/canvasBridge'
 import { t } from '../../i18n'
 
@@ -12,15 +12,47 @@ const emit = defineEmits<{
 }>()
 
 const POPUP_WIDTH = 300
-const POPUP_HEIGHT = 320
+// Fallback ketika tinggi nyata belum dapat diukur (mis. lingkungan tanpa layout).
+const POPUP_FALLBACK_HEIGHT = 320
+const MAX_HEIGHT_RATIO = 0.7
 const MARGIN = 12
 const OFFSET = 12
+
+const popupEl = ref<HTMLElement | null>(null)
+const measuredHeight = ref(0)
+let resizeObserver: ResizeObserver | null = null
+
+function measure() {
+  const el = popupEl.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  const height = rect.height > 0 ? rect.height : el.offsetHeight
+  if (height > 0) measuredHeight.value = height
+}
+
+onMounted(async () => {
+  await nextTick()
+  measure()
+  if (typeof ResizeObserver !== 'undefined' && popupEl.value) {
+    resizeObserver = new ResizeObserver(() => measure())
+    resizeObserver.observe(popupEl.value)
+  }
+})
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+})
 
 const style = computed(() => {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1024
   const vh = typeof window !== 'undefined' ? window.innerHeight : 768
+  // Popup dibatasi max-h-[70vh]; clamp memakai tinggi terukur agar tidak
+  // menjorok keluar viewport bawah.
+  const maxHeight = vh * MAX_HEIGHT_RATIO
+  const rawHeight = measuredHeight.value > 0 ? measuredHeight.value : POPUP_FALLBACK_HEIGHT
+  const effectiveHeight = Math.min(rawHeight, maxHeight)
   const maxLeft = Math.max(MARGIN, vw - POPUP_WIDTH - MARGIN)
-  const maxTop = Math.max(MARGIN, vh - POPUP_HEIGHT - MARGIN)
+  const maxTop = Math.max(MARGIN, vh - effectiveHeight - MARGIN)
   const left = Math.min(Math.max(props.data.x + OFFSET, MARGIN), maxLeft)
   const top = Math.min(Math.max(props.data.y + OFFSET, MARGIN), maxTop)
   return { left: `${left}px`, top: `${top}px`, width: `${POPUP_WIDTH}px` }
@@ -41,6 +73,7 @@ function list(values: string[]): string {
 
 <template>
   <div
+    ref="popupEl"
     data-inspector
     role="dialog"
     :aria-label="t('design.inspector.title')"

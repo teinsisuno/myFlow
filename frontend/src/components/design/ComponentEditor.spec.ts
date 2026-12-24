@@ -259,6 +259,17 @@ describe('ComponentEditor', () => {
     expect(wrapper.find('[role="dialog"]').text()).toContain('snapshot versi komponen tidak valid')
   })
 
+  it('perubahan form tidak hilang saat objek komponen diganti dengan id dan versi yang sama', async () => {
+    const wrapper = mountEditor({ component: comp() })
+    await flushPromises()
+    await wrapper.find('#component-name').setValue('Draf Belum Disimpan')
+    // Reload karena aksi lain (mis. simpan token) menghasilkan objek komponen baru
+    // dengan id & versi yang sama; draf editor tidak boleh di-reset.
+    await wrapper.setProps({ component: comp() })
+    await flushPromises()
+    expect((wrapper.find('#component-name').element as HTMLInputElement).value).toBe('Draf Belum Disimpan')
+  })
+
   it('hapus komponen memerlukan konfirmasi; mode kosong menampilkan petunjuk', async () => {
     const wrapper = mountEditor({ component: comp() })
     await flushPromises()

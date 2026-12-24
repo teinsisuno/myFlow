@@ -14,6 +14,7 @@ import { t } from '../i18n'
 import { useProjectStore } from '../stores/project'
 import PageHeader from '../components/common/PageHeader.vue'
 import EmptyState from '../components/common/EmptyState.vue'
+import ModalDialog from '../components/common/ModalDialog.vue'
 import SandboxFrame from '../components/canvas/SandboxFrame.vue'
 import TokenPanel from '../components/design/TokenPanel.vue'
 import ComponentEditor from '../components/design/ComponentEditor.vue'
@@ -35,6 +36,8 @@ const inspector = ref<InspectorData | null>(null)
 const previewFilter = ref('')
 const versionsOpen = ref(true)
 const previewHost = ref<HTMLElement | null>(null)
+const editorDirty = ref(false)
+const pendingSelection = ref<(() => void) | null>(null)
 
 const project = computed(() => store.activeProject)
 const pageLoading = computed(() => !store.loaded && !store.error)
@@ -122,6 +125,15 @@ function onFilterChange(event: Event) {
 }
 
 function onInspect(payload: InspectPayload) {
+  const selectionChanges = selectedKey.value !== payload.id || creating.value
+  if (selectionChanges && editorDirty.value) {
+    pendingSelection.value = () => applyInspect(payload)
+    return
+  }
+  applyInspect(payload)
+}
+
+function applyInspect(payload: InspectPayload) {
   const comp = components.value.find((c) => c.componentKey === payload.id)
   const built = builtins.value.find((b) => b.key === payload.id)
   if (!comp && !built) return
@@ -149,10 +161,28 @@ function onInspect(payload: InspectPayload) {
   creating.value = false
 }
 
-function newComponent() {
+function newComponentImmediate() {
   creating.value = true
   selectedKey.value = null
   inspector.value = null
+}
+
+function newComponent() {
+  if (editorDirty.value) {
+    pendingSelection.value = () => newComponentImmediate()
+    return
+  }
+  newComponentImmediate()
+}
+
+function confirmDiscard() {
+  const action = pendingSelection.value
+  pendingSelection.value = null
+  if (action) action()
+}
+
+function cancelDiscard() {
+  pendingSelection.value = null
 }
 
 function onSaved(component: design.Component) {
@@ -231,7 +261,11 @@ watch(
       :description="t('design.noProjectBody')"
     />
 
-    <div v-else class="grid grid-cols-1 gap-4 lg:grid-cols-[250px_minmax(0,1fr)_330px]">
+    <div
+      v-else
+      data-design-grid
+      class="grid grid-cols-1 gap-4 lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[250px_minmax(0,1fr)_330px]"
+    >
       <!-- Panel kiri: design token -->
       <aside class="min-w-0 rounded-lg border border-mf-border bg-mf-surface p-3">
         <TokenPanel
@@ -332,8 +366,11 @@ watch(
         </section>
       </div>
 
-      <!-- Panel kanan: editor komponen + riwayat versi -->
-      <aside class="min-w-0 rounded-lg border border-mf-border bg-mf-surface p-4">
+      <!-- Panel kanan: editor komponen + riwayat versi (menumpuk di bawah galeri pada lg, kolom ke-3 pada xl) -->
+      <aside
+        data-editor-panel
+        class="min-w-0 rounded-lg border border-mf-border bg-mf-surface p-4 lg:col-span-2 xl:col-span-1"
+      >
         <ComponentEditor
           :key="'editor-' + project.id"
           :project-id="project.id"
@@ -344,8 +381,36 @@ watch(
           @saved="onSaved"
           @cloned="onCloned"
           @deleted="onDeleted"
+          @dirty="editorDirty = $event"
         />
       </aside>
     </div>
+
+    <ModalDialog
+      v-if="pendingSelection"
+      :title="t('design.editor.unsavedTitle')"
+      @close="cancelDiscard"
+    >
+      <div class="flex flex-col gap-3">
+        <p class="text-[13px] text-mf-text">{{ t('design.editor.unsavedConfirm') }}</p>
+        <div class="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            class="rounded-md border border-mf-border px-3 py-1.5 text-[13px] font-medium text-mf-text transition-colors hover:bg-mf-app"
+            @click="cancelDiscard"
+          >
+            {{ t('common.cancel') }}
+          </button>
+          <button
+            type="button"
+            data-action="discard-changes"
+            class="rounded-md bg-mf-danger px-3 py-1.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
+            @click="confirmDiscard"
+          >
+            {{ t('design.editor.discard') }}
+          </button>
+        </div>
+      </div>
+    </ModalDialog>
   </section>
 </template>

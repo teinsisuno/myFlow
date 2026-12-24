@@ -287,6 +287,77 @@ describe('DesignSystemView', () => {
     expect(mockedComponents).toHaveBeenCalledTimes(2)
   })
 
+  it('layout 3 kolom hanya pada xl; pada lg editor menumpuk di bawah galeri', async () => {
+    const { wrapper } = await setup([proj('p1', 'Toko Online')])
+    const gridClasses = wrapper.find('[data-design-grid]').classes().join(' ')
+    expect(gridClasses).toContain('xl:grid-cols-[250px_minmax(0,1fr)_330px]')
+    expect(gridClasses).toContain('lg:grid-cols-[240px_minmax(0,1fr)]')
+    expect(gridClasses).not.toContain('lg:grid-cols-[250px')
+    const editor = wrapper.find('[data-editor-panel]')
+    expect(editor.classes()).toContain('lg:col-span-2')
+    expect(editor.classes()).toContain('xl:col-span-1')
+  })
+
+  it('perubahan editor yang belum disimpan dilindungi dialog konfirmasi saat memilih komponen lain', async () => {
+    const { wrapper } = await setup([proj('p1', 'Toko Online')])
+    const frameWindow = (wrapper.find('iframe').element as HTMLIFrameElement).contentWindow!
+    dispatchInspect(frameWindow, {
+      id: 'ds-button-primary-001',
+      tag: 'button',
+      classes: '',
+      tailwind: '',
+      tokens: '',
+      x: 5,
+      y: 5,
+    })
+    await flushPromises()
+    await wrapper.find('#component-name').setValue('Nama Draf')
+    await flushPromises()
+
+    // Klik builtin lain di kanvas saat ada perubahan belum disimpan → minta konfirmasi.
+    dispatchInspect(frameWindow, {
+      id: 'ds-button-primary-builtin',
+      tag: 'button',
+      classes: '',
+      tailwind: '',
+      tokens: 'color-primary',
+      x: 5,
+      y: 5,
+    })
+    await flushPromises()
+    const confirmDialog = () =>
+      wrapper
+        .findAll('[role="dialog"]')
+        .find((d) => d.attributes('aria-label') === id.design.editor.unsavedTitle)
+    let dialog = confirmDialog()
+    expect(dialog).toBeDefined()
+    expect(dialog!.text()).toContain(id.design.editor.unsavedConfirm)
+    // Draf belum hilang sebelum dikonfirmasi.
+    expect((wrapper.find('#component-name').element as HTMLInputElement).value).toBe('Nama Draf')
+
+    // Batal → tetap di komponen yang sama dengan draf utuh.
+    await dialog!.findAll('button').find((b) => b.text() === id.common.cancel)!.trigger('click')
+    expect(confirmDialog()).toBeUndefined()
+    expect((wrapper.find('#component-name').element as HTMLInputElement).value).toBe('Nama Draf')
+
+    // Klik lagi → Buang Perubahan → beralih ke builtin.
+    dispatchInspect(frameWindow, {
+      id: 'ds-button-primary-builtin',
+      tag: 'button',
+      classes: '',
+      tailwind: '',
+      tokens: 'color-primary',
+      x: 5,
+      y: 5,
+    })
+    await flushPromises()
+    dialog = confirmDialog()
+    await wrapper.find('[data-action="discard-changes"]').trigger('click')
+    await flushPromises()
+    expect(confirmDialog()).toBeUndefined()
+    expect(wrapper.find('[data-action="clone-builtin"]').exists()).toBe(true)
+  })
+
   it('mengganti proyek aktif memuat data proyek baru dan membersihkan pilihan', async () => {
     mockedTokens.mockImplementation(async (projectId: string) =>
       projectId === 'p1' ? [token('t1', { tokenKey: 'color-alpha' })] : [token('t2', { tokenKey: 'color-beta' })],

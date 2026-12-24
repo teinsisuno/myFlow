@@ -24,12 +24,31 @@ const emit = defineEmits<{
 const CATEGORIES = ['color', 'typography', 'spacing', 'radius', 'shadow', 'breakpoint', 'layout'] as const
 
 const drafts = ref<Record<string, string>>({})
+const serverValues = ref<Record<string, string>>({})
 watch(
   () => props.tokens,
   (list) => {
-    const next: Record<string, string> = {}
-    for (const tok of list) next[tok.id] = tok.value
-    drafts.value = next
+    const nextDrafts: Record<string, string> = {}
+    const nextServer: Record<string, string> = {}
+    for (const tok of list) {
+      nextServer[tok.id] = tok.value
+      const prevServer = serverValues.value[tok.id]
+      const prevDraft = drafts.value[tok.id]
+      // Draf lokal yang belum disimpan dipertahankan bila nilai server belum
+      // berubah; bila server berubah (mis. setelah simpan), ikuti nilai server.
+      if (
+        prevDraft !== undefined &&
+        prevServer !== undefined &&
+        tok.value === prevServer &&
+        prevDraft !== prevServer
+      ) {
+        nextDrafts[tok.id] = prevDraft
+      } else {
+        nextDrafts[tok.id] = tok.value
+      }
+    }
+    drafts.value = nextDrafts
+    serverValues.value = nextServer
   },
   { immediate: true },
 )

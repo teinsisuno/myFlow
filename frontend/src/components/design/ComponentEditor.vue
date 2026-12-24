@@ -25,6 +25,7 @@ const emit = defineEmits<{
   (e: 'saved', component: design.Component): void
   (e: 'cloned', component: design.Component): void
   (e: 'deleted'): void
+  (e: 'dirty', dirty: boolean): void
 }>()
 
 const CATEGORIES = [
@@ -150,17 +151,74 @@ async function loadVersions() {
   }
 }
 
-watch(
-  () => [
+// Signature primitif: reload daftar karena aksi lain (objek komponen baru
+// dengan id & versi sama) tidak boleh me-reset draf form yang sedang diedit.
+const syncKey = computed(() =>
+  [
     props.component?.id ?? '',
     props.component?.version ?? 0,
-    props.creating,
+    props.creating ? '1' : '0',
     props.builtin?.key ?? '',
-  ],
+  ].join('|'),
+)
+watch(
+  syncKey,
   () => {
     syncForm()
     void loadVersions()
   },
+  { immediate: true },
+)
+
+function formSnapshotOf(c: design.Component | null) {
+  if (!c) {
+    return {
+      name: '',
+      category: 'button',
+      description: '',
+      htmlTemplate: '',
+      css: '',
+      tailwindClasses: '',
+      dimensions: '',
+      states: '',
+      events: '',
+      accessibility: '',
+    }
+  }
+  return {
+    name: c.name,
+    category: c.category,
+    description: c.description,
+    htmlTemplate: c.htmlTemplate,
+    css: c.css,
+    tailwindClasses: c.tailwindClasses,
+    dimensions: c.spec.dimensions,
+    states: c.spec.states.join(', '),
+    events: c.spec.events.join(', '),
+    accessibility: c.spec.accessibility,
+  }
+}
+
+const dirty = computed(() => {
+  if (mode.value !== 'edit' && mode.value !== 'create') return false
+  const base = formSnapshotOf(mode.value === 'edit' ? props.component : null)
+  return (
+    formName.value !== base.name ||
+    formCategory.value !== base.category ||
+    formDescription.value !== base.description ||
+    formHtml.value !== base.htmlTemplate ||
+    formCss.value !== base.css ||
+    formTailwind.value !== base.tailwindClasses ||
+    formDimensions.value !== base.dimensions ||
+    formStates.value !== base.states ||
+    formEvents.value !== base.events ||
+    formAccessibility.value !== base.accessibility
+  )
+})
+
+watch(
+  dirty,
+  (value) => emit('dirty', value),
   { immediate: true },
 )
 

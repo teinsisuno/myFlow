@@ -671,6 +671,9 @@ export const t = {
       cloning: 'Menyalin…',
       deleteButton: 'Hapus Komponen',
       deleteConfirm: 'Hapus komponen ini beserta seluruh riwayat versinya?',
+      unsavedTitle: 'Perubahan Belum Disimpan',
+      unsavedConfirm: 'Ada perubahan komponen yang belum disimpan. Buang perubahan dan lanjutkan?',
+      discard: 'Buang Perubahan',
       categories: {
         button: 'Button',
         input: 'Input',

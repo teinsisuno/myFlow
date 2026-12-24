@@ -33,6 +33,11 @@ type TokenInput struct {
 	Notes    string `json:"notes"`
 }
 
+// SettingTokensSeeded menandai bahwa token bawaan sudah pernah di-seed untuk
+// proyek (disimpan di project_settings), sehingga pengguna yang sengaja
+// menghapus semua token tidak dipaksa mendapat seed ulang.
+const SettingTokensSeeded = "design_tokens_seeded"
+
 var (
 	tokenKeyRe   = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*$`)
 	hexColorRe   = regexp.MustCompile(`^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
@@ -185,31 +190,50 @@ var defaultTokens = []defaultToken{
 	{CategoryLayout, "layout-max-width", "1280px", ""},
 }
 
-// EnsureDefaultTokens mengisi token bawaan bila proyek belum memiliki token
-// sama sekali (idempoten). Dipanggil saat proyek dibuat dan saat menu Design
-// System pertama dibuka.
+// EnsureDefaultTokens mengisi token bawaan satu kali per proyek: saat proyek
+// dibuat atau saat menu Design System pertama dibuka. Penanda
+// project_settings.design_tokens_seeded mencegah seed ulang setelah pengguna
+// sengaja menghapus semua token.
 func (s *Service) EnsureDefaultTokens(ctx context.Context, projectID string) error {
 	if err := ensureProject(ctx, s.db, projectID); err != nil {
 		return err
 	}
 	now := db.NowUTC()
 	return s.db.WithTx(ctx, func(tx *sql.Tx) error {
+		var marker int
+		err := tx.QueryRowContext(ctx,
+			`SELECT 1 FROM project_settings WHERE project_id = ? AND key = ?`,
+			projectID, SettingTokensSeeded).Scan(&marker)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return db.MapError(err)
+		}
 		var count int
 		if err := tx.QueryRowContext(ctx,
 			`SELECT COUNT(*) FROM design_tokens WHERE project_id = ?`, projectID).Scan(&count); err != nil {
 			return db.MapError(err)
 		}
-		if count > 0 {
-			return nil
-		}
-		for _, dt := range defaultTokens {
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO design_tokens(id, project_id, category, token_key, value, notes, created_at, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-				ON CONFLICT(project_id, token_key) DO NOTHING`,
-				db.NewID(), projectID, dt.category, dt.key, dt.value, dt.notes, now, now); err != nil {
-				return db.MapError(err)
+		// Proyek lama yang sudah punya token kustom tidak di-seed, hanya diberi penanda.
+		if count == 0 {
+			for _, dt := range defaultTokens {
+				if _, err := tx.ExecContext(ctx, `
+					INSERT INTO design_tokens(id, project_id, category, token_key, value, notes, created_at, updated_at)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+					ON CONFLICT(project_id, token_key) DO NOTHING`,
+					db.NewID(), projectID, dt.category, dt.key, dt.value, dt.notes, now, now); err != nil {
+					return db.MapError(err)
+				}
 			}
+		}
+		// value_json disimpan sebagai string JSON agar terbaca oleh getSettings proyek.
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO project_settings(id, project_id, key, value_json, updated_at)
+			VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(project_id, key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
+			db.NewID(), projectID, SettingTokensSeeded, `"true"`, now); err != nil {
+			return db.MapError(err)
 		}
 		return nil
 	})

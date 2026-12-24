@@ -295,3 +295,56 @@ func TestTokenProjectIsolationAndKnowledgeHook(t *testing.T) {
 		t.Errorf("token A berubah: %+v", listA)
 	}
 }
+
+func TestDefaultTokensNotReseededAfterUserDeletesAll(t *testing.T) {
+	env := newTestEnv(t)
+	projectID := env.createProject(t, "Proyek A")
+	if err := env.svc.EnsureDefaultTokens(env.ctx, projectID); err != nil {
+		t.Fatalf("EnsureDefaultTokens: %v", err)
+	}
+	list, err := env.svc.ListTokens(env.ctx, projectID)
+	if err != nil || len(list) == 0 {
+		t.Fatalf("ListTokens awal = %d, %v", len(list), err)
+	}
+	for _, tok := range list {
+		if err := env.svc.DeleteToken(env.ctx, projectID, tok.ID); err != nil {
+			t.Fatalf("delete %s: %v", tok.TokenKey, err)
+		}
+	}
+	// Pengguna sengaja mengosongkan token: Ensure tidak boleh men-seed ulang.
+	if err := env.svc.EnsureDefaultTokens(env.ctx, projectID); err != nil {
+		t.Fatalf("EnsureDefaultTokens setelah kosong: %v", err)
+	}
+	after, err := env.svc.ListTokens(env.ctx, projectID)
+	if err != nil {
+		t.Fatalf("ListTokens setelah kosong: %v", err)
+	}
+	if len(after) != 0 {
+		t.Errorf("token default muncul kembali setelah pengguna menghapus semua token: %d", len(after))
+	}
+
+	// Proyek lama (belum punya penanda) dengan token kustom: Ensure hanya
+	// memasang penanda tanpa men-seed default; setelah kosong pun tidak re-seed.
+	legacy := env.createProject(t, "Proyek Lama")
+	custom, err := env.svc.CreateToken(env.ctx, legacy, TokenInput{Category: CategoryColor, TokenKey: "brand", Value: "#112233"})
+	if err != nil {
+		t.Fatalf("create kustom: %v", err)
+	}
+	if err := env.svc.EnsureDefaultTokens(env.ctx, legacy); err != nil {
+		t.Fatalf("Ensure proyek lama: %v", err)
+	}
+	legacyList, _ := env.svc.ListTokens(env.ctx, legacy)
+	if len(legacyList) != 1 || legacyList[0].ID != custom.ID {
+		t.Errorf("proyek lama dengan token kustom tidak boleh di-seed: %+v", legacyList)
+	}
+	if err := env.svc.DeleteToken(env.ctx, legacy, custom.ID); err != nil {
+		t.Fatalf("delete kustom: %v", err)
+	}
+	if err := env.svc.EnsureDefaultTokens(env.ctx, legacy); err != nil {
+		t.Fatalf("Ensure proyek lama setelah kosong: %v", err)
+	}
+	legacyAfter, _ := env.svc.ListTokens(env.ctx, legacy)
+	if len(legacyAfter) != 0 {
+		t.Errorf("proyek lama di-seed ulang setelah kosong: %d", len(legacyAfter))
+	}
+}

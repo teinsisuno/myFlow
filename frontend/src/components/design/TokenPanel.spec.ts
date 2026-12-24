@@ -118,6 +118,22 @@ describe('TokenPanel', () => {
     expect(wrapper.emitted('changed')).toHaveLength(1)
   })
 
+  it('draf nilai yang belum disimpan bertahan saat daftar dimuat ulang tanpa perubahan nilai server', async () => {
+    const wrapper = mountPanel([tok('t1', { value: '#3b82f6', notes: 'utama' })])
+    await flushPromises()
+    await wrapper.find('[data-token-value="color-primary"]').setValue('#10b981')
+
+    // Reload tak terkait (mis. simpan komponen): nilai server sama → draf dipertahankan.
+    await wrapper.setProps({ tokens: [tok('t1', { value: '#3b82f6', notes: 'utama' })] })
+    await flushPromises()
+    expect((wrapper.find('[data-token-value="color-primary"]').element as HTMLInputElement).value).toBe('#10b981')
+
+    // Server mengubah nilai token (mis. setelah simpan): draf mengikuti nilai server.
+    await wrapper.setProps({ tokens: [tok('t1', { value: '#ef4444', notes: 'utama' })] })
+    await flushPromises()
+    expect((wrapper.find('[data-token-value="color-primary"]').element as HTMLInputElement).value).toBe('#ef4444')
+  })
+
   it('hapus token memerlukan konfirmasi sebelum memanggil DesignTokensDelete', async () => {
     const wrapper = mountPanel([tok('t1', { tokenKey: 'color-primary' })])
     await flushPromises()

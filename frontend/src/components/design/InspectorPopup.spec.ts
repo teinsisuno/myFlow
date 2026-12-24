@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import InspectorPopup from './InspectorPopup.vue'
 import type { InspectorData } from '../../lib/canvasBridge'
 import { t as id } from '../../i18n/id'
@@ -99,5 +99,34 @@ describe('InspectorPopup', () => {
     const wrapper = mount(InspectorPopup, { props: { data: data() } })
     await wrapper.find('[data-action="close-inspector"]').trigger('click')
     expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('meng-clamp posisi memakai tinggi popup terukur, bukan konstanta', async () => {
+    const spy = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const height = this.hasAttribute('data-inspector') ? 500 : 0
+        return {
+          width: 300,
+          height,
+          top: 0,
+          left: 0,
+          right: 300,
+          bottom: height,
+          x: 0,
+          y: 0,
+          toJSON() {
+            return {}
+          },
+        } as DOMRect
+      })
+    try {
+      const wrapper = mount(InspectorPopup, { props: { data: data({ x: 1010, y: 760 }) } })
+      await flushPromises()
+      // vh 768 → tinggi terukur 500 → maxTop = 768 - 500 - 12 = 256.
+      expect(wrapper.find('[data-inspector]').attributes('style')).toContain('top: 256px')
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

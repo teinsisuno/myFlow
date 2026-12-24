@@ -671,6 +671,9 @@ export const t = {
       cloning: 'Cloning…',
       deleteButton: 'Delete Component',
       deleteConfirm: 'Delete this component and its entire version history?',
+      unsavedTitle: 'Unsaved Changes',
+      unsavedConfirm: 'There are unsaved component changes. Discard them and continue?',
+      discard: 'Discard Changes',
       categories: {
         button: 'Button',
         input: 'Input',
