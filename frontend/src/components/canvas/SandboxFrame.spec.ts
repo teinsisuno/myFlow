@@ -1,0 +1,96 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
+import SandboxFrame from './SandboxFrame.vue'
+
+enableAutoUnmount(afterEach)
+
+async function mountFrame() {
+  const wrapper = mount(SandboxFrame, {
+    props: { srcdoc: '<!doctype html><html><body><p>hai</p></body></html>', title: 'Preview Design System' },
+    attachTo: document.body,
+  })
+  const iframe = wrapper.find('iframe')
+  const el = iframe.element as HTMLIFrameElement
+  return { wrapper, iframe, frameWindow: el.contentWindow }
+}
+
+function dispatchMessage(data: unknown, source: unknown, origin = 'null') {
+  const event = new MessageEvent('message', { data, origin })
+  Object.defineProperty(event, 'source', { value: source })
+  window.dispatchEvent(event)
+}
+
+describe('SandboxFrame', () => {
+  it('merender iframe sandbox allow-scripts tanpa allow-same-origin dengan srcdoc & title', async () => {
+    const { iframe } = await mountFrame()
+    expect(iframe.attributes('sandbox')).toBe('allow-scripts')
+    expect(iframe.attributes('sandbox')).not.toContain('allow-same-origin')
+    expect(iframe.attributes('srcdoc')).toContain('<p>hai</p>')
+    expect(iframe.attributes('title')).toBe('Preview Design System')
+    expect(iframe.attributes('data-sandbox-frame')).toBeDefined()
+  })
+
+  it('meneruskan pesan inspect yang valid dari iframe sebagai payload tersanitasi', async () => {
+    const { wrapper, frameWindow } = await mountFrame()
+    expect(frameWindow).toBeTruthy()
+    dispatchMessage(
+      {
+        source: 'myflow-canvas',
+        type: 'inspect',
+        payload: {
+          id: 'ds-button-primary-001',
+          tag: 'BUTTON',
+          classes: 'mf-btn mf-btn-primary',
+          tailwind: 'px-4',
+          tokens: 'color-primary',
+          x: 40,
+          y: 52,
+        },
+        extra: 'dibuang',
+      },
+      frameWindow,
+    )
+    const events = wrapper.emitted('inspect')!
+    expect(events).toHaveLength(1)
+    expect(events[0][0]).toEqual({
+      id: 'ds-button-primary-001',
+      tag: 'button',
+      classes: 'mf-btn mf-btn-primary',
+      tailwind: 'px-4',
+      tokens: 'color-primary',
+      x: 40,
+      y: 52,
+    })
+  })
+
+  it('mengabaikan pesan dari sumber asing, origin salah, tipe tak dikenal, dan payload invalid', async () => {
+    const { wrapper, frameWindow } = await mountFrame()
+
+    // Sumber asing (window parent sendiri).
+    dispatchMessage({ source: 'myflow-canvas', type: 'inspect', payload: { id: 'x' } }, window)
+    // Origin salah walau sumber benar.
+    dispatchMessage({ source: 'myflow-canvas', type: 'inspect', payload: { id: 'x' } }, frameWindow, 'https://evil.test')
+    // Tipe tidak dikenal.
+    dispatchMessage({ source: 'myflow-canvas', type: 'bogus', payload: { id: 'x' } }, frameWindow)
+    // Payload inspect tanpa id.
+    dispatchMessage({ source: 'myflow-canvas', type: 'inspect', payload: { tag: 'button' } }, frameWindow)
+    // Tipe valid tetapi tidak diemit di sesi_08.
+    dispatchMessage({ source: 'myflow-canvas', type: 'navigate', payload: { to: '/' } }, frameWindow)
+
+    expect(wrapper.emitted('inspect')).toBeUndefined()
+    expect(wrapper.emitted('ready')).toBeUndefined()
+    expect(wrapper.emitted('console')).toBeUndefined()
+    expect(wrapper.emitted('error')).toBeUndefined()
+  })
+
+  it('meneruskan ready, console, dan error dari iframe', async () => {
+    const { wrapper, frameWindow } = await mountFrame()
+    dispatchMessage({ source: 'myflow-canvas', type: 'ready', payload: { items: 10 } }, frameWindow)
+    dispatchMessage({ source: 'myflow-canvas', type: 'console', payload: { level: 'error', message: 'boom' } }, frameWindow)
+    dispatchMessage({ source: 'myflow-canvas', type: 'error', payload: { message: 'gagal' } }, frameWindow)
+
+    expect(wrapper.emitted('ready')![0][0]).toEqual({ items: 10 })
+    expect(wrapper.emitted('console')![0][0]).toEqual({ level: 'error', message: 'boom' })
+    expect(wrapper.emitted('error')![0][0]).toEqual({ message: 'gagal' })
+  })
+})

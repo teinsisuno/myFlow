@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
-import DesignSystemView from './DesignSystemView.vue'
 import UiUxView from './UiUxView.vue'
 import BackendWiringView from './BackendWiringView.vue'
 import { t as id } from '../i18n/id'
@@ -8,7 +7,6 @@ import { t as en } from '../i18n/en'
 import { setI18nLocale } from '../i18n'
 
 const cases = [
-  { name: 'DesignSystemView', component: DesignSystemView, page: id.pages.designSystem, pageEn: en.pages.designSystem },
   { name: 'UiUxView', component: UiUxView, page: id.pages.uiUx, pageEn: en.pages.uiUx },
   { name: 'BackendWiringView', component: BackendWiringView, page: id.pages.backendWiring, pageEn: en.pages.backendWiring },
 ]

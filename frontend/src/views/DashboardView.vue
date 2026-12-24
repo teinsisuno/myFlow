@@ -48,6 +48,14 @@ const ACTIVITY_LABELS: Record<string, string> = {
   'decision.unlock': 'dashboard.actions.decisionUnlock',
   'decision.supersede': 'dashboard.actions.decisionSupersede',
   'decision.delete': 'dashboard.actions.decisionDelete',
+  'design.token.create': 'dashboard.actions.tokenCreate',
+  'design.token.update': 'dashboard.actions.tokenUpdate',
+  'design.token.delete': 'dashboard.actions.tokenDelete',
+  'design.component.create': 'dashboard.actions.componentCreate',
+  'design.component.update': 'dashboard.actions.componentUpdate',
+  'design.component.delete': 'dashboard.actions.componentDelete',
+  'design.component.clone': 'dashboard.actions.componentClone',
+  'design.component.restore': 'dashboard.actions.componentRestore',
 }
 
 const store = useProjectStore()

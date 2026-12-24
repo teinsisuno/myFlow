@@ -1,0 +1,94 @@
+/**
+ * Protokol postMessage kanvas sandbox (PRD §7.3).
+ *
+ * Iframe dirender dengan `sandbox="allow-scripts"` (tanpa allow-same-origin)
+ * sehingga origin-nya "null" dan tidak memiliki akses ke runtime Wails.
+ * Pesan dari dalam frame: { source: "myflow-canvas", type, payload }.
+ * Parent wajib memverifikasi `event.source === iframe.contentWindow` dan
+ * origin "null"; pesan tak dikenal diabaikan.
+ */
+
+export const CANVAS_SOURCE = 'myflow-canvas'
+
+export const CANVAS_MESSAGE_TYPES = ['ready', 'inspect', 'console', 'error', 'navigate', 'resize'] as const
+export type CanvasMessageType = (typeof CANVAS_MESSAGE_TYPES)[number]
+
+export interface CanvasMessage {
+  source: typeof CANVAS_SOURCE
+  type: CanvasMessageType
+  payload?: unknown
+}
+
+export interface InspectPayload {
+  id: string
+  tag: string
+  classes: string
+  tailwind: string
+  tokens: string
+  x: number
+  y: number
+}
+
+/** Data lengkap yang ditampilkan InspectorPopup. */
+export interface InspectorData {
+  id: string
+  tag: string
+  cssClass: string
+  tailwindClass: string
+  designToken: string
+  dimensions: string
+  states: string[]
+  events: string[]
+  accessibility: string
+  description: string
+  x: number
+  y: number
+}
+
+export function isCanvasMessage(data: unknown): data is CanvasMessage {
+  if (!data || typeof data !== 'object') return false
+  const msg = data as Record<string, unknown>
+  return (
+    msg.source === CANVAS_SOURCE &&
+    typeof msg.type === 'string' &&
+    (CANVAS_MESSAGE_TYPES as readonly string[]).includes(msg.type)
+  )
+}
+
+/**
+ * Memvalidasi pesan message event: sumber harus jendela iframe yang diharapkan
+ * dan origin harus "null" (srcdoc sandbox).
+ */
+export function parseCanvasMessage(
+  event: { source: unknown; origin?: string; data: unknown },
+  frameWindow: Window | null | undefined,
+): CanvasMessage | null {
+  if (!frameWindow || event.source !== frameWindow) return null
+  if (event.origin !== 'null') return null
+  if (!isCanvasMessage(event.data)) return null
+  return event.data
+}
+
+function asString(value: unknown, max: number): string {
+  return typeof value === 'string' ? value.slice(0, max) : ''
+}
+
+function asCoord(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0
+}
+
+export function sanitizeInspectPayload(payload: unknown): InspectPayload | null {
+  if (!payload || typeof payload !== 'object') return null
+  const p = payload as Record<string, unknown>
+  const id = asString(p.id, 128).trim()
+  if (!id) return null
+  return {
+    id,
+    tag: asString(p.tag, 40).toLowerCase(),
+    classes: asString(p.classes, 300),
+    tailwind: asString(p.tailwind, 300),
+    tokens: asString(p.tokens, 300),
+    x: asCoord(p.x),
+    y: asCoord(p.y),
+  }
+}
