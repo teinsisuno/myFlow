@@ -240,6 +240,90 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       css: string
     }
 
+    interface MockUiFlow {
+      from_node: string
+      event: string
+      to_page: string
+    }
+
+    interface MockUiPage {
+      id: string
+      projectId: string
+      name: string
+      route: string
+      description: string
+      layoutJson: string
+      responsiveRulesJson: string
+      uxFlow: MockUiFlow[]
+      html: string
+      version: number
+      createdAt: string
+      updatedAt: string
+    }
+
+    interface MockUiNode {
+      id: string
+      projectId: string
+      pageId: string
+      nodeKey: string
+      tag: string
+      label: string
+      parentId: string
+      parentKey: string
+      classes: string
+      tailwindClasses: string
+      positionJson: string
+      specJson: string
+      createdAt: string
+      updatedAt: string
+      lastChangedVersion: number
+    }
+
+    interface MockUiNodeSnapshot {
+      nodeKey: string
+      tag: string
+      label: string
+      parentKey: string
+      classes: string
+      tailwindClasses: string
+      positionJson: string
+      specJson: string
+    }
+
+    interface MockUiState {
+      id: string
+      projectId: string
+      nodeId: string
+      state: string
+      specJson: string
+      createdAt: string
+      updatedAt: string
+    }
+
+    interface MockUiInteraction {
+      id: string
+      projectId: string
+      nodeId: string
+      event: string
+      effectType: string
+      target: string
+      specJson: string
+      createdAt: string
+      updatedAt: string
+    }
+
+    interface MockUiVersion {
+      id: string
+      projectId: string
+      pageId: string
+      version: number
+      html: string
+      nodes: MockUiNodeSnapshot[]
+      note: string
+      author: string
+      createdAt: string
+    }
+
     interface MockDomain {
       idea: MockIdea | null
       requirements: MockRequirement[]
@@ -259,6 +343,11 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       gitRepos: number
       gitCommits: number
       openIssues: number
+      uiPages: MockUiPage[]
+      uiNodes: MockUiNode[]
+      uiStates: MockUiState[]
+      uiInteractions: MockUiInteraction[]
+      uiVersions: Record<string, MockUiVersion[]>
     }
 
     interface PersistedState {
@@ -313,6 +402,11 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       gitRepos: 0,
       gitCommits: 0,
       openIssues: 0,
+      uiPages: [],
+      uiNodes: [],
+      uiStates: [],
+      uiInteractions: [],
+      uiVersions: {},
     })
 
     const persist = () => {
@@ -484,6 +578,11 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       d.designTokens ??= []
       d.designComponents ??= []
       d.componentVersions ??= {}
+      d.uiPages ??= []
+      d.uiNodes ??= []
+      d.uiStates ??= []
+      d.uiInteractions ??= []
+      d.uiVersions ??= {}
       return d
     }
 
@@ -935,6 +1034,362 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
       addActivity(project.id, auditAction)
       persist()
       return comp
+    }
+
+    // --- UI/UX: halaman, node registry (rekonsiliasi data-myflow-id), versi & preview (sesi 09) ---
+    const UI_NODE_KEY_RE = /^[a-z0-9]+(-[a-z0-9]+){1,6}$/
+    const UI_EXCLUDED_TAGS = new Set(['html', 'head', 'body', 'meta', 'title', 'link', 'base', 'style', 'script', 'noscript', 'template', 'source', 'track', 'area', 'param', 'col', 'colgroup', 'wbr'])
+    const UI_STATES = ['default', 'hover', 'focus', 'active', 'disabled', 'loading', 'empty', 'success', 'error']
+
+    const uiPageFor = (d: MockDomain, pageId: string): MockUiPage => {
+      const page = d.uiPages.find((p) => p.id === pageId)
+      if (!page) fail('MF-DB-404', 'Halaman tidak ditemukan.')
+      return page
+    }
+    const uiNodeFor = (d: MockDomain, nodeId: string): MockUiNode => {
+      const node = d.uiNodes.find((n) => n.id === nodeId)
+      if (!node) fail('MF-DB-404', 'Node tidak ditemukan.')
+      return node
+    }
+    const uiStarterHtml = (name: string): string =>
+      '<!doctype html>\n<html lang="id">\n<head>\n<meta charset="utf-8">\n<title>' +
+      escapeHtmlMock(name) +
+      '</title>\n<style>\n*,*::before,*::after{box-sizing:border-box}\nbody{margin:0;padding:24px;font-family:var(--font-sans,system-ui,sans-serif);font-size:14px;color:var(--color-text,#0f172a);background:var(--color-background,#f8fafc)}\nmain{max-width:960px;margin:0 auto}\n</style>\n</head>\n<body>\n</body>\n</html>\n'
+
+    const uiJsonObjectMock = (raw: unknown, field: string): string => {
+      const v = trimText(raw)
+      if (!v) return '{}'
+      try {
+        const parsed = JSON.parse(v)
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('bukan objek')
+        return JSON.stringify(parsed)
+      } catch {
+        fail('MF-VAL-400', 'Isian harus berupa objek JSON yang valid.', { field })
+        return '{}'
+      }
+    }
+
+    const uiPageInputMock = (input: Record<string, unknown>) => {
+      const name = trimText(input.name)
+      if (!name) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'name' })
+      if (name.length > 120) fail('MF-VAL-400', 'Isian maksimal 120 karakter.', { field: 'name' })
+      const route = trimText(input.route)
+      if (route && (route.length > 200 || !/^[A-Za-z0-9/_\-.{}:]*$/.test(route))) {
+        fail('MF-VAL-400', 'Route tidak valid.', { field: 'route' })
+      }
+      const description = trimText(input.description)
+      if (description.length > 2000) fail('MF-VAL-400', 'Isian maksimal 2000 karakter.', { field: 'description' })
+      const layoutJson = uiJsonObjectMock(input.layoutJson, 'layoutJson')
+      const responsiveRulesJson = uiJsonObjectMock(input.responsiveRulesJson, 'responsiveRulesJson')
+      const rawFlow = Array.isArray(input.uxFlow) ? (input.uxFlow as Array<Record<string, unknown>>) : []
+      const uxFlow: MockUiFlow[] = rawFlow.map((tr) => {
+        const from = trimText(tr.from_node)
+        const ev = trimText(tr.event).toLowerCase()
+        const to = trimText(tr.to_page)
+        if (!UI_NODE_KEY_RE.test(from) || from.length > 64) fail('MF-VAL-400', 'from_node tidak valid.', { field: 'uxFlow' })
+        if (!/^[a-z][a-z0-9_-]*$/.test(ev)) fail('MF-VAL-400', 'event tidak valid.', { field: 'uxFlow' })
+        if (!to || !/^[A-Za-z0-9/_\-.{}:]+$/.test(to)) fail('MF-VAL-400', 'to_page tidak valid.', { field: 'uxFlow' })
+        return { from_node: from, event: ev, to_page: to }
+      })
+      return { name, route, description, layoutJson, responsiveRulesJson, uxFlow }
+    }
+
+    const uiCheckRoute = (d: MockDomain, route: string, excludeId: string) => {
+      if (!route) return
+      if (d.uiPages.some((p) => p.route === route && p.id !== excludeId)) {
+        fail('MF-DB-409', 'Route sudah digunakan di proyek ini.', { field: 'route' })
+      }
+    }
+
+    const uiSpecObjectMock = (raw: unknown): string => uiJsonObjectMock(raw, 'specJson')
+
+    const uiInteractionInputMock = (input: Record<string, unknown>) => {
+      const event = trimText(input.event).toLowerCase()
+      if (!/^[a-z][a-z0-9_-]*$/.test(event)) fail('MF-VAL-400', 'Event tidak valid.', { field: 'event' })
+      const effectType = trimText(input.effectType).toLowerCase()
+      if (!/^[a-z][a-z0-9_]*$/.test(effectType)) fail('MF-VAL-400', 'Effect type tidak valid.', { field: 'effectType' })
+      const target = trimText(input.target)
+      if (target.length > 300) fail('MF-VAL-400', 'Target terlalu panjang.', { field: 'target' })
+      const specJson = uiSpecObjectMock(input.specJson)
+      return { event, effectType, target, specJson }
+    }
+
+    interface MockUiParsedElement {
+      el: Element
+      key: string
+      tag: string
+      label: string
+      parentIdx: number
+      classes: string
+      tailwind: string
+    }
+
+    const uiParseElements = (html: string): { doc: Document; elements: MockUiParsedElement[] } => {
+      const doc = new DOMParser().parseFromString(html, 'text/html')
+      const elements: MockUiParsedElement[] = []
+      const walk = (parent: Element, parentIdx: number, skipped: boolean, inSvg: boolean) => {
+        for (const child of Array.from(parent.children)) {
+          const tag = child.tagName.toLowerCase()
+          const excluded = UI_EXCLUDED_TAGS.has(tag)
+          const skipNext = skipped || tag === 'template' || tag === 'noscript'
+          let idx = parentIdx
+          if (!skipped && !excluded && !inSvg) {
+            const key = (child.getAttribute('data-myflow-id') || '').trim()
+            const classes = (child.getAttribute('class') || '').trim().replace(/\s+/g, ' ')
+            let tailwind = (child.getAttribute('data-mf-tailwind') || '').trim().replace(/\s+/g, ' ')
+            if (!tailwind) tailwind = classes.split(' ').filter((tok) => /[-:]/.test(tok)).join(' ')
+            let label = (child.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 160)
+            if (!label) {
+              for (const attr of ['aria-label', 'placeholder', 'alt', 'title', 'name', 'value']) {
+                const v = (child.getAttribute(attr) || '').trim()
+                if (v) {
+                  label = v.replace(/\s+/g, ' ').slice(0, 160)
+                  break
+                }
+              }
+            }
+            idx = elements.length
+            elements.push({ el: child, key, tag, label, parentIdx, classes, tailwind })
+          }
+          walk(child, idx, skipNext, inSvg || tag === 'svg')
+        }
+      }
+      walk(doc.body, -1, false, false)
+      return { doc, elements }
+    }
+
+    const uiSavePageMock = (
+      project: MockProject,
+      d: MockDomain,
+      page: MockUiPage,
+      html: string,
+      note: string,
+      allowRemoveKeys: string[],
+      opts: { restoreNodes?: MockUiNodeSnapshot[]; auditAction?: string } = {},
+    ) => {
+      if (html.length > 512 * 1024) fail('MF-VAL-400', 'HTML terlalu besar.', { field: 'html' })
+      const { doc, elements } = uiParseElements(html)
+      const explicitKeys = elements.filter((e) => e.key !== '').map((e) => e.key)
+      const invalid: string[] = []
+      for (const k of explicitKeys) {
+        if (k.length > 64 || !UI_NODE_KEY_RE.test(k)) {
+          if (!invalid.includes(k)) invalid.push(k)
+        }
+      }
+      if (invalid.length > 0) fail('MF-VAL-NODE_ID_FORMAT', 'Format data-myflow-id tidak valid.', { nodeKeys: invalid })
+      const dups: string[] = []
+      const seenKeys = new Set<string>()
+      for (const k of explicitKeys) {
+        if (seenKeys.has(k) && !dups.includes(k)) dups.push(k)
+        seenKeys.add(k)
+      }
+      if (dups.length > 0) fail('MF-VAL-NODE_ID_DUPLICATE', 'data-myflow-id duplikat dalam satu halaman.', { nodeKeys: dups })
+      const foreign: string[] = []
+      for (const pid of Object.keys(domain)) {
+        const other = domain[pid]
+        if (!other.uiNodes) continue
+        for (const n of other.uiNodes) {
+          if (explicitKeys.includes(n.nodeKey) && (pid !== project.id || n.pageId !== page.id) && !foreign.includes(n.nodeKey)) {
+            foreign.push(n.nodeKey)
+          }
+        }
+      }
+      if (foreign.length > 0) fail('MF-VAL-NODE_ID_FOREIGN', 'data-myflow-id sudah dimiliki node proyek/halaman lain.', { nodeKeys: foreign })
+      const pageNodes = d.uiNodes.filter((n) => n.pageId === page.id)
+      const explicitSet = new Set(explicitKeys)
+      const lost = pageNodes.filter((n) => !explicitSet.has(n.nodeKey)).map((n) => n.nodeKey)
+      const allowSet = new Set(allowRemoveKeys)
+      let removeKeys: string[]
+      if (opts.restoreNodes) {
+        removeKeys = lost
+      } else {
+        const unallowed = lost.filter((k) => !allowSet.has(k))
+        if (unallowed.length > 0) {
+          fail('MF-VAL-NODE_ID_LOST', 'ID node hilang dari HTML tanpa izin penghapusan eksplisit.', { nodeKeys: unallowed })
+        }
+        removeKeys = lost.filter((k) => allowSet.has(k))
+      }
+      const used = new Set<string>(d.uiNodes.map((n) => n.nodeKey))
+      explicitKeys.forEach((k) => used.add(k))
+      const nextSystemKey = (tag: string): string => {
+        const clean = tag.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16) || 'el'
+        const prefix = `page-${clean}-`
+        let max = 0
+        for (const k of used) {
+          if (k.startsWith(prefix)) {
+            const n = Number(k.slice(prefix.length))
+            if (Number.isInteger(n) && n > max) max = n
+          }
+        }
+        let n = max + 1
+        let key = `${prefix}${String(n).padStart(2, '0')}`
+        while (used.has(key)) {
+          n += 1
+          key = `${prefix}${String(n).padStart(2, '0')}`
+        }
+        used.add(key)
+        return key
+      }
+      const assigned: string[] = []
+      const finalKeys: string[] = []
+      for (const el of elements) {
+        let key = el.key
+        if (!key) {
+          key = nextSystemKey(el.tag)
+          assigned.push(key)
+          el.el.setAttribute('data-myflow-id', key)
+        }
+        finalKeys.push(key)
+      }
+      const finalHTML = '<!doctype html>\n' + doc.documentElement.outerHTML
+      const now = nowIso()
+      if (removeKeys.length > 0) {
+        const removeIds = new Set(
+          d.uiNodes.filter((n) => n.pageId === page.id && removeKeys.includes(n.nodeKey)).map((n) => n.id),
+        )
+        d.uiNodes = d.uiNodes.filter((n) => !removeIds.has(n.id))
+        d.uiStates = d.uiStates.filter((s) => !removeIds.has(s.nodeId))
+        d.uiInteractions = d.uiInteractions.filter((ix) => !removeIds.has(ix.nodeId))
+        for (const n of d.uiNodes) {
+          if (n.parentId && removeIds.has(n.parentId)) n.parentId = ''
+        }
+      }
+      const newVersion = page.version + 1
+      const keyToId = new Map<string, string>()
+      const orderedNodes: MockUiNode[] = []
+      elements.forEach((el, idx) => {
+        const key = finalKeys[idx]
+        const parentKey = el.parentIdx >= 0 ? finalKeys[el.parentIdx] : ''
+        const parentId = parentKey ? keyToId.get(parentKey) || '' : ''
+        let node = d.uiNodes.find((n) => n.pageId === page.id && n.nodeKey === key)
+        if (node) {
+          const changed =
+            node.tag !== el.tag ||
+            node.label !== el.label ||
+            node.classes !== el.classes ||
+            node.tailwindClasses !== el.tailwind ||
+            node.parentId !== parentId
+          node.tag = el.tag
+          node.label = el.label
+          node.classes = el.classes
+          node.tailwindClasses = el.tailwind
+          node.parentId = parentId
+          node.parentKey = parentKey
+          if (changed) {
+            node.updatedAt = now
+            node.lastChangedVersion = newVersion
+          }
+          if (opts.restoreNodes) {
+            const snap = opts.restoreNodes.find((sn) => sn.nodeKey === key)
+            if (snap) {
+              node.specJson = snap.specJson || '{}'
+              node.positionJson = snap.positionJson || '{}'
+            }
+          }
+        } else {
+          const snap = opts.restoreNodes?.find((sn) => sn.nodeKey === key)
+          node = {
+            id: nextId('uinode'),
+            projectId: project.id,
+            pageId: page.id,
+            nodeKey: key,
+            tag: el.tag,
+            label: el.label,
+            parentId,
+            parentKey,
+            classes: el.classes,
+            tailwindClasses: el.tailwind,
+            positionJson: snap?.positionJson || JSON.stringify({ index: idx }),
+            specJson: snap?.specJson || '{}',
+            createdAt: now,
+            updatedAt: now,
+            lastChangedVersion: newVersion,
+          }
+          d.uiNodes.push(node)
+        }
+        keyToId.set(key, node.id)
+        orderedNodes.push(node)
+      })
+      const snapshots: MockUiNodeSnapshot[] = elements.map((el, idx) => {
+        const node = orderedNodes[idx]
+        return {
+          nodeKey: finalKeys[idx],
+          tag: el.tag,
+          label: el.label,
+          parentKey: el.parentIdx >= 0 ? finalKeys[el.parentIdx] : '',
+          classes: el.classes,
+          tailwindClasses: el.tailwind,
+          positionJson: node.positionJson,
+          specJson: node.specJson,
+        }
+      })
+      page.html = finalHTML
+      page.version = newVersion
+      page.updatedAt = now
+      if (!d.uiVersions[page.id]) d.uiVersions[page.id] = []
+      d.uiVersions[page.id].push({
+        id: nextId('uiver'),
+        projectId: project.id,
+        pageId: page.id,
+        version: newVersion,
+        html: finalHTML,
+        nodes: snapshots,
+        note,
+        author: 'user',
+        createdAt: now,
+      })
+      addActivity(project.id, opts.auditAction || 'ui.page.save')
+      persist()
+      return { page: clone(page), version: newVersion, html: finalHTML, assignedKeys: assigned }
+    }
+
+    const uiPreviewBridgeMock = (mode: string): string => `(function () {
+  var SOURCE = 'myflow-canvas';
+  var MODE = '${mode}';
+  function send(type, payload) { try { parent.postMessage({ source: SOURCE, type: type, payload: payload }, '*'); } catch (e) {} }
+  function closest(target, selector) { return target && target.closest ? target.closest(selector) : null; }
+  document.addEventListener('click', function (ev) {
+    if (MODE === 'inspect') {
+      var el = closest(ev.target, '[data-myflow-id]');
+      if (!el) { return; }
+      ev.preventDefault();
+      ev.stopPropagation();
+      var target = ev.target;
+      send('inspect', { id: el.getAttribute('data-myflow-id') || '', tag: target && target.tagName ? String(target.tagName).toLowerCase() : '', classes: target && target.getAttribute ? (target.getAttribute('class') || '') : '', tailwind: el.getAttribute('data-mf-tailwind') || '', tokens: '', x: typeof ev.clientX === 'number' ? ev.clientX : 0, y: typeof ev.clientY === 'number' ? ev.clientY : 0 });
+      return;
+    }
+    var nav = closest(ev.target, 'a[href],[data-mf-navigate]');
+    if (!nav) { return; }
+    var raw = String(nav.getAttribute('data-mf-navigate') || nav.getAttribute('href') || '').trim();
+    if (!raw || raw === '#' || (raw.charAt(0) === '#' && raw.charAt(1) !== '/')) { return; }
+    if (/^(javascript|data|vbscript):/i.test(raw)) { return; }
+    ev.preventDefault();
+    send('navigate', { target: raw });
+  }, true);
+  document.addEventListener('submit', function (ev) {
+    if (MODE === 'inspect') { ev.preventDefault(); ev.stopPropagation(); return; }
+    var form = ev.target;
+    var raw = String(form && form.getAttribute ? (form.getAttribute('data-mf-navigate') || form.getAttribute('action') || '') : '').trim();
+    ev.preventDefault();
+    if (!raw || raw === '#' || /^(javascript|data|vbscript):/i.test(raw)) { return; }
+    send('navigate', { target: raw });
+  }, true);
+  window.addEventListener('error', function (e) { send('error', { message: String((e && e.message) || 'error') }); });
+  var origError = console.error;
+  console.error = function () { var parts = []; for (var i = 0; i < arguments.length; i++) { parts.push(String(arguments[i])); } send('console', { level: 'error', message: parts.join(' ') }); return origError.apply(console, arguments); };
+  send('ready', { mode: MODE, nodes: document.querySelectorAll('[data-myflow-id]').length });
+})();`
+
+    const uiBuildPreviewMock = (project: MockProject, d: MockDomain, page: MockUiPage, modeRaw: string): string => {
+      const mode = (modeRaw || 'preview').toLowerCase()
+      if (mode !== 'preview' && mode !== 'inspect') fail('MF-VAL-400', 'Mode kanvas tidak valid (preview|inspect).', { field: 'mode' })
+      ensureDefaultTokens(project.id, d)
+      const tokensCss = d.designTokens.map((tok) => `  ${cssVarNameMock(tok.tokenKey)}: ${cssValueMock(tok.value)};`).join('\n')
+      const doc = new DOMParser().parseFromString(page.html, 'text/html')
+      doc.querySelectorAll('base, meta[http-equiv]').forEach((el) => el.remove())
+      const headHtml = doc.head.innerHTML
+      const bodyHtml = doc.body.innerHTML
+      return `<!doctype html>\n<html lang="id">\n<head>\n<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">\n<style>\n:root{\n${tokensCss}\n}\n</style>\n${headHtml}\n</head>\n<body>\n${bodyHtml}\n<script>\n${uiPreviewBridgeMock(mode)}\n</script>\n</body>\n</html>\n`
     }
 
     const api = {
@@ -1797,6 +2252,277 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
           lines.push(`### ${dg.title} (${dg.kind})`, '', `~~~${dg.kind}`, dg.source, '~~~', '')
         }
         return { format: 'markdown', filename: `arsitektur-${slug}.md`, content: lines.join('\n') + '\n' }
+      },
+
+      // --- UI/UX: halaman, node registry, state/interaksi, relasi & preview (sesi 09) ---
+      UiPagesList: async (projectId: string) => {
+        const p = findProject(projectId)
+        return clone(domainFor(p).uiPages)
+      },
+      UiPagesCreate: async (projectId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const data = uiPageInputMock(input ?? {})
+        uiCheckRoute(d, data.route, '')
+        const now = nowIso()
+        const page: MockUiPage = {
+          id: nextId('uipage'),
+          projectId: p.id,
+          name: data.name,
+          route: data.route,
+          description: data.description,
+          layoutJson: data.layoutJson,
+          responsiveRulesJson: data.responsiveRulesJson,
+          uxFlow: data.uxFlow,
+          html: uiStarterHtml(data.name),
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+        }
+        d.uiPages.push(page)
+        if (!d.uiVersions[page.id]) d.uiVersions[page.id] = []
+        d.uiVersions[page.id].push({
+          id: nextId('uiver'),
+          projectId: p.id,
+          pageId: page.id,
+          version: 1,
+          html: page.html,
+          nodes: [],
+          note: 'Halaman dibuat',
+          author: 'user',
+          createdAt: now,
+        })
+        addActivity(p.id, 'ui.page.create')
+        persist()
+        return clone(page)
+      },
+      UiPagesUpdate: async (projectId: string, id: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const page = uiPageFor(d, id)
+        const data = uiPageInputMock(input ?? {})
+        uiCheckRoute(d, data.route, id)
+        page.name = data.name
+        page.route = data.route
+        page.description = data.description
+        page.layoutJson = data.layoutJson
+        page.responsiveRulesJson = data.responsiveRulesJson
+        page.uxFlow = data.uxFlow
+        page.updatedAt = nowIso()
+        addActivity(p.id, 'ui.page.update')
+        persist()
+        return clone(page)
+      },
+      UiPagesDelete: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        uiPageFor(d, id)
+        const nodeIds = new Set(d.uiNodes.filter((n) => n.pageId === id).map((n) => n.id))
+        d.uiPages = d.uiPages.filter((x) => x.id !== id)
+        d.uiNodes = d.uiNodes.filter((n) => n.pageId !== id)
+        d.uiStates = d.uiStates.filter((s) => !nodeIds.has(s.nodeId))
+        d.uiInteractions = d.uiInteractions.filter((ix) => !nodeIds.has(ix.nodeId))
+        delete d.uiVersions[id]
+        addActivity(p.id, 'ui.page.delete')
+        persist()
+      },
+      UiPageGet: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const page = uiPageFor(d, id)
+        const nodes = d.uiNodes.filter((n) => n.pageId === page.id)
+        const nodeIds = new Set(nodes.map((n) => n.id))
+        return clone({
+          page,
+          nodes,
+          states: d.uiStates.filter((s) => nodeIds.has(s.nodeId)),
+          interactions: d.uiInteractions.filter((ix) => nodeIds.has(ix.nodeId)),
+        })
+      },
+      UiPageSave: async (projectId: string, id: string, html: string, note: string, allowRemoveKeys: string[] | null) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const page = uiPageFor(d, id)
+        return uiSavePageMock(
+          p,
+          d,
+          page,
+          typeof html === 'string' ? html : '',
+          trimText(note),
+          Array.isArray(allowRemoveKeys) ? allowRemoveKeys : [],
+        )
+      },
+      UiPageVersionsList: async (projectId: string, pageId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        uiPageFor(d, pageId)
+        return clone([...(d.uiVersions[pageId] ?? [])].sort((a, b) => b.version - a.version))
+      },
+      UiPageVersionsRestore: async (projectId: string, pageId: string, version: number, note: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const page = uiPageFor(d, pageId)
+        if (!Number.isInteger(version) || version < 1) fail('MF-VAL-400', 'Versi tidak valid.', { field: 'version' })
+        const ver = (d.uiVersions[pageId] ?? []).find((v) => v.version === version)
+        if (!ver) fail('MF-DB-404', 'Versi halaman tidak ditemukan.')
+        const snapKeys = new Set(ver.nodes.map((n) => n.nodeKey))
+        const allow = d.uiNodes.filter((n) => n.pageId === pageId && !snapKeys.has(n.nodeKey)).map((n) => n.nodeKey)
+        const noteText = trimText(note) || `Dipulihkan dari versi ${version}`
+        return uiSavePageMock(p, d, page, ver.html, noteText, allow, { restoreNodes: ver.nodes, auditAction: 'ui.page.restore' })
+      },
+      UiPagePreviewHtml: async (projectId: string, pageId: string, mode: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const page = uiPageFor(d, pageId)
+        return uiBuildPreviewMock(p, d, page, mode)
+      },
+      UiNodeStatesList: async (projectId: string, nodeId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        uiNodeFor(d, nodeId)
+        return clone(d.uiStates.filter((s) => s.nodeId === nodeId))
+      },
+      UiNodeStatesCreate: async (projectId: string, nodeId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        uiNodeFor(d, nodeId)
+        const stateVal = trimText(input?.state).toLowerCase()
+        if (!UI_STATES.includes(stateVal)) fail('MF-VAL-400', 'State tidak valid.', { field: 'state' })
+        const specJson = uiSpecObjectMock(input?.specJson)
+        if (d.uiStates.some((s) => s.nodeId === nodeId && s.state === stateVal)) {
+          fail('MF-DB-409', 'State sudah didefinisikan untuk node ini.', { field: 'state' })
+        }
+        const now = nowIso()
+        const st: MockUiState = {
+          id: nextId('uistate'),
+          projectId: p.id,
+          nodeId,
+          state: stateVal,
+          specJson,
+          createdAt: now,
+          updatedAt: now,
+        }
+        d.uiStates.push(st)
+        addActivity(p.id, 'ui.state.create')
+        persist()
+        return clone(st)
+      },
+      UiNodeStatesUpdate: async (projectId: string, nodeId: string, id: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        uiNodeFor(d, nodeId)
+        const st = d.uiStates.find((s) => s.id === id && s.nodeId === nodeId)
+        if (!st) fail('MF-DB-404', 'State tidak ditemukan.')
+        const stateVal = trimText(input?.state).toLowerCase()
+        if (!UI_STATES.includes(stateVal)) fail('MF-VAL-400', 'State tidak valid.', { field: 'state' })
+        const specJson = uiSpecObjectMock(input?.specJson)
+        if (d.uiStates.some((s) => s.nodeId === nodeId && s.state === stateVal && s.id !== id)) {
+          fail('MF-DB-409', 'State sudah didefinisikan untuk node ini.', { field: 'state' })
+        }
+        st.state = stateVal
+        st.specJson = specJson
+        st.updatedAt = nowIso()
+        addActivity(p.id, 'ui.state.update')
+        persist()
+        return clone(st)
+      },
+      UiNodeStatesDelete: async (projectId: string, nodeId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        uiNodeFor(d, nodeId)
+        if (!d.uiStates.some((s) => s.id === id && s.nodeId === nodeId)) fail('MF-DB-404', 'State tidak ditemukan.')
+        d.uiStates = d.uiStates.filter((s) => !(s.id === id && s.nodeId === nodeId))
+        addActivity(p.id, 'ui.state.delete')
+        persist()
+      },
+      UiNodeInteractionsList: async (projectId: string, nodeId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        uiNodeFor(d, nodeId)
+        return clone(d.uiInteractions.filter((ix) => ix.nodeId === nodeId))
+      },
+      UiNodeInteractionsCreate: async (projectId: string, nodeId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        uiNodeFor(d, nodeId)
+        const data = uiInteractionInputMock(input ?? {})
+        const now = nowIso()
+        const ix: MockUiInteraction = {
+          id: nextId('uiint'),
+          projectId: p.id,
+          nodeId,
+          ...data,
+          createdAt: now,
+          updatedAt: now,
+        }
+        d.uiInteractions.push(ix)
+        addActivity(p.id, 'ui.interaction.create')
+        persist()
+        return clone(ix)
+      },
+      UiNodeInteractionsUpdate: async (projectId: string, nodeId: string, id: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        uiNodeFor(d, nodeId)
+        const ix = d.uiInteractions.find((x) => x.id === id && x.nodeId === nodeId)
+        if (!ix) fail('MF-DB-404', 'Interaksi tidak ditemukan.')
+        const data = uiInteractionInputMock(input ?? {})
+        ix.event = data.event
+        ix.effectType = data.effectType
+        ix.target = data.target
+        ix.specJson = data.specJson
+        ix.updatedAt = nowIso()
+        addActivity(p.id, 'ui.interaction.update')
+        persist()
+        return clone(ix)
+      },
+      UiNodeInteractionsDelete: async (projectId: string, nodeId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        uiNodeFor(d, nodeId)
+        if (!d.uiInteractions.some((x) => x.id === id && x.nodeId === nodeId)) fail('MF-DB-404', 'Interaksi tidak ditemukan.')
+        d.uiInteractions = d.uiInteractions.filter((x) => !(x.id === id && x.nodeId === nodeId))
+        addActivity(p.id, 'ui.interaction.delete')
+        persist()
+      },
+      UiNodeRelations: async (nodeId: string) => {
+        let projectId = ''
+        let found: MockUiNode | null = null
+        for (const pid of Object.keys(domain)) {
+          const n = (domain[pid].uiNodes ?? []).find((x) => x.id === nodeId)
+          if (n) {
+            found = n
+            projectId = pid
+            break
+          }
+        }
+        if (!found) fail('MF-DB-404', 'Node tidak ditemukan.')
+        const d = domain[projectId]
+        const rels: Array<Record<string, unknown>> = []
+        const parent = d.uiNodes.find((n) => n.id === found.parentId)
+        if (parent) {
+          rels.push({
+            id: `rel-${parent.id}-${found.id}`,
+            relation: 'parent_child',
+            fromNodeId: parent.id,
+            fromNodeKey: parent.nodeKey,
+            toNodeId: found.id,
+            toNodeKey: found.nodeKey,
+            direction: 'in',
+          })
+        }
+        for (const child of d.uiNodes.filter((n) => n.parentId === found.id)) {
+          rels.push({
+            id: `rel-${found.id}-${child.id}`,
+            relation: 'parent_child',
+            fromNodeId: found.id,
+            fromNodeKey: found.nodeKey,
+            toNodeId: child.id,
+            toNodeKey: child.nodeKey,
+            direction: 'out',
+          })
+        }
+        return clone(rels)
       },
 
       // --- Design System: tokens, components, versions, builtins & preview (sesi 08) ---
