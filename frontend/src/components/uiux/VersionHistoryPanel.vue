@@ -15,7 +15,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'restored', version: number, result: uiux.SaveResult): void
+  (e: 'restored', pageId: string, version: number, result: uiux.SaveResult): void
   (e: 'retry'): void
 }>()
 
@@ -24,13 +24,16 @@ const restoreTarget = ref<uiux.Version | null>(null)
 const restoreNote = ref('')
 const restoring = ref(false)
 const restoreError = ref<string | null>(null)
+let restoreSeq = 0
 
 watch(
   () => props.pageId,
   () => {
+    restoreSeq++
     expandedVersion.value = null
     restoreTarget.value = null
     restoreError.value = null
+    restoring.value = false
   },
 )
 
@@ -39,24 +42,40 @@ function toggleView(version: number) {
 }
 
 function openRestore(v: uiux.Version) {
+  if (restoring.value) return
   restoreError.value = null
   restoreNote.value = ''
   restoreTarget.value = v
 }
 
+function closeRestore() {
+  // Dialog tidak boleh ditutup selama permintaan pemulihan masih berjalan.
+  if (restoring.value) return
+  restoreTarget.value = null
+  restoreError.value = null
+}
+
 async function confirmRestore() {
   const target = restoreTarget.value
   if (!target || restoring.value) return
+  const projectId = props.projectId
+  const pageId = props.pageId
+  const seq = ++restoreSeq
+  const samePage = () => seq === restoreSeq && props.projectId === projectId && props.pageId === pageId
   restoring.value = true
   restoreError.value = null
   try {
-    const result = await call(UiPageVersionsRestore, props.projectId, props.pageId, target.version, restoreNote.value.trim())
-    restoreTarget.value = null
-    emit('restored', target.version, result)
+    const result = await call(UiPageVersionsRestore, projectId, pageId, target.version, restoreNote.value.trim())
+    if (samePage()) {
+      restoreTarget.value = null
+      restoring.value = false
+    }
+    emit('restored', pageId, target.version, result)
   } catch (e) {
-    restoreError.value = toApiError(e).message
-  } finally {
-    restoring.value = false
+    if (samePage()) {
+      restoreError.value = toApiError(e).message
+      restoring.value = false
+    }
   }
 }
 </script>
@@ -128,7 +147,7 @@ async function confirmRestore() {
     <ModalDialog
       v-if="restoreTarget"
       :title="t('uiux.versions.restoreTitle', { version: restoreTarget.version })"
-      @close="restoreTarget = null"
+      @close="closeRestore"
     >
       <div class="flex flex-col gap-3">
         <p class="text-[13px] text-mf-text">
@@ -159,8 +178,9 @@ async function confirmRestore() {
           <button
             type="button"
             data-action="cancel-restore"
-            class="rounded-md border border-mf-border px-3 py-1.5 text-[13px] font-medium text-mf-text hover:bg-mf-app"
-            @click="restoreTarget = null"
+            :disabled="restoring"
+            class="rounded-md border border-mf-border px-3 py-1.5 text-[13px] font-medium text-mf-text hover:bg-mf-app disabled:opacity-60"
+            @click="closeRestore"
           >
             {{ t('uiux.versions.cancel') }}
           </button>

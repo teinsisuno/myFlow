@@ -57,6 +57,9 @@ async function save() {
   saving.value = true
   error.value = null
   status.value = null
+  const projectId = props.projectId
+  const pageId = props.page.id
+  const samePage = () => props.projectId === projectId && props.page.id === pageId
   try {
     const payload = {
       name: props.page.name,
@@ -70,16 +73,20 @@ async function save() {
         to_page: r.to_page.trim(),
       })),
     }
-    const updated = await call(UiPagesUpdate, props.projectId, props.page.id, payload as unknown as uiux.PageInput)
-    rows.value = (updated.uxFlow ?? []).map((tr) => ({
-      from_node: tr.from_node ?? '',
-      event: tr.event ?? '',
-      to_page: tr.to_page ?? '',
-    }))
-    status.value = t('uiux.flow.saved')
+    const updated = await call(UiPagesUpdate, projectId, pageId, payload as unknown as uiux.PageInput)
+    // Bila halaman aktif sudah berganti saat respons tiba, jangan menimpa baris
+    // halaman baru; cukup teruskan hasil agar daftar halaman proyek diperbarui.
+    if (samePage()) {
+      rows.value = (updated.uxFlow ?? []).map((tr) => ({
+        from_node: tr.from_node ?? '',
+        event: tr.event ?? '',
+        to_page: tr.to_page ?? '',
+      }))
+      status.value = t('uiux.flow.saved')
+    }
     emit('saved', updated)
   } catch (e) {
-    error.value = toApiError(e).message
+    if (samePage()) error.value = toApiError(e).message
   } finally {
     saving.value = false
   }

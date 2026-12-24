@@ -60,6 +60,7 @@ const activePageId = ref<string | null>(null)
 
 // --- Detail halaman aktif ---
 const detail = ref<uiux.PageDetail | null>(null)
+const detailLoading = ref(false)
 const detailError = ref<string | null>(null)
 const versions = ref<uiux.Version[]>([])
 const versionsLoading = ref(false)
@@ -176,6 +177,13 @@ async function loadPages(projectId: string) {
   }
 }
 
+function wrapResult<T>(p: Promise<T>): Promise<{ value: T | null; err: unknown }> {
+  return p.then(
+    (value): { value: T | null; err: unknown } => ({ value, err: null }),
+    (err): { value: T | null; err: unknown } => ({ value: null, err }),
+  )
+}
+
 async function loadPageData(
   projectId: string,
   pageId: string,
@@ -183,47 +191,55 @@ async function loadPageData(
 ) {
   const seq = ++pageSeq
   const previewToken = ++previewSeq
+  detailLoading.value = true
+  previewLoading.value = true
+  versionsLoading.value = true
   detailError.value = null
   previewError.value = null
   versionsError.value = null
-  previewLoading.value = true
-  versionsLoading.value = true
-  try {
-    const [det, html, vers] = await Promise.all([
-      call(UiPageGet, projectId, pageId),
-      call(UiPagePreviewHtml, projectId, pageId, mode.value),
-      call(UiPageVersionsList, projectId, pageId),
-    ])
-    if (
-      seq !== pageSeq ||
-      previewToken !== previewSeq ||
-      projectId !== store.activeProject?.id ||
-      pageId !== activePageId.value
-    ) {
-      return
+  // Detail, versi, dan preview dimuat terpisah agar perubahan mode kanvas
+  // (yang memuat ulang preview) tidak membatalkan pemuatan detail halaman.
+  const [detRes, verRes, preRes] = await Promise.all([
+    wrapResult(call(UiPageGet, projectId, pageId)),
+    wrapResult(call(UiPageVersionsList, projectId, pageId)),
+    wrapResult(call(UiPagePreviewHtml, projectId, pageId, mode.value)),
+  ])
+  const samePage =
+    seq === pageSeq && projectId === store.activeProject?.id && pageId === activePageId.value
+  if (samePage) {
+    if (detRes.err === null && detRes.value !== null) {
+      const det = detRes.value
+      detail.value = det
+      if (!opts.keepEditor) {
+        resetEditor()
+        resetSelection()
+        navigateNotice.value = ''
+        editorHtml.value = det.page.html
+        savedVersion.value = det.page.version
+      } else if (
+        selectedNodeKey.value &&
+        !det.nodes.some((n) => n.nodeKey === selectedNodeKey.value)
+      ) {
+        resetSelection()
+      }
+    } else if (detRes.err !== null) {
+      detailError.value = toApiError(detRes.err).message
     }
-    detail.value = det
-    previewHtml.value = typeof html === 'string' ? html : ''
-    versions.value = Array.isArray(vers) ? vers : []
-    if (!opts.keepEditor) {
-      resetEditor()
-      resetSelection()
-      navigateNotice.value = ''
-      editorHtml.value = det.page.html
-      savedVersion.value = det.page.version
-    } else if (selectedNodeKey.value && !det.nodes.some((n) => n.nodeKey === selectedNodeKey.value)) {
-      resetSelection()
+    if (verRes.err === null && verRes.value !== null) {
+      versions.value = Array.isArray(verRes.value) ? verRes.value : []
+    } else if (verRes.err !== null) {
+      versionsError.value = toApiError(verRes.err).message
     }
-  } catch (e) {
-    if (seq !== pageSeq || previewToken !== previewSeq) return
-    const message = toApiError(e).message
-    detailError.value = message
-    previewError.value = message
-  } finally {
-    if (seq === pageSeq) {
-      previewLoading.value = false
-      versionsLoading.value = false
+    detailLoading.value = false
+    versionsLoading.value = false
+  }
+  if (previewToken === previewSeq && seq === pageSeq && pageId === activePageId.value) {
+    if (preRes.err === null && typeof preRes.value === 'string') {
+      previewHtml.value = preRes.value
+    } else if (preRes.err !== null) {
+      previewError.value = toApiError(preRes.err).message
     }
+    previewLoading.value = false
   }
 }
 
@@ -279,6 +295,7 @@ watch(
     pagesError.value = null
     activePageId.value = null
     detail.value = null
+    detailLoading.value = false
     detailError.value = null
     versions.value = []
     versionsLoading.value = false
@@ -312,6 +329,7 @@ watch(activePageId, (pageId) => {
     relationsSeq++
     versionsSeq++
     detail.value = null
+    detailLoading.value = false
     detailError.value = null
     previewHtml.value = ''
     previewError.value = null
@@ -324,6 +342,20 @@ watch(activePageId, (pageId) => {
     resetSelection()
     return
   }
+  // Kosongkan state halaman sebelumnya sebelum memuat halaman baru agar data
+  // atau aksi halaman lama tidak tampil/tersimpan ke halaman yang baru dipilih.
+  detail.value = null
+  detailError.value = null
+  versions.value = []
+  versionsError.value = null
+  previewHtml.value = ''
+  previewError.value = null
+  navigateNotice.value = ''
+  detailLoading.value = true
+  previewLoading.value = true
+  versionsLoading.value = true
+  resetEditor()
+  resetSelection()
   void loadPageData(projectId, pageId)
 })
 
@@ -384,7 +416,16 @@ function onNoteInput(value: string) {
 async function savePage(allowRemove: string[] = []) {
   const projectId = store.activeProject?.id
   const pageId = activePageId.value
-  if (!projectId || !pageId || saving.value) return
+  if (
+    !projectId ||
+    !pageId ||
+    saving.value ||
+    detailLoading.value ||
+    !detail.value ||
+    detail.value.page.id !== pageId
+  ) {
+    return
+  }
   saving.value = true
   saveError.value = null
   saveStatus.value = null
@@ -463,6 +504,8 @@ function normalizeTarget(value: string): string {
 }
 
 function onNavigate(payload: NavigatePayload) {
+  // Navigasi hanya untuk interaksi PREVIEW; di INSPECT klik hanya memeriksa node.
+  if (mode.value !== 'preview') return
   const target = payload.target
   const norm = normalizeTarget(target)
   if (!norm) return
@@ -498,7 +541,10 @@ function onFlowSaved(updated: uiux.Page) {
   }
 }
 
-async function onRestored(fromVersion: number, result: uiux.SaveResult) {
+async function onRestored(pageId: string, fromVersion: number, result: uiux.SaveResult) {
+  pages.value = pages.value.map((p) => (p.id === result.page.id ? result.page : p))
+  // Abaikan bila pengguna sudah pindah halaman/proyek saat restore berjalan.
+  if (pageId !== activePageId.value || result.page.id !== activePageId.value) return
   editorHtml.value = result.html
   editorNote.value = ''
   editorDirty.value = false
@@ -507,10 +553,8 @@ async function onRestored(fromVersion: number, result: uiux.SaveResult) {
   saveError.value = null
   savedVersion.value = result.version
   saveStatus.value = t('uiux.versions.restored', { version: fromVersion, newVersion: result.version })
-  pages.value = pages.value.map((p) => (p.id === result.page.id ? result.page : p))
   const projectId = store.activeProject?.id
-  const pageId = activePageId.value
-  if (projectId && pageId) await loadPageData(projectId, pageId, { keepEditor: true })
+  if (projectId) await loadPageData(projectId, pageId, { keepEditor: true })
 }
 
 // --- CRUD halaman ---
@@ -653,6 +697,7 @@ async function confirmDeletePage() {
             :breakpoint="breakpoint"
             :page-version="pageVersion"
             :saving="saving"
+            :disabled="detailLoading || !detail"
             :history-open="activeTab === 'versions'"
             @update:mode="setMode"
             @update:breakpoint="setBreakpoint"
@@ -694,7 +739,7 @@ async function confirmDeletePage() {
                 class="relative h-[480px] overflow-auto rounded-md border border-mf-border bg-mf-canvas"
               >
                 <div
-                  v-if="previewLoading && !previewHtml"
+                  v-if="(detailLoading || previewLoading) && !previewHtml"
                   role="status"
                   class="flex h-full items-center justify-center gap-2 text-[13px] text-mf-muted"
                 >

@@ -97,6 +97,29 @@ describe('UxFlowPanel', () => {
     expect(wrapper.emitted('saved')).toBeUndefined()
   })
 
+  it('respons simpan yang terlambat tidak menimpa baris halaman baru', async () => {
+    const pageA = makePage()
+    const pageB = makePage({ id: 'pg2', name: 'Keranjang', route: '/keranjang', uxFlow: [] })
+    const wrapper = mount(UxFlowPanel, {
+      props: { projectId: 'p1', page: pageA, pages: [pageA, pageB], nodeKeys: [] },
+    })
+    let resolveUpdate: (v: uiux.Page) => void = () => {}
+    const pending = new Promise<uiux.Page>((resolve) => {
+      resolveUpdate = resolve
+    })
+    mockedUpdate.mockReturnValueOnce(pending)
+    await wrapper.find('[data-action="save-flow"]').trigger('click')
+    await wrapper.setProps({ page: pageB })
+    expect(wrapper.findAll('[data-transition]')).toHaveLength(0)
+
+    resolveUpdate(pageA)
+    await flushPromises()
+    expect(wrapper.findAll('[data-transition]')).toHaveLength(0)
+    expect(wrapper.find('[data-flow-status]').exists()).toBe(false)
+    expect(wrapper.emitted('saved')).toHaveLength(1)
+    expect((wrapper.emitted('saved')![0][0] as uiux.Page).id).toBe('pg1')
+  })
+
   it('mereset baris saat halaman aktif berganti', async () => {
     const page = makePage()
     const other = makePage({

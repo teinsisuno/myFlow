@@ -38,10 +38,10 @@ const pageBridgeScript = `(function () {
   }
   document.addEventListener('click', function (ev) {
     if (MODE === 'inspect') {
-      var el = closest(ev.target, '[data-myflow-id]');
-      if (!el) { return; }
       ev.preventDefault();
       ev.stopPropagation();
+      var el = closest(ev.target, '[data-myflow-id]');
+      if (!el) { return; }
       send('inspect', inspectPayload(el, ev.target, ev));
       return;
     }
@@ -118,10 +118,61 @@ func cssVarName(tokenKey string) string {
 }
 
 // cssValueForVariable meng-escape nilai token agar tidak dapat menutup blok
-// CSS atau menyisipkan tag berbahaya di dokumen preview.
+// CSS, membuka komentar, atau menyisipkan tag berbahaya di dokumen preview.
 func cssValueForVariable(value string) string {
-	replacer := strings.NewReplacer("<", `\3c `, ">", `\3e `, "{", " ", "}", " ", ";", " ")
+	replacer := strings.NewReplacer(
+		"\\", `\5c `,
+		"/*", `/\2a `,
+		"*/", `\2a /`,
+		"<", `\3c `,
+		">", `\3e `,
+		"{", " ",
+		"}", " ",
+		";", " ",
+	)
 	return strings.TrimSpace(replacer.Replace(value))
+}
+
+// stripUnsafePreviewTags membuang semua start tag <meta> dan <base> langsung
+// dari sumber HTML (case-insensitive, sadar kutip), termasuk yang berada di
+// dalam konteks asing (<svg>/<math>), <template>, atau setelah komentar
+// pendek seperti <!--> yang dapat dibaca browser sebagai markup aktif.
+// CSP tidak memblokir navigasi meta refresh, jadi tag harus dihapus dari teks.
+func stripUnsafePreviewTags(src string) string {
+	var b strings.Builder
+	n := len(src)
+	for i := 0; i < n; {
+		if src[i] == '<' && i+1 < n && isASCIIAlpha(src[i+1]) {
+			j := i + 1
+			for j < n && isTagNameChar(src[j]) {
+				j++
+			}
+			name := strings.ToLower(src[i+1 : j])
+			if name == "meta" || name == "base" {
+				k := j
+				var quote byte
+				for k < n {
+					c := src[k]
+					if quote != 0 {
+						if c == quote {
+							quote = 0
+						}
+					} else if c == '"' || c == '\'' {
+						quote = c
+					} else if c == '>' {
+						k++
+						break
+					}
+					k++
+				}
+				i = k
+				continue
+			}
+		}
+		b.WriteByte(src[i])
+		i++
+	}
+	return b.String()
 }
 
 func bridgeScript(mode string) string {
@@ -150,11 +201,16 @@ func buildPreviewDocument(pageHTML string, tokens []previewToken, mode string) s
 	}
 	b.WriteString("}\n</style>\n")
 
-	// Buang doctype ganda, <base>, dan <meta http-equiv> milik halaman agar
-	// tidak melonggarkan CSP / mengalihkan URL relatif.
+	// Buang doctype ganda, <base>, dan <meta> milik halaman agar tidak
+	// melonggarkan CSP / mengalihkan URL relatif / navigasi meta refresh.
+	sanitized := stripUnsafePreviewTags(pageHTML)
 	var pagePart strings.Builder
 	bodyClose := -1
-	for _, tok := range tokenizeHTML(pageHTML) {
+	skipDepth := 0
+	inertTag := func(name string) bool {
+		return name == "template" || name == "noscript" || name == "svg" || name == "math"
+	}
+	for _, tok := range tokenizeHTML(sanitized) {
 		switch tok.kind {
 		case tokDoctype:
 			continue
@@ -165,11 +221,18 @@ func buildPreviewDocument(pageHTML string, tokens []previewToken, mode string) s
 			if tok.name == "meta" && hasHTTPEquiv(tok.attrs) {
 				continue
 			}
+			if inertTag(tok.name) && !tok.selfClosing {
+				skipDepth++
+			}
+		case tokEndTag:
+			if inertTag(tok.name) && skipDepth > 0 {
+				skipDepth--
+			}
+			if tok.name == "body" && skipDepth == 0 {
+				bodyClose = pagePart.Len()
+			}
 		}
-		if tok.kind == tokEndTag && tok.name == "body" {
-			bodyClose = pagePart.Len()
-		}
-		pagePart.WriteString(pageHTML[tok.start:tok.end])
+		pagePart.WriteString(sanitized[tok.start:tok.end])
 	}
 	script := "<script>\n" + bridgeScript(mode) + "\n</script>\n"
 	part := pagePart.String()

@@ -46,13 +46,19 @@ type htmlToken struct {
 }
 
 var (
-	rawTextTags     = map[string]bool{"script": true, "style": true, "textarea": true, "title": true}
+	// Elemen raw text HTML (isi diperlakukan sebagai teks, bukan tag) — hanya
+	// di luar konten asing (<svg>/<math>) dan bukan <plaintext> (sampai EOF).
+	rawTextTags = map[string]bool{
+		"script": true, "style": true, "textarea": true, "title": true,
+		"xmp": true, "iframe": true, "noembed": true, "noframes": true,
+	}
 	voidElements    = map[string]bool{"area": true, "base": true, "br": true, "col": true, "embed": true, "hr": true, "img": true, "input": true, "link": true, "meta": true, "param": true, "source": true, "track": true, "wbr": true}
 	excludedElement = map[string]bool{
 		"html": true, "head": true, "body": true, "meta": true, "title": true,
 		"link": true, "base": true, "style": true, "script": true, "noscript": true,
 		"template": true, "source": true, "track": true, "area": true, "param": true,
-		"col": true, "colgroup": true, "wbr": true,
+		"col": true, "colgroup": true, "wbr": true, "xmp": true, "plaintext": true,
+		"iframe": true, "noembed": true, "noframes": true,
 	}
 	skipSubtree = map[string]bool{"template": true, "noscript": true}
 )
@@ -217,10 +223,71 @@ func scanStartTag(src string, i int) (htmlToken, int) {
 	return tok, pos
 }
 
+// findScriptClose mencari penutup </script> dengan mengikuti state script data
+// HTML (escaped/double-escaped) agar `<!--<script>...</script>...` tidak salah
+// menutup script di tengah.
+func findScriptClose(src string, from int) int {
+	const (
+		scriptNormal = iota
+		scriptEscaped
+		scriptDoubleEscaped
+	)
+	state := scriptNormal
+	isDelim := func(pos int) bool {
+		return pos >= len(src) || isHTMLSpace(src[pos]) || src[pos] == '>' || src[pos] == '/'
+	}
+	for p := from; p < len(src); p++ {
+		if src[p] != '<' {
+			if src[p] == '-' && state != scriptNormal && p+2 < len(src) && src[p+1] == '-' && src[p+2] == '>' {
+				if state == scriptDoubleEscaped {
+					state = scriptEscaped
+				} else {
+					state = scriptNormal
+				}
+				p += 2
+			}
+			continue
+		}
+		if p+3 < len(src) && src[p:p+4] == "<!--" && state == scriptNormal {
+			state = scriptEscaped
+			p += 3
+			continue
+		}
+		if p+1 < len(src) && src[p+1] == '/' && p+2+6 <= len(src) && strings.EqualFold(src[p+2:p+8], "script") && isDelim(p+8) {
+			if state == scriptDoubleEscaped {
+				state = scriptEscaped
+				p += 7
+				continue
+			}
+			return p
+		}
+		if p+1 < len(src) && src[p+1] != '/' && p+1+6 <= len(src) && strings.EqualFold(src[p+1:p+7], "script") && isDelim(p+7) {
+			if state == scriptEscaped {
+				state = scriptDoubleEscaped
+			}
+			p += 6
+			continue
+		}
+	}
+	return len(src)
+}
+
+func isCommentShortEmpty(src string, i int) int {
+	// <!--> dan <!---> adalah komentar kosong menurut spesifikasi HTML.
+	if i+4 < len(src) && src[i+4] == '>' {
+		return i + 5
+	}
+	if i+5 < len(src) && src[i+4] == '-' && src[i+5] == '>' {
+		return i + 6
+	}
+	return 0
+}
+
 // tokenizeHTML memecah HTML menjadi token dengan offset byte di sumber.
 func tokenizeHTML(src string) []htmlToken {
 	toks := make([]htmlToken, 0, 64)
 	n := len(src)
+	foreignDepth := 0
 	for i := 0; i < n; {
 		if src[i] != '<' {
 			j := strings.IndexByte(src[i:], '<')
@@ -233,8 +300,17 @@ func tokenizeHTML(src string) []htmlToken {
 		}
 		if i+3 < n && src[i:i+4] == "<!--" {
 			end := n
-			if idx := strings.Index(src[i+4:], "-->"); idx >= 0 {
-				end = i + 4 + idx + 3
+			if short := isCommentShortEmpty(src, i); short > 0 {
+				end = short
+			} else {
+				a := strings.Index(src[i+4:], "-->")
+				b := strings.Index(src[i+4:], "--!>")
+				switch {
+				case a >= 0 && (b < 0 || a <= b):
+					end = i + 4 + a + 3
+				case b >= 0:
+					end = i + 4 + b + 4
+				}
 			}
 			toks = append(toks, htmlToken{kind: tokComment, start: i, end: end})
 			i = end
@@ -261,6 +337,9 @@ func tokenizeHTML(src string) []htmlToken {
 					end = j + idx + 1
 				}
 				toks = append(toks, htmlToken{kind: tokEndTag, start: i, end: end, name: name})
+				if (name == "svg" || name == "math") && foreignDepth > 0 {
+					foreignDepth--
+				}
 				i = end
 				continue
 			}
@@ -272,12 +351,28 @@ func tokenizeHTML(src string) []htmlToken {
 			tok, next := scanStartTag(src, i)
 			toks = append(toks, tok)
 			i = next
-			if rawTextTags[tok.name] && !tok.selfClosing {
-				closeAt := findRawClose(src, i, tok.name)
-				if closeAt > i {
-					toks = append(toks, htmlToken{kind: tokRawText, start: i, end: closeAt})
+			// Di dalam konten asing (<svg>/<math>), browser mem-parse elemen
+			// secara berbeda; jangan perlakukan raw text seperti di HTML biasa.
+			if foreignDepth == 0 && !tok.selfClosing {
+				if tok.name == "plaintext" {
+					if i < n {
+						toks = append(toks, htmlToken{kind: tokRawText, start: i, end: n})
+					}
+					return toks
 				}
-				i = closeAt
+				if rawTextTags[tok.name] {
+					closeAt := findRawClose(src, i, tok.name)
+					if tok.name == "script" {
+						closeAt = findScriptClose(src, i)
+					}
+					if closeAt > i {
+						toks = append(toks, htmlToken{kind: tokRawText, start: i, end: closeAt})
+					}
+					i = closeAt
+				}
+			}
+			if (tok.name == "svg" || tok.name == "math") && !tok.selfClosing {
+				foreignDepth++
 			}
 			continue
 		}
@@ -285,6 +380,28 @@ func tokenizeHTML(src string) []htmlToken {
 		i++
 	}
 	return toks
+}
+
+// scanNodeKeyAttrs mengumpulkan semua nilai data-myflow-id non-kosong dari
+// seluruh start tag (termasuk di dalam <svg>/<template>/<noscript>) untuk
+// validasi format/duplikat/asing dan menghindari alokasi key sistem yang
+// bertabrakan dengan atribut yang tetap ada di DOM.
+func scanNodeKeyAttrs(src string) []string {
+	keys := make([]string, 0)
+	for _, tok := range tokenizeHTML(src) {
+		if tok.kind != tokStartTag {
+			continue
+		}
+		for _, a := range tok.attrs {
+			if a.name == "data-myflow-id" {
+				if k := strings.TrimSpace(a.value); k != "" {
+					keys = append(keys, k)
+				}
+				break
+			}
+		}
+	}
+	return keys
 }
 
 // scannedElement adalah satu elemen node UI yang ditemukan di body HTML.
@@ -373,26 +490,21 @@ func fallbackLabel(attrs []htmlAttr) string {
 	return ""
 }
 
-// scanElements memindai elemen node UI dalam body HTML (urutan dokumen).
+// scanElements memindai elemen node UI halaman (urutan dokumen). Semua elemen
+// non-metadata dianggap konten body seperti parser HTML browser (elemen di
+// dalam <head>, di antara </head> dan <body>, atau setelah </body> tetap
+// dipindahkan browser ke body); anak <svg>/<math>, <template>, dan <noscript>
+// dilewati, begitu pula konten raw text (script/style/xmp/plaintext/...).
 func scanElements(src string) []scannedElement {
 	toks := tokenizeHTML(src)
-	hasBody := false
-	for _, tok := range toks {
-		if tok.kind == tokStartTag && tok.name == "body" {
-			hasBody = true
-			break
-		}
-	}
 
 	var (
-		elements  []scannedElement
-		texts     []strings.Builder
-		fallbacks []string
-		stack     []parseFrame
-		inHead    bool
-		inBody    bool
-		svgDepth  int
-		skipIn    int
+		elements     []scannedElement
+		texts        []strings.Builder
+		fallbacks    []string
+		stack        []parseFrame
+		foreignDepth int
+		skipIn       int
 	)
 	for _, tok := range toks {
 		switch tok.kind {
@@ -404,18 +516,8 @@ func scanElements(src string) []scannedElement {
 		case tokStartTag:
 			name := tok.name
 			isVoid := voidElements[name] || tok.selfClosing
-			if name == "head" {
-				inHead = true
-			}
-			if name == "body" {
-				inBody = true
-			}
-			effectiveBody := inBody
-			if !hasBody {
-				effectiveBody = !inHead
-			}
 			skipped := skipIn > 0
-			nodeWorthy := !skipped && !excludedElement[name] && effectiveBody && svgDepth == 0
+			nodeWorthy := !skipped && !excludedElement[name] && foreignDepth == 0
 
 			frame := parseFrame{tag: name, nodeIdx: -1}
 			if nodeWorthy {
@@ -466,16 +568,10 @@ func scanElements(src string) []scannedElement {
 				}
 				stack = append(stack, frame)
 			}
-			if name == "svg" && !isVoid {
-				svgDepth++
+			if (name == "svg" || name == "math") && !isVoid {
+				foreignDepth++
 			}
 		case tokEndTag:
-			if tok.name == "head" {
-				inHead = false
-			}
-			if tok.name == "body" {
-				inBody = false
-			}
 			// Cari frame terdekat dengan tag yang sama; buang frame di atasnya
 			// (menangani tag tidak ditutup dengan rapi).
 			match := -1
@@ -492,8 +588,8 @@ func scanElements(src string) []scannedElement {
 				if stack[k].countsAsSkip {
 					skipIn--
 				}
-				if stack[k].tag == "svg" {
-					svgDepth--
+				if stack[k].tag == "svg" || stack[k].tag == "math" {
+					foreignDepth--
 				}
 			}
 			stack = stack[:match]

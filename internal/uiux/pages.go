@@ -630,11 +630,20 @@ func loadLastChangedVersions(ctx context.Context, q queryer, projectID, pageID s
 		if err := json.Unmarshal([]byte(raw), &snaps); err != nil {
 			continue
 		}
+		present := make(map[string]bool, len(snaps))
 		for _, sn := range snaps {
+			present[sn.NodeKey] = true
 			sig := snapshotSignature(sn)
 			if prev[sn.NodeKey] != sig {
 				last[sn.NodeKey] = version
 				prev[sn.NodeKey] = sig
+			}
+		}
+		// Node yang hilang di versi ini tidak boleh membawa signature lama ke
+		// versi berikutnya, agar penambahan ulang terhitung perubahan baru.
+		for k := range prev {
+			if !present[k] {
+				delete(prev, k)
 			}
 		}
 	}
@@ -645,11 +654,6 @@ func loadLastChangedVersions(ctx context.Context, q queryer, projectID, pageID s
 }
 
 // --- Rekonsiliasi node registry & versi halaman ---
-
-type nodeOwner struct {
-	projectID string
-	pageID    string
-}
 
 type nodeRow struct {
 	id              string
@@ -663,8 +667,12 @@ type nodeRow struct {
 	specJSON        string
 }
 
-func queryNodeOwners(ctx context.Context, q queryer, keys []string) (map[string]nodeOwner, error) {
-	out := make(map[string]nodeOwner, len(keys))
+// findForeignNodeKeys mengembalikan key (sesuai urutan keys) yang sudah
+// dimiliki node halaman lain di proyek yang sama. Keunikan node_key adalah per
+// proyek (§6), sehingga key yang sama di proyek berbeda tetap sah dan tidak
+// dianggap asing.
+func findForeignNodeKeys(ctx context.Context, q queryer, keys []string, projectID, pageID string) ([]string, error) {
+	foreign := map[string]bool{}
 	const chunkSize = 400
 	for start := 0; start < len(keys); start += chunkSize {
 		end := min(start+chunkSize, len(keys))
@@ -680,19 +688,28 @@ func queryNodeOwners(ctx context.Context, q queryer, keys []string) (map[string]
 			return nil, db.MapError(err)
 		}
 		for rows.Next() {
-			var key string
-			var owner nodeOwner
-			if err := rows.Scan(&key, &owner.projectID, &owner.pageID); err != nil {
+			var key, ownerProject, ownerPage string
+			if err := rows.Scan(&key, &ownerProject, &ownerPage); err != nil {
 				_ = rows.Close()
 				return nil, db.MapError(err)
 			}
-			out[key] = owner
+			if ownerProject == projectID && ownerPage != pageID {
+				foreign[key] = true
+			}
 		}
 		if err := rows.Err(); err != nil {
 			_ = rows.Close()
 			return nil, db.MapError(err)
 		}
 		_ = rows.Close()
+	}
+	out := make([]string, 0)
+	seen := map[string]bool{}
+	for _, k := range keys {
+		if foreign[k] && !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
 	}
 	return out, nil
 }
@@ -811,32 +828,34 @@ type docNode struct {
 	index           int
 }
 
-// validateElementKeys memeriksa format & duplikat key eksplisit dalam HTML.
-func validateElementKeys(elements []scannedElement) ([]string, error) {
-	explicit := make([]string, 0, len(elements))
+// validateNodeKeys memeriksa format & duplikat seluruh data-myflow-id eksplisit
+// dalam HTML (termasuk yang berada di dalam <svg>/<template>/<noscript>).
+func validateNodeKeys(keys []string) error {
 	invalid := make([]string, 0)
 	seenInvalid := map[string]bool{}
-	for _, el := range elements {
-		if el.Key == "" {
+	for _, k := range keys {
+		if k == "" {
 			continue
 		}
-		explicit = append(explicit, el.Key)
-		if len(el.Key) > maxNodeKeyLen || !nodeKeyRe.MatchString(el.Key) {
-			if !seenInvalid[el.Key] {
-				seenInvalid[el.Key] = true
-				invalid = append(invalid, el.Key)
+		if len(k) > maxNodeKeyLen || !nodeKeyRe.MatchString(k) {
+			if !seenInvalid[k] {
+				seenInvalid[k] = true
+				invalid = append(invalid, k)
 			}
 		}
 	}
 	if len(invalid) > 0 {
-		return nil, apperr.New(CodeNodeIDFormat,
+		return apperr.New(CodeNodeIDFormat,
 			"Format data-myflow-id tidak valid (gunakan huruf kecil, angka, strip; 2–7 segmen; maks 64 karakter).").
 			WithDetail("nodeKeys", invalid)
 	}
 	seen := map[string]bool{}
 	dups := make([]string, 0)
 	seenDup := map[string]bool{}
-	for _, k := range explicit {
+	for _, k := range keys {
+		if k == "" {
+			continue
+		}
 		if seen[k] && !seenDup[k] {
 			seenDup[k] = true
 			dups = append(dups, k)
@@ -844,10 +863,10 @@ func validateElementKeys(elements []scannedElement) ([]string, error) {
 		seen[k] = true
 	}
 	if len(dups) > 0 {
-		return nil, apperr.New(CodeNodeIDDuplicate,
+		return apperr.New(CodeNodeIDDuplicate,
 			"data-myflow-id duplikat dalam satu halaman.").WithDetail("nodeKeys", dups)
 	}
-	return explicit, nil
+	return nil
 }
 
 // SavePageVersion menyimpan HTML halaman sebagai versi baru sambil
@@ -889,10 +908,16 @@ func (s *Service) savePage(ctx context.Context, projectID, pageID, htmlSrc, note
 	if err != nil {
 		return SaveResult{}, err
 	}
-	elements := scanElements(htmlSrc)
-	explicitKeys, err := validateElementKeys(elements)
-	if err != nil {
+	allKeys := scanNodeKeyAttrs(htmlSrc)
+	if err := validateNodeKeys(allKeys); err != nil {
 		return SaveResult{}, err
+	}
+	elements := scanElements(htmlSrc)
+	explicitKeys := make([]string, 0, len(elements))
+	for _, el := range elements {
+		if el.Key != "" {
+			explicitKeys = append(explicitKeys, el.Key)
+		}
 	}
 
 	var result SaveResult
@@ -905,25 +930,16 @@ func (s *Service) savePage(ctx context.Context, projectID, pageID, htmlSrc, note
 			return err
 		}
 
-		// Key eksplisit yang sudah terdaftar di proyek/halaman lain = asing.
-		if len(explicitKeys) > 0 {
-			owners, err := queryNodeOwners(ctx, tx, explicitKeys)
+		// Key eksplisit milik halaman lain di proyek yang sama = asing
+		// (key yang sama di proyek lain sah karena keunikan per proyek).
+		if len(allKeys) > 0 {
+			foreign, err := findForeignNodeKeys(ctx, tx, allKeys, projectID, pageID)
 			if err != nil {
 				return err
 			}
-			foreign := make([]string, 0)
-			seenForeign := map[string]bool{}
-			for _, k := range explicitKeys {
-				if owner, ok := owners[k]; ok && (owner.projectID != projectID || owner.pageID != pageID) {
-					if !seenForeign[k] {
-						seenForeign[k] = true
-						foreign = append(foreign, k)
-					}
-				}
-			}
 			if len(foreign) > 0 {
 				return apperr.New(CodeNodeIDForeign,
-					"data-myflow-id sudah dimiliki node proyek/halaman lain.").WithDetail("nodeKeys", foreign)
+					"data-myflow-id sudah dimiliki node halaman lain di proyek ini.").WithDetail("nodeKeys", foreign)
 			}
 		}
 
@@ -964,7 +980,7 @@ func (s *Service) savePage(ctx context.Context, projectID, pageID, htmlSrc, note
 		if err != nil {
 			return err
 		}
-		for _, k := range explicitKeys {
+		for _, k := range allKeys {
 			used[k] = true
 		}
 		alloc := newKeyAllocator(used)

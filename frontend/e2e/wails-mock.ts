@@ -1350,10 +1350,10 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
   function closest(target, selector) { return target && target.closest ? target.closest(selector) : null; }
   document.addEventListener('click', function (ev) {
     if (MODE === 'inspect') {
-      var el = closest(ev.target, '[data-myflow-id]');
-      if (!el) { return; }
       ev.preventDefault();
       ev.stopPropagation();
+      var el = closest(ev.target, '[data-myflow-id]');
+      if (!el) { return; }
       var target = ev.target;
       send('inspect', { id: el.getAttribute('data-myflow-id') || '', tag: target && target.tagName ? String(target.tagName).toLowerCase() : '', classes: target && target.getAttribute ? (target.getAttribute('class') || '') : '', tailwind: el.getAttribute('data-mf-tailwind') || '', tokens: '', x: typeof ev.clientX === 'number' ? ev.clientX : 0, y: typeof ev.clientY === 'number' ? ev.clientY : 0 });
       return;

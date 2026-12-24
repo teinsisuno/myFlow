@@ -430,7 +430,9 @@ func (s *Service) ListNodeRelations(ctx context.Context, nodeID string) ([]NodeR
 		return nil, errInvalidField("nodeId", "Node ID wajib diisi.")
 	}
 	var projectID string
-	err := s.db.QueryRowContext(ctx, `SELECT project_id FROM ui_nodes WHERE id = ?`, nodeID).Scan(&projectID)
+	err := s.db.QueryRowContext(ctx, `
+		SELECT n.project_id FROM ui_nodes n JOIN projects p ON p.id = n.project_id
+		WHERE n.id = ? AND p.deleted_at IS NULL`, nodeID).Scan(&projectID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errNotFound("Node")
 	}

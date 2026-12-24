@@ -7,6 +7,7 @@ const props = defineProps<{
   breakpoint: CanvasBreakpoint
   pageVersion: number
   saving: boolean
+  disabled: boolean
   historyOpen: boolean
 }>()
 
@@ -113,7 +114,7 @@ function setBreakpoint(value: CanvasBreakpoint) {
       <button
         type="button"
         data-action="save-version"
-        :disabled="saving"
+        :disabled="saving || disabled"
         class="inline-flex items-center gap-1.5 rounded-md bg-mf-primary px-2.5 py-1.5 text-[12px] font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
         @click="emit('save')"
       >

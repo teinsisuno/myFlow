@@ -343,27 +343,28 @@ func TestSavePageRejectsInvalidNodeIDs(t *testing.T) {
 		})
 	}
 
-	// Key milik proyek lain → asing.
-	saveHTML(t, env, otherProject, otherPage.ID, `<div data-myflow-id="shared-key-01">x</div>`, SaveOptions{})
-	_, err := env.svc.SavePageVersion(env.ctx, projectID, page.ID, `<div data-myflow-id="shared-key-01">x</div>`, "", SaveOptions{})
-	ae := requireCode(t, err, CodeNodeIDForeign)
-	if keys, ok := ae.Details["nodeKeys"].([]string); !ok || len(keys) != 1 || keys[0] != "shared-key-01" {
-		t.Errorf("detail nodeKeys lintas proyek = %#v", ae.Details["nodeKeys"])
+	// Key yang sama di proyek lain sah (keunikan node_key per proyek).
+	if _, err := env.svc.SavePageVersion(env.ctx, otherProject, otherPage.ID, `<div data-myflow-id="shared-key-01">x</div>`, "", SaveOptions{}); err != nil {
+		t.Fatalf("proyek lain harus boleh memakai key sama: %v", err)
+	}
+	if _, err := env.svc.SavePageVersion(env.ctx, projectID, page.ID, `<div data-myflow-id="shared-key-01">x</div>`, "", SaveOptions{}); err != nil {
+		t.Fatalf("proyek ini harus boleh memakai key sama dengan proyek lain: %v", err)
 	}
 
 	// Key milik halaman lain di proyek yang sama → asing.
 	saveHTML(t, env, projectID, page2.ID, `<div data-myflow-id="other-page-key-01">x</div>`, SaveOptions{})
-	_, err = env.svc.SavePageVersion(env.ctx, projectID, page.ID, `<div data-myflow-id="other-page-key-01">x</div>`, "", SaveOptions{})
-	ae = requireCode(t, err, CodeNodeIDForeign)
+	junk := env.createPage(t, projectID, "Tiga", "/tiga")
+	_, err := env.svc.SavePageVersion(env.ctx, projectID, junk.ID, `<div data-myflow-id="other-page-key-01">x</div>`, "", SaveOptions{})
+	ae := requireCode(t, err, CodeNodeIDForeign)
 	if keys, ok := ae.Details["nodeKeys"].([]string); !ok || len(keys) != 1 || keys[0] != "other-page-key-01" {
 		t.Errorf("detail nodeKeys halaman lain = %#v", ae.Details["nodeKeys"])
 	}
 
 	// Tidak ada perubahan DB akibat penolakan.
-	if n := env.countRows(t, "ui_nodes", "page_id = ?", page.ID); n != 0 {
+	if n := env.countRows(t, "ui_nodes", "page_id = ?", junk.ID); n != 0 {
 		t.Errorf("node halaman bertambah setelah penolakan: %d", n)
 	}
-	if cur, _ := env.svc.GetPage(env.ctx, projectID, page.ID); cur.Page.Version != 1 {
+	if cur, _ := env.svc.GetPage(env.ctx, projectID, junk.ID); cur.Page.Version != 1 {
 		t.Errorf("versi berubah setelah penolakan: %d", cur.Page.Version)
 	}
 }

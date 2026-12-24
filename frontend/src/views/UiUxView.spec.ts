@@ -505,4 +505,82 @@ describe('UiUxView', () => {
     expect(mockedPagesList).not.toHaveBeenCalled()
     expect(mockedPreview).not.toHaveBeenCalled()
   })
+
+  it('toggle mode saat halaman baru masih dimuat tidak membatalkan pemuatan detail & menyimpan terkunci', async () => {
+    const page1 = makePage()
+    const page2 = makePage({ id: 'pg2', name: 'Keranjang', route: '/keranjang', html: HTML_TWO, version: 1 })
+    const { wrapper } = await setup([proj('p1', 'Toko Online')], { pages: [page1, page2] })
+
+    let resolveDetail: (v: uiux.PageDetail) => void = () => {}
+    const pendingDetail = new Promise<uiux.PageDetail>((resolve) => {
+      resolveDetail = resolve
+    })
+    mockedPageGet.mockImplementation((_pid, pageId) =>
+      pageId === 'pg2' ? pendingDetail : Promise.resolve(makeDetail(page1)),
+    )
+
+    await wrapper.find('[data-page-id="pg2"] [data-action="select-page"]').trigger('click')
+    await flushPromises()
+    // Selama detail halaman baru belum siap, editor kosong & tombol simpan terkunci.
+    expect(wrapper.find('[data-action="save-version"]').attributes('disabled')).toBeDefined()
+    expect((wrapper.find('#ui-html-editor').element as HTMLTextAreaElement).value).toBe('')
+    await wrapper.find('[data-action="save-version"]').trigger('click')
+    expect(mockedSave).not.toHaveBeenCalled()
+
+    // Ganti mode ke INSPECT selagi detail masih dimuat.
+    await wrapper.find('[data-mode="inspect"]').trigger('click')
+    await flushPromises()
+    resolveDetail(makeDetail(page2))
+    await settle()
+
+    // Detail & editor halaman baru tetap terisi walau mode berubah di tengah jalan.
+    expect((wrapper.find('#ui-html-editor').element as HTMLTextAreaElement).value).toBe(HTML_TWO)
+    expect(wrapper.find('[data-page-version]').text()).toContain('1')
+    expect(wrapper.find('[data-action="save-version"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('iframe').attributes('srcdoc')).toBe(previewFor('inspect'))
+    dispatchFromFrame(frameWindowOf(wrapper), 'inspect', {
+      id: 'keranjang-main-01',
+      tag: 'main',
+      classes: '',
+      tailwind: '',
+      tokens: '',
+      x: 1,
+      y: 2,
+    })
+    await settle()
+    expect(wrapper.find('[data-inspector-field="nodeKey"]').text()).toContain('keranjang-main-01')
+  })
+
+  it('kegagalan memuat detail mengosongkan editor dan mengunci simpan', async () => {
+    const page1 = makePage()
+    const page2 = makePage({ id: 'pg2', name: 'Keranjang', route: '/keranjang', html: HTML_TWO, version: 1 })
+    const { wrapper } = await setup([proj('p1', 'Toko Online')], { pages: [page1, page2] })
+    mockedPageGet.mockImplementation((_pid, pageId) => {
+      if (pageId === 'pg2') {
+        return Promise.reject(JSON.stringify({ code: 'MF-DB-500', message: 'Gagal memuat detail.' }))
+      }
+      return Promise.resolve(makeDetail(page1))
+    })
+
+    await wrapper.find('[data-page-id="pg2"] [data-action="select-page"]').trigger('click')
+    await settle()
+    expect(wrapper.find('[data-detail-error]').text()).toContain('Gagal memuat detail.')
+    expect((wrapper.find('#ui-html-editor').element as HTMLTextAreaElement).value).toBe('')
+    expect(wrapper.find('[data-action="save-version"]').attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-action="save-version"]').trigger('click')
+    expect(mockedSave).not.toHaveBeenCalled()
+  })
+
+  it('pesan navigate dari halaman diabaikan saat mode INSPECT', async () => {
+    const page1 = makePage()
+    const page2 = makePage({ id: 'pg2', name: 'Keranjang', route: '/keranjang', html: HTML_TWO, version: 1 })
+    const { wrapper } = await setup([proj('p1', 'Toko Online')], { pages: [page1, page2] })
+
+    await wrapper.find('[data-mode="inspect"]').trigger('click')
+    await settle()
+    dispatchFromFrame(frameWindowOf(wrapper), 'navigate', { target: '/keranjang' })
+    await settle()
+    expect(wrapper.find('[data-page-id="pg1"] [data-action="select-page"]').attributes('aria-current')).toBe('true')
+    expect(mockedPageGet).not.toHaveBeenCalledWith('p1', 'pg2')
+  })
 })
