@@ -27,16 +27,16 @@ const (
 
 // Kategori komponen (sesuai CHECK design_components.category).
 const (
-	ComponentButton     = "button"
-	ComponentInput      = "input"
-	ComponentCard       = "card"
-	ComponentTable      = "table"
-	ComponentModal      = "modal"
-	ComponentDropdown   = "dropdown"
-	ComponentNavigation = "navigation"
-	ComponentForm       = "form"
-	ComponentFeedback   = "feedback"
-	ComponentOther      = "other"
+	KindButton     = "button"
+	KindInput      = "input"
+	KindCard       = "card"
+	KindTable      = "table"
+	KindModal      = "modal"
+	KindDropdown   = "dropdown"
+	KindNavigation = "navigation"
+	KindForm       = "form"
+	KindFeedback   = "feedback"
+	KindOther      = "other"
 )
 
 // Batas panjang isian (rune / byte).
@@ -63,9 +63,9 @@ var (
 		CategoryRadius: true, CategoryShadow: true, CategoryBreakpoint: true, CategoryLayout: true,
 	}
 	componentCategories = map[string]bool{
-		ComponentButton: true, ComponentInput: true, ComponentCard: true, ComponentTable: true,
-		ComponentModal: true, ComponentDropdown: true, ComponentNavigation: true,
-		ComponentForm: true, ComponentFeedback: true, ComponentOther: true,
+		KindButton: true, KindInput: true, KindCard: true, KindTable: true,
+		KindModal: true, KindDropdown: true, KindNavigation: true,
+		KindForm: true, KindFeedback: true, KindOther: true,
 	}
 )
 
