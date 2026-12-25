@@ -240,6 +240,24 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       css: string
     }
 
+    interface MockDebugLog {
+      id: string
+      projectId: string
+      pageId: string
+      nodeKey: string
+      taskId: string
+      severity: string
+      source: string
+      message: string
+      stackTrace: string
+      metaJson: string
+      resolutionStatus: string
+      occurrences: number
+      createdAt: string
+      updatedAt: string
+      resolvedAt: string
+    }
+
     interface MockUiFlow {
       from_node: string
       event: string
@@ -348,6 +366,7 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       uiStates: MockUiState[]
       uiInteractions: MockUiInteraction[]
       uiVersions: Record<string, MockUiVersion[]>
+      debugLogs: MockDebugLog[]
     }
 
     interface PersistedState {
@@ -407,6 +426,7 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       uiStates: [],
       uiInteractions: [],
       uiVersions: {},
+      debugLogs: [],
     })
 
     const persist = () => {
@@ -583,6 +603,7 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       d.uiStates ??= []
       d.uiInteractions ??= []
       d.uiVersions ??= {}
+      d.debugLogs ??= []
       return d
     }
 
@@ -636,7 +657,7 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         ai: { tasks: d.tasks.length, running: runningTasks, waitingApproval: waitingTasks, completed: completedTasks },
         git: { repositories: d.gitRepos, commits: d.gitCommits },
         recentActivities: clone(activities[project.id] ?? []).slice(0, 10),
-        openIssues: d.openIssues,
+        openIssues: d.openIssues + (d.debugLogs ?? []).filter((l) => l.resolutionStatus === 'open').length,
       }
     }
 
@@ -1382,14 +1403,103 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
 
     const uiBuildPreviewMock = (project: MockProject, d: MockDomain, page: MockUiPage, modeRaw: string): string => {
       const mode = (modeRaw || 'preview').toLowerCase()
-      if (mode !== 'preview' && mode !== 'inspect') fail('MF-VAL-400', 'Mode kanvas tidak valid (preview|inspect).', { field: 'mode' })
+      if (mode !== 'preview' && mode !== 'inspect' && mode !== 'debug') {
+        fail('MF-VAL-400', 'Mode kanvas tidak valid (preview|inspect|debug).', { field: 'mode' })
+      }
       ensureDefaultTokens(project.id, d)
       const tokensCss = d.designTokens.map((tok) => `  ${cssVarNameMock(tok.tokenKey)}: ${cssValueMock(tok.value)};`).join('\n')
       const doc = new DOMParser().parseFromString(page.html, 'text/html')
       doc.querySelectorAll('base, meta[http-equiv]').forEach((el) => el.remove())
       const headHtml = doc.head.innerHTML
       const bodyHtml = doc.body.innerHTML
-      return `<!doctype html>\n<html lang="id">\n<head>\n<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">\n<style>\n:root{\n${tokensCss}\n}\n</style>\n${headHtml}\n</head>\n<body>\n${bodyHtml}\n<script>\n${uiPreviewBridgeMock(mode)}\n</script>\n</body>\n</html>\n`
+      const preamble = `<!doctype html>\n<html lang="id">\n<head>\n<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">\n<style>\n:root{\n${tokensCss}\n}\n</style>\n`
+      if (mode === 'debug') {
+        // Runtime error/console/highlight disuntikkan frontend (lib/canvasRuntime.ts) di penanda ini.
+        return `${preamble}<!--myflow-canvas-runtime-->\n${headHtml}\n</head>\n<body>\n${bodyHtml}\n</body>\n</html>\n`
+      }
+      return `${preamble}${headHtml}\n</head>\n<body>\n${bodyHtml}\n<script>\n${uiPreviewBridgeMock(mode)}\n</script>\n</body>\n</html>\n`
+    }
+
+    const debugLogFor = (d: MockDomain, id: string): MockDebugLog => {
+      const log = d.debugLogs.find((l) => l.id === id)
+      if (!log) fail('MF-DB-404', 'Log error tidak ditemukan.')
+      return log
+    }
+
+    const debugSaveMock = (project: MockProject, d: MockDomain, input: Record<string, unknown>): MockDebugLog => {
+      const severity = (trimText(input.severity) || 'error').toLowerCase()
+      if (!['error', 'warning', 'info'].includes(severity)) {
+        fail('MF-VAL-400', 'Severity harus error, warning, atau info.', { field: 'severity' })
+      }
+      const source = (trimText(input.source) || 'canvas').toLowerCase()
+      if (!['canvas', 'backend', 'ai', 'api', 'test', 'app'].includes(source)) {
+        fail('MF-VAL-400', 'Source tidak valid.', { field: 'source' })
+      }
+      const message = trimText(input.message)
+      if (!message) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'message' })
+      if (message.length > 4000) fail('MF-VAL-400', 'Isian maksimal 4000 karakter.', { field: 'message' })
+      const stackTrace = trimText(input.stackTrace)
+      if (stackTrace.length > 20000) fail('MF-VAL-400', 'Isian terlalu panjang.', { field: 'stackTrace' })
+      let metaJson = '{}'
+      const rawMeta = trimText(input.metaJson)
+      if (rawMeta) {
+        try {
+          const parsed = JSON.parse(rawMeta)
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('bukan objek')
+          metaJson = JSON.stringify(parsed)
+        } catch {
+          fail('MF-VAL-400', 'Isian harus berupa objek JSON yang valid.', { field: 'metaJson' })
+        }
+      }
+      const pageId = trimText(input.pageId)
+      if (pageId && !d.uiPages.some((p) => p.id === pageId)) {
+        fail('MF-VAL-400', 'Halaman tidak ditemukan di proyek.', { field: 'pageId' })
+      }
+      const nodeKey = trimText(input.nodeKey)
+      if (nodeKey && !d.uiNodes.some((n) => n.nodeKey === nodeKey)) {
+        fail('MF-VAL-400', 'Node tidak ditemukan di proyek.', { field: 'nodeKey' })
+      }
+      const taskId = trimText(input.taskId)
+      const now = nowIso()
+      const cutoff = new Date(Date.now() - 3600 * 1000).toISOString()
+      const existing = d.debugLogs.find(
+        (l) =>
+          l.resolutionStatus === 'open' &&
+          l.pageId === pageId &&
+          l.nodeKey === nodeKey &&
+          l.message === message &&
+          l.severity === severity &&
+          l.source === source &&
+          l.updatedAt >= cutoff,
+      )
+      if (existing) {
+        existing.occurrences += 1
+        existing.updatedAt = now
+        if (stackTrace) existing.stackTrace = stackTrace
+        if (metaJson !== '{}') existing.metaJson = metaJson
+        persist()
+        return existing
+      }
+      const log: MockDebugLog = {
+        id: nextId('dbg'),
+        projectId: project.id,
+        pageId,
+        nodeKey,
+        taskId,
+        severity,
+        source,
+        message,
+        stackTrace,
+        metaJson,
+        resolutionStatus: 'open',
+        occurrences: 1,
+        createdAt: now,
+        updatedAt: now,
+        resolvedAt: '',
+      }
+      d.debugLogs.unshift(log)
+      persist()
+      return log
     }
 
     const api = {
@@ -2252,6 +2362,63 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
           lines.push(`### ${dg.title} (${dg.kind})`, '', `~~~${dg.kind}`, dg.source, '~~~', '')
         }
         return { format: 'markdown', filename: `arsitektur-${slug}.md`, content: lines.join('\n') + '\n' }
+      },
+
+      // --- Debug logs (mode DEBUG kanvas & Error History — sesi 10) ---
+      DebugErrorsList: async (projectId: string, filter: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const f = filter ?? {}
+        const status = trimText(f.status).toLowerCase()
+        if (status && !['open', 'resolved', 'ignored'].includes(status)) {
+          fail('MF-VAL-400', 'Status harus open, resolved, atau ignored.', { field: 'status' })
+        }
+        const severity = trimText(f.severity).toLowerCase()
+        if (severity && !['error', 'warning', 'info'].includes(severity)) {
+          fail('MF-VAL-400', 'Severity harus error, warning, atau info.', { field: 'severity' })
+        }
+        const pageId = trimText(f.pageId)
+        const nodeKey = trimText(f.nodeKey)
+        return clone(
+          d.debugLogs
+            .filter(
+              (l) =>
+                (!status || l.resolutionStatus === status) &&
+                (!severity || l.severity === severity) &&
+                (!pageId || l.pageId === pageId) &&
+                (!nodeKey || l.nodeKey === nodeKey),
+            )
+            .slice()
+            .sort((a, b) => (a.updatedAt === b.updatedAt ? 0 : a.updatedAt < b.updatedAt ? 1 : -1)),
+        )
+      },
+      DebugErrorSave: async (projectId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        return clone(debugSaveMock(p, d, input ?? {}))
+      },
+      DebugErrorResolve: async (projectId: string, id: string, statusRaw: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const status = trimText(statusRaw).toLowerCase()
+        if (!['open', 'resolved', 'ignored'].includes(status)) {
+          fail('MF-VAL-400', 'Status harus open, resolved, atau ignored.', { field: 'status' })
+        }
+        const log = debugLogFor(d, id)
+        const now = nowIso()
+        const prev = log.resolutionStatus
+        log.resolutionStatus = status
+        if (status === 'open') {
+          log.resolvedAt = ''
+        } else if (prev === status && log.resolvedAt) {
+          // pertahankan resolvedAt lama
+        } else {
+          log.resolvedAt = now
+        }
+        log.updatedAt = now
+        if (prev !== status) addActivity(p.id, 'debug.error.status')
+        persist()
+        return clone(log)
       },
 
       // --- UI/UX: halaman, node registry, state/interaksi, relasi & preview (sesi 09) ---
