@@ -14,9 +14,11 @@ import {
 } from '../../wailsjs/go/main/App'
 import type { design, uiux } from '../../wailsjs/go/models'
 import { call, toApiError } from '../lib/api'
-import type { InspectPayload, NavigatePayload } from '../lib/canvasBridge'
+import type { InspectPayload, NavigatePayload, RuntimeErrorPayload } from '../lib/canvasBridge'
+import { withCanvasRuntime } from '../lib/canvasRuntime'
 import { t } from '../i18n'
 import { useProjectStore } from '../stores/project'
+import { useCanvasErrors } from '../composables/useCanvasErrors'
 import PageHeader from '../components/common/PageHeader.vue'
 import EmptyState from '../components/common/EmptyState.vue'
 import ModalDialog from '../components/common/ModalDialog.vue'
@@ -29,9 +31,11 @@ import InspectorDrawer from '../components/uiux/InspectorDrawer.vue'
 import NodeDefsPanel from '../components/uiux/NodeDefsPanel.vue'
 import UxFlowPanel from '../components/uiux/UxFlowPanel.vue'
 import VersionHistoryPanel from '../components/uiux/VersionHistoryPanel.vue'
+import CanvasDebugPanel from '../components/debug/CanvasDebugPanel.vue'
+import ErrorHistoryPanel from '../components/debug/ErrorHistoryPanel.vue'
 import { BREAKPOINT_WIDTHS, type CanvasBreakpoint, type CanvasMode } from '../components/uiux/types'
 
-type PanelTab = 'inspect' | 'defs' | 'flow' | 'versions'
+type PanelTab = 'inspect' | 'defs' | 'flow' | 'versions' | 'errors'
 
 interface PageFormPayload {
   name: string
@@ -46,6 +50,7 @@ const TABS: Array<{ id: PanelTab; labelKey: string }> = [
   { id: 'defs', labelKey: 'uiux.tabs.defs' },
   { id: 'flow', labelKey: 'uiux.tabs.flow' },
   { id: 'versions', labelKey: 'uiux.tabs.versions' },
+  { id: 'errors', labelKey: 'uiux.tabs.errors' },
 ]
 
 const store = useProjectStore()
@@ -74,6 +79,29 @@ const previewHtml = ref('')
 const previewLoading = ref(false)
 const previewError = ref<string | null>(null)
 const navigateNotice = ref('')
+
+// --- Mode DEBUG: error runtime kanvas, overlay & Error History (sesi 10) ---
+const {
+  liveErrors: canvasLiveErrors,
+  selectedErrorId: selectedCanvasErrorId,
+  highlightedKeys: debugHighlightedKeys,
+  saving: debugSaving,
+  saveError: debugSaveError,
+  history: debugHistory,
+  historyLoading: debugHistoryLoading,
+  historyError: debugHistoryError,
+  historyFilter: debugHistoryFilter,
+  resolvingId: debugResolvingId,
+  actionError: debugActionError,
+  reportRuntimeError,
+  selectError: selectCanvasError,
+  loadHistory: loadDebugHistory,
+  applyHistoryFilter: applyDebugHistoryFilter,
+  setResolution: setDebugResolution,
+} = useCanvasErrors({
+  projectId: computed(() => store.activeProject?.id ?? null),
+  pageId: activePageId,
+})
 const activeTab = ref<PanelTab>('inspect')
 
 // --- Inspeksi node ---
@@ -184,6 +212,11 @@ function wrapResult<T>(p: Promise<T>): Promise<{ value: T | null; err: unknown }
   )
 }
 
+function finalizePreview(html: unknown, requestedMode: CanvasMode): string {
+  if (typeof html !== 'string') return ''
+  return requestedMode === 'debug' ? withCanvasRuntime(html) : html
+}
+
 async function loadPageData(
   projectId: string,
   pageId: string,
@@ -191,6 +224,7 @@ async function loadPageData(
 ) {
   const seq = ++pageSeq
   const previewToken = ++previewSeq
+  const requestedMode = mode.value
   detailLoading.value = true
   previewLoading.value = true
   versionsLoading.value = true
@@ -202,7 +236,7 @@ async function loadPageData(
   const [detRes, verRes, preRes] = await Promise.all([
     wrapResult(call(UiPageGet, projectId, pageId)),
     wrapResult(call(UiPageVersionsList, projectId, pageId)),
-    wrapResult(call(UiPagePreviewHtml, projectId, pageId, mode.value)),
+    wrapResult(call(UiPagePreviewHtml, projectId, pageId, requestedMode)),
   ])
   const samePage =
     seq === pageSeq && projectId === store.activeProject?.id && pageId === activePageId.value
@@ -235,7 +269,7 @@ async function loadPageData(
   }
   if (previewToken === previewSeq && seq === pageSeq && pageId === activePageId.value) {
     if (preRes.err === null && typeof preRes.value === 'string') {
-      previewHtml.value = preRes.value
+      previewHtml.value = finalizePreview(preRes.value, requestedMode)
     } else if (preRes.err !== null) {
       previewError.value = toApiError(preRes.err).message
     }
@@ -248,12 +282,13 @@ async function reloadPreview() {
   const pageId = activePageId.value
   if (!projectId || !pageId) return
   const seq = ++previewSeq
+  const requestedMode = mode.value
   previewLoading.value = true
   previewError.value = null
   try {
-    const html = await call(UiPagePreviewHtml, projectId, pageId, mode.value)
+    const html = await call(UiPagePreviewHtml, projectId, pageId, requestedMode)
     if (seq !== previewSeq || pageId !== activePageId.value) return
-    previewHtml.value = typeof html === 'string' ? html : ''
+    previewHtml.value = finalizePreview(html, requestedMode)
   } catch (e) {
     if (seq !== previewSeq) return
     previewError.value = toApiError(e).message
@@ -523,6 +558,20 @@ function onNavigate(payload: NavigatePayload) {
   })
 }
 
+function onRuntimeError(payload: RuntimeErrorPayload) {
+  if (mode.value !== 'debug') return
+  if (!detail.value || detail.value.page.id !== activePageId.value) return
+  void reportRuntimeError(payload, { kind: 'runtime' })
+}
+
+function onDebugStatusFilter(value: string) {
+  void applyDebugHistoryFilter({ status: value })
+}
+
+function onDebugSeverityFilter(value: string) {
+  void applyDebugHistoryFilter({ severity: value })
+}
+
 // --- Aksi panel ---
 
 function onDefsChanged() {
@@ -707,7 +756,13 @@ async function confirmDeletePage() {
 
           <div class="flex min-w-0 flex-col gap-2 p-3">
             <p class="text-[11px] text-mf-muted">
-              {{ mode === 'inspect' ? t('uiux.mode.inspectHint') : t('uiux.mode.previewHint') }}
+              {{
+                mode === 'inspect'
+                  ? t('uiux.mode.inspectHint')
+                  : mode === 'debug'
+                    ? t('uiux.mode.debugHint')
+                    : t('uiux.mode.previewHint')
+              }}
             </p>
 
             <div
@@ -756,8 +811,10 @@ async function confirmDeletePage() {
                   <SandboxFrame
                     :srcdoc="previewHtml"
                     :title="t('uiux.canvas.frameTitle', { name: currentPage.name })"
+                    :highlight-keys="mode === 'debug' ? debugHighlightedKeys : undefined"
                     @inspect="onInspect"
                     @navigate="onNavigate"
+                    @runtime-error="onRuntimeError"
                   />
                 </div>
                 <div
@@ -766,6 +823,40 @@ async function confirmDeletePage() {
                 >
                   {{ t('uiux.canvas.noPreview') }}
                 </div>
+              </div>
+
+              <div
+                v-if="mode === 'debug' && detail"
+                data-debug-overlay
+                class="flex flex-col gap-2 rounded-md border border-mf-danger/40 bg-mf-surface p-3"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="flex items-center gap-1.5 text-[13px] font-semibold text-mf-text">
+                    <i class="bx bx-bug text-mf-danger" aria-hidden="true"></i>
+                    {{ t('debug.overlayTitle') }}
+                  </h3>
+                  <span v-if="debugSaving" role="status" class="flex items-center gap-1.5 text-[11px] text-mf-muted">
+                    <i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>
+                    {{ t('debug.loading') }}
+                  </span>
+                </div>
+                <p
+                  v-if="debugSaveError"
+                  role="alert"
+                  data-debug-save-error
+                  class="break-words rounded-md border border-mf-danger/40 bg-mf-danger/10 px-3 py-2 text-[12px] text-mf-danger"
+                >
+                  {{ t('debug.saveErrorPrefix', { message: debugSaveError }) }}
+                </p>
+                <CanvasDebugPanel
+                  :errors="canvasLiveErrors"
+                  :selected-id="selectedCanvasErrorId"
+                  :empty-text="t('debug.overlayEmpty')"
+                  :action-error="debugActionError"
+                  :busy-id="debugResolvingId"
+                  @select="selectCanvasError"
+                  @resolve="setDebugResolution"
+                />
               </div>
 
               <p
@@ -866,7 +957,7 @@ async function confirmDeletePage() {
             />
           </div>
 
-          <div v-else data-panel-content="versions">
+          <div v-else-if="activeTab === 'versions'" data-panel-content="versions">
             <h3 class="mb-2 text-[13px] font-semibold text-mf-text">{{ t('uiux.versions.title') }}</h3>
             <VersionHistoryPanel
               :project-id="project.id"
@@ -876,6 +967,23 @@ async function confirmDeletePage() {
               :error="versionsError"
               @restored="onRestored"
               @retry="reloadVersions"
+            />
+          </div>
+
+          <div v-else data-panel-content="errors">
+            <h3 class="mb-2 text-[13px] font-semibold text-mf-text">{{ t('debug.history.title') }}</h3>
+            <ErrorHistoryPanel
+              :errors="debugHistory"
+              :loading="debugHistoryLoading"
+              :error="debugHistoryError"
+              :action-error="debugActionError"
+              :status-filter="debugHistoryFilter.status"
+              :severity-filter="debugHistoryFilter.severity"
+              :busy-id="debugResolvingId"
+              @update:status-filter="onDebugStatusFilter"
+              @update:severity-filter="onDebugSeverityFilter"
+              @resolve="setDebugResolution"
+              @retry="loadDebugHistory"
             />
           </div>
         </template>

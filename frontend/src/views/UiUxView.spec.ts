@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import {
+  DebugErrorResolve,
+  DebugErrorSave,
+  DebugErrorsList,
   DesignTokensList,
   UiNodeRelations,
   UiPageGet,
@@ -14,13 +17,16 @@ import {
   UiPagesUpdate,
   ProjectsList,
 } from '../../wailsjs/go/main/App'
-import type { design, projects, uiux } from '../../wailsjs/go/models'
+import type { debugx, design, projects, uiux } from '../../wailsjs/go/models'
 import UiUxView from './UiUxView.vue'
 import { useProjectStore } from '../stores/project'
 import { t as id } from '../i18n/id'
 import { setI18nLocale } from '../i18n'
 
 vi.mock('../../wailsjs/go/main/App', () => ({
+  DebugErrorResolve: vi.fn(),
+  DebugErrorSave: vi.fn(),
+  DebugErrorsList: vi.fn(),
   DesignTokensList: vi.fn(),
   GetSetting: vi.fn(),
   ProjectArchive: vi.fn(),
@@ -59,6 +65,9 @@ enableAutoUnmount(afterEach)
 
 const mockedProjectsList = vi.mocked(ProjectsList)
 const mockedTokens = vi.mocked(DesignTokensList)
+const mockedDebugList = vi.mocked(DebugErrorsList)
+const mockedDebugSave = vi.mocked(DebugErrorSave)
+const mockedDebugResolve = vi.mocked(DebugErrorResolve)
 const mockedPagesList = vi.mocked(UiPagesList)
 const mockedPageGet = vi.mocked(UiPageGet)
 const mockedPreview = vi.mocked(UiPagePreviewHtml)
@@ -190,12 +199,36 @@ function makeToken(): design.Token {
 }
 
 function previewFor(mode: string): string {
+  if (mode === 'debug') {
+    return '<!doctype html><html><head><style>:root{}</style><!--myflow-canvas-runtime--></head><body><main data-myflow-id="produk-main-01">Preview debug</main></body></html>'
+  }
   return `<!doctype html><html><body><main data-myflow-id="produk-main-01">Preview ${mode}</main></body></html>`
+}
+
+function makeDebugLog(over: Partial<Record<string, unknown>> = {}): debugx.DebugLog {
+  return {
+    id: 'dbg1',
+    projectId: 'p1',
+    pageId: 'pg1',
+    nodeKey: 'produk-btn-01',
+    taskId: '',
+    severity: 'error',
+    source: 'canvas',
+    message: 'TypeError: boom',
+    stackTrace: 'at onclick (about:srcdoc:3:1)',
+    metaJson: '{"kind":"runtime"}',
+    resolutionStatus: 'open',
+    occurrences: 1,
+    createdAt: '2026-12-25T00:00:00Z',
+    updatedAt: '2026-12-25T00:00:00Z',
+    resolvedAt: '',
+    ...over,
+  } as unknown as debugx.DebugLog
 }
 
 function dispatchFromFrame(
   frameWindow: Window,
-  type: 'inspect' | 'navigate',
+  type: 'inspect' | 'navigate' | 'runtime-error',
   payload: Record<string, unknown>,
 ) {
   const event = new MessageEvent('message', {
@@ -263,6 +296,9 @@ describe('UiUxView', () => {
     mockedPagesCreate.mockReset()
     mockedPagesUpdate.mockReset()
     mockedRestore.mockReset()
+    mockedDebugList.mockReset().mockResolvedValue([])
+    mockedDebugSave.mockReset()
+    mockedDebugResolve.mockReset()
   })
 
   it('memuat halaman, detail node, dan preview ke iframe sandbox', async () => {
@@ -280,7 +316,8 @@ describe('UiUxView', () => {
     expect(iframe.attributes('sandbox')).toBe('allow-scripts')
     expect(iframe.attributes('srcdoc')).toBe(previewFor('preview'))
     expect((wrapper.find('#ui-html-editor').element as HTMLTextAreaElement).value).toBe(HTML_ONE)
-    expect(wrapper.find('[data-debug-placeholder]').element.tagName).toBe('SPAN')
+    expect(wrapper.find('[data-debug-placeholder]').exists()).toBe(false)
+    expect(wrapper.find('[data-mode="debug"]').exists()).toBe(true)
     expect(wrapper.text()).toContain(id.uiux.inspector.previewHint)
   })
 
@@ -497,6 +534,135 @@ describe('UiUxView', () => {
     expect((wrapper.find('#ui-html-editor').element as HTMLTextAreaElement).value).toBe(restoredHtml)
     expect(wrapper.find('[data-save-status]').text()).toContain('dipulihkan dari versi 1 sebagai versi 3')
     expect(wrapper.find('[data-page-version]').text()).toContain('3')
+  })
+
+  it('mode DEBUG memuat preview dengan runtime inline dan menangkap runtime-error → DebugErrorSave + highlight', async () => {
+    const { wrapper } = await setup([proj('p1', 'Toko Online')])
+
+    await wrapper.find('[data-mode="debug"]').trigger('click')
+    await settle()
+    expect(mockedPreview).toHaveBeenLastCalledWith('p1', 'pg1', 'debug')
+    const srcdoc = wrapper.find('iframe').attributes('srcdoc') ?? ''
+    expect(srcdoc).not.toContain('<!--myflow-canvas-runtime-->')
+    expect(srcdoc).toContain('runtime-error')
+    expect(srcdoc).toContain('var SOURCE = \'myflow-canvas\';')
+    expect(srcdoc.indexOf('var SOURCE')).toBeLessThan(srcdoc.indexOf('Preview debug'))
+
+    const frameWindow = frameWindowOf(wrapper)
+    const postSpy = vi.spyOn(frameWindow, 'postMessage')
+    const saved = makeDebugLog()
+    mockedDebugSave.mockResolvedValueOnce(saved)
+    dispatchFromFrame(frameWindow, 'runtime-error', {
+      message: 'TypeError: boom',
+      stack: 'at onclick (about:srcdoc:3:1)',
+      level: 'error',
+      node_key: 'produk-btn-01',
+      timestamp: '2026-12-25T00:00:00Z',
+    })
+    await settle()
+
+    expect(mockedDebugSave).toHaveBeenCalledWith('p1', {
+      pageId: 'pg1',
+      nodeKey: 'produk-btn-01',
+      severity: 'error',
+      source: 'canvas',
+      message: 'TypeError: boom',
+      stackTrace: 'at onclick (about:srcdoc:3:1)',
+      metaJson: JSON.stringify({
+        timestamp: '2026-12-25T00:00:00Z',
+        level: 'error',
+        kind: 'runtime',
+      }),
+    })
+    const overlay = wrapper.find('[data-debug-overlay]')
+    expect(overlay.exists()).toBe(true)
+    expect(overlay.find('[data-debug-error-id="dbg1"]').text()).toContain('TypeError: boom')
+    expect(overlay.find('[data-debug-occurrence]').text()).toContain('×1')
+    expect(overlay.find('[data-debug-node]').text()).toBe('produk-btn-01')
+    expect(overlay.find('[data-debug-stack]').text()).toContain('at onclick')
+    // Highlight node dikirim ke iframe untuk error terpilih.
+    expect(postSpy).toHaveBeenCalledWith(
+      {
+        source: 'myflow-parent',
+        type: 'highlight',
+        node_keys: ['produk-btn-01'],
+        payload: { node_keys: ['produk-btn-01'] },
+      },
+      '*',
+    )
+
+    // Kejadian berulang dari backend (id sama, occurrences naik) → counter bertambah.
+    mockedDebugSave.mockResolvedValueOnce(makeDebugLog({ occurrences: 2 }))
+    dispatchFromFrame(frameWindow, 'runtime-error', {
+      message: 'TypeError: boom',
+      stack: 'at onclick (about:srcdoc:3:1)',
+      level: 'error',
+      node_key: 'produk-btn-01',
+      timestamp: '2026-12-25T00:00:01Z',
+    })
+    await settle()
+    expect(wrapper.findAll('[data-debug-error-id="dbg1"]')).toHaveLength(1)
+    expect(wrapper.find('[data-debug-occurrence]').text()).toContain('×2')
+  })
+
+  it('runtime-error diabaikan parent saat mode bukan DEBUG', async () => {
+    const { wrapper } = await setup([proj('p1', 'Toko Online')])
+    dispatchFromFrame(frameWindowOf(wrapper), 'runtime-error', {
+      message: 'Diabaikan',
+      stack: '',
+      level: 'error',
+      node_key: null,
+      timestamp: '',
+    })
+    await settle()
+    expect(mockedDebugSave).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-debug-overlay]').exists()).toBe(false)
+  })
+
+  it('tab Error memuat Error History dengan filter & resolusi eksplisit', async () => {
+    const openErr = makeDebugLog()
+    const resolvedErr = makeDebugLog({
+      id: 'dbg2',
+      nodeKey: '',
+      message: 'Sudah selesai',
+      resolutionStatus: 'resolved',
+      resolvedAt: '2026-12-25T01:00:00Z',
+    })
+    mockedDebugList.mockResolvedValue([openErr, resolvedErr] as unknown as debugx.DebugLog[])
+    const { wrapper } = await setup([proj('p1', 'Toko Online')])
+
+    await wrapper.find('[data-tab="errors"]').trigger('click')
+    await settle()
+    const panel = wrapper.find('[data-panel-content="errors"]')
+    expect(panel.exists()).toBe(true)
+    expect(mockedDebugList).toHaveBeenCalledWith('p1', {
+      status: '',
+      severity: '',
+      pageId: '',
+      nodeKey: '',
+    })
+    expect(panel.find('[data-debug-error-id="dbg1"]').exists()).toBe(true)
+    expect(panel.find('[data-debug-error-id="dbg2"]').attributes('data-debug-error-status')).toBe('resolved')
+
+    // Klik item menampilkan detail stack & metadata.
+    await panel.find('[data-debug-error-id="dbg1"] [data-action="select-error"]').trigger('click')
+    expect(panel.find('[data-debug-detail]').text()).toContain('at onclick')
+    expect(panel.find('[data-debug-meta]').text()).toContain('"kind":"runtime"')
+    expect(panel.find('[data-fix-placeholder]').text()).toContain('sesi 14')
+
+    // Filter severity memanggil ulang DebugErrorsList dengan filter baru.
+    await panel.find('#debug-filter-severity').setValue('warning')
+    await settle()
+    expect(mockedDebugList).toHaveBeenLastCalledWith('p1', expect.objectContaining({ severity: 'warning' }))
+
+    // Resolusi eksplisit memanggil binding dan memperbarui daftar.
+    mockedDebugList.mockResolvedValue([resolvedErr] as unknown as debugx.DebugLog[])
+    mockedDebugResolve.mockResolvedValueOnce(
+      makeDebugLog({ resolutionStatus: 'resolved', resolvedAt: '2026-12-25T02:00:00Z' }),
+    )
+    await wrapper.find('[data-action="resolve-error"]').trigger('click')
+    await settle()
+    expect(mockedDebugResolve).toHaveBeenCalledWith('p1', 'dbg1', 'resolved')
   })
 
   it('tanpa proyek aktif menampilkan empty state jujur tanpa memanggil binding UI/UX', async () => {

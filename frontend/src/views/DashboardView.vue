@@ -67,6 +67,7 @@ const ACTIVITY_LABELS: Record<string, string> = {
   'ui.interaction.create': 'dashboard.actions.uiInteractionCreate',
   'ui.interaction.update': 'dashboard.actions.uiInteractionUpdate',
   'ui.interaction.delete': 'dashboard.actions.uiInteractionDelete',
+  'debug.error.status': 'dashboard.actions.debugErrorStatus',
 }
 
 const store = useProjectStore()

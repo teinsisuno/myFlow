@@ -21,7 +21,14 @@ const emit = defineEmits<{
 const MODES: Array<{ value: CanvasMode; labelKey: string }> = [
   { value: 'preview', labelKey: 'uiux.mode.preview' },
   { value: 'inspect', labelKey: 'uiux.mode.inspect' },
+  { value: 'debug', labelKey: 'uiux.mode.debug' },
 ]
+
+function modeActiveClass(value: CanvasMode): string {
+  if (value === 'inspect') return 'bg-mf-inspect text-mf-app'
+  if (value === 'debug') return 'bg-mf-danger text-white'
+  return 'bg-mf-primary text-white'
+}
 
 const BREAKPOINTS: Array<{ value: CanvasBreakpoint; labelKey: string; width: number }> = [
   { value: 'desktop', labelKey: 'uiux.breakpoint.desktop', width: 1280 },
@@ -55,12 +62,11 @@ function setBreakpoint(value: CanvasBreakpoint) {
           type="button"
           :data-mode="m.value"
           :aria-pressed="mode === m.value ? 'true' : 'false'"
+          :title="m.value === 'debug' ? t('uiux.mode.debugHint') : undefined"
           class="px-2.5 py-1 text-[11px] font-semibold tracking-wide transition-colors"
           :class="
             mode === m.value
-              ? m.value === 'inspect'
-                ? 'bg-mf-inspect text-mf-app'
-                : 'bg-mf-primary text-white'
+              ? modeActiveClass(m.value)
               : 'bg-mf-app text-mf-muted hover:text-mf-text'
           "
           @click="setMode(m.value)"
@@ -68,16 +74,6 @@ function setBreakpoint(value: CanvasBreakpoint) {
           {{ t(m.labelKey) }}
         </button>
       </div>
-
-      <!-- Penanda mode DEBUG: belum interaktif sampai sesi 10 (bukan tombol palsu). -->
-      <span
-        data-debug-placeholder
-        aria-disabled="true"
-        :title="t('uiux.mode.debugHint')"
-        class="cursor-not-allowed rounded-md border border-dashed border-mf-border px-2 py-1 text-[10px] font-medium text-mf-muted"
-      >
-        {{ t('uiux.mode.debugChip') }}
-      </span>
 
       <div
         role="group"

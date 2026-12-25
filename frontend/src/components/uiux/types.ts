@@ -1,5 +1,5 @@
 /** Tipe bersama kanvas UI/UX (sesi 09). */
-export type CanvasMode = 'preview' | 'inspect'
+export type CanvasMode = 'preview' | 'inspect' | 'debug'
 export type CanvasBreakpoint = 'desktop' | 'tablet' | 'mobile'
 
 /** Lebar frame kanvas per breakpoint (px). */

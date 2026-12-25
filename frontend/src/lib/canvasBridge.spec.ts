@@ -5,6 +5,7 @@ import {
   parseCanvasMessage,
   sanitizeInspectPayload,
   sanitizeNavigatePayload,
+  sanitizeRuntimeErrorPayload,
 } from './canvasBridge'
 
 const frameWindow = {} as Window
@@ -38,7 +39,7 @@ describe('canvasBridge', () => {
   })
 
   it('isCanvasMessage mengenali tipe yang diizinkan', () => {
-    for (const type of ['ready', 'inspect', 'console', 'error', 'navigate', 'resize']) {
+    for (const type of ['ready', 'inspect', 'console', 'error', 'navigate', 'resize', 'runtime-error']) {
       expect(isCanvasMessage({ source: CANVAS_SOURCE, type })).toBe(true)
     }
     expect(isCanvasMessage({ source: CANVAS_SOURCE, type: 'cmd' })).toBe(false)
@@ -100,5 +101,53 @@ describe('sanitizeNavigatePayload', () => {
     expect(long).not.toBeNull()
     expect(long!.target).toHaveLength(300)
     expect(sanitizeNavigatePayload({ target: '/pro\u0000duk' })).toEqual({ target: '/produk' })
+  })
+})
+
+describe('sanitizeRuntimeErrorPayload', () => {
+  it('menormalkan payload error runtime dan mempertahankan node_key yang valid', () => {
+    const payload = sanitizeRuntimeErrorPayload({
+      message: '  TypeError: boom  ',
+      stack: 'at onclick (about:srcdoc:3:1)',
+      level: 'error',
+      node_key: ' produk-btn-01 ',
+      timestamp: '2026-01-02T03:04:05Z',
+      extra: 'dibuang',
+    })
+    expect(payload).toEqual({
+      message: 'TypeError: boom',
+      stack: 'at onclick (about:srcdoc:3:1)',
+      level: 'error',
+      nodeKey: 'produk-btn-01',
+      timestamp: '2026-01-02T03:04:05Z',
+    })
+  })
+
+  it('memetakan level warning/warn/info dan node_key kosong menjadi null', () => {
+    expect(sanitizeRuntimeErrorPayload({ message: 'peringatan', level: 'warn' })?.level).toBe('warning')
+    expect(sanitizeRuntimeErrorPayload({ message: 'peringatan', level: 'WARNING' })?.level).toBe('warning')
+    expect(sanitizeRuntimeErrorPayload({ message: 'info', level: 'info' })?.level).toBe('info')
+    expect(sanitizeRuntimeErrorPayload({ message: 'lain', level: 'fatal' })?.level).toBe('error')
+    expect(sanitizeRuntimeErrorPayload({ message: 'x', node_key: '' })?.nodeKey).toBeNull()
+    expect(sanitizeRuntimeErrorPayload({ message: 'x', node_key: 123 })?.nodeKey).toBeNull()
+    expect(sanitizeRuntimeErrorPayload({ message: 'x', node_key: '   ' })?.nodeKey).toBeNull()
+  })
+
+  it('menolak payload invalid dan membatasi panjang isian', () => {
+    expect(sanitizeRuntimeErrorPayload(null)).toBeNull()
+    expect(sanitizeRuntimeErrorPayload('teks')).toBeNull()
+    expect(sanitizeRuntimeErrorPayload({ message: '   ' })).toBeNull()
+    expect(sanitizeRuntimeErrorPayload({ message: 42 })).toBeNull()
+    const big = sanitizeRuntimeErrorPayload({
+      message: 'm'.repeat(3000),
+      stack: 's'.repeat(20000),
+      node_key: 'k'.repeat(300),
+      timestamp: 't'.repeat(200),
+    })
+    expect(big).not.toBeNull()
+    expect(big!.message).toHaveLength(2000)
+    expect(big!.stack).toHaveLength(10000)
+    expect(big!.nodeKey).toHaveLength(128)
+    expect(big!.timestamp).toHaveLength(64)
   })
 })

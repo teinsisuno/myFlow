@@ -10,7 +10,7 @@
 
 export const CANVAS_SOURCE = 'myflow-canvas'
 
-export const CANVAS_MESSAGE_TYPES = ['ready', 'inspect', 'console', 'error', 'navigate', 'resize'] as const
+export const CANVAS_MESSAGE_TYPES = ['ready', 'inspect', 'console', 'error', 'navigate', 'resize', 'runtime-error'] as const
 export type CanvasMessageType = (typeof CANVAS_MESSAGE_TYPES)[number]
 
 export interface CanvasMessage {
@@ -117,4 +117,36 @@ export function sanitizeNavigatePayload(payload: unknown): NavigatePayload | nul
   if (!target) return null
   if (/^(javascript|data|vbscript):/i.test(target)) return null
   return { target }
+}
+
+/** Payload error/console dari runtime DEBUG di dalam iframe (sesi 10). */
+export interface RuntimeErrorPayload {
+  message: string
+  stack: string
+  level: 'error' | 'warning' | 'info'
+  nodeKey: string | null
+  timestamp: string
+}
+
+/**
+ * Memvalidasi & membersihkan payload `runtime-error`/`console` dari runtime
+ * DEBUG. `node_key` kosong/bukan string menjadi `null` (tidak ditebak).
+ */
+export function sanitizeRuntimeErrorPayload(payload: unknown): RuntimeErrorPayload | null {
+  if (!payload || typeof payload !== 'object') return null
+  const p = payload as Record<string, unknown>
+  const message = asString(p.message, 2000).trim()
+  if (!message) return null
+  const rawLevel = asString(p.level, 16).toLowerCase()
+  const level: RuntimeErrorPayload['level'] =
+    rawLevel === 'warning' || rawLevel === 'warn' ? 'warning' : rawLevel === 'info' ? 'info' : 'error'
+  const rawNode = p.node_key
+  const nodeKey = typeof rawNode === 'string' && rawNode.trim() !== '' ? rawNode.trim().slice(0, 128) : null
+  return {
+    message,
+    stack: asString(p.stack, 10000),
+    level,
+    nodeKey,
+    timestamp: asString(p.timestamp, 64),
+  }
 }
