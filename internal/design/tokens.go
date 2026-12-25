@@ -402,3 +402,9 @@ func (s *Service) DeleteToken(ctx context.Context, projectID, id string) error {
 	s.refreshKnowledge(ctx, projectID, knowledge.EntityDesignToken, id)
 	return nil
 }
+
+// ValidateTokenInput memvalidasi & menormalkan input token tanpa menulis ke DB
+// (dipakai fitur AI untuk memeriksa seluruh patch sebelum menerapkan).
+func ValidateTokenInput(input TokenInput) (TokenInput, error) {
+	return normalizeTokenInput(input)
+}

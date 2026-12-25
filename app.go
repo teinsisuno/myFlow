@@ -13,6 +13,7 @@ import (
 
 	"myflow/internal/ai"
 	aicontext "myflow/internal/ai/context"
+	"myflow/internal/ai/features"
 	"myflow/internal/ai/permissions"
 	"myflow/internal/ai/tasks"
 	"myflow/internal/apperr"
@@ -55,6 +56,7 @@ type App struct {
 	ai           *ai.Service
 	perms        *permissions.Engine
 	tasks        *tasks.Manager
+	features     *features.Service
 }
 
 // NewApp membuat App baru (belum diinisialisasi).
@@ -181,6 +183,8 @@ func (a *App) init() error {
 	emit := func(event string, data ...any) { a.emitEvent(event, data...) }
 	permsSvc.SetEmitter(emit)
 	tasksSvc.SetEmitter(emit)
+	featuresSvc := features.New(database, logger, aiSvc, tasksSvc, ideaSvc, archSvc, designSvc, uiuxSvc, backendSvc, debugxSvc)
+	featuresSvc.SetEmitter(emit)
 	if n, rerr := tasksSvc.RecoverInterrupted(ctx); rerr != nil {
 		logger.Warn("gagal memulihkan task interrupted", "error", rerr.Error())
 	} else if n > 0 {
@@ -208,6 +212,7 @@ func (a *App) init() error {
 	a.ai = aiSvc
 	a.perms = permsSvc
 	a.tasks = tasksSvc
+	a.features = featuresSvc
 	a.initErr = nil
 	a.mu.Unlock()
 
@@ -230,6 +235,7 @@ type services struct {
 	ai           *ai.Service
 	perms        *permissions.Engine
 	tasks        *tasks.Manager
+	features     *features.Service
 	logger       *slog.Logger
 }
 
@@ -242,13 +248,14 @@ func (a *App) appServices() (*services, error) {
 	}
 	if a.meta == nil || a.auth == nil || a.projects == nil || a.idea == nil ||
 		a.knowledge == nil || a.architecture == nil || a.design == nil || a.uiux == nil ||
-		a.debugx == nil || a.backend == nil || a.ai == nil || a.perms == nil || a.tasks == nil {
+		a.debugx == nil || a.backend == nil || a.ai == nil || a.perms == nil || a.tasks == nil || a.features == nil {
 		return nil, apperr.New(apperr.CodeAppInternal, "aplikasi belum diinisialisasi")
 	}
 	return &services{
 		meta: a.meta, auth: a.auth, projects: a.projects, idea: a.idea,
 		knowledge: a.knowledge, architecture: a.architecture, design: a.design, uiux: a.uiux,
-		debugx: a.debugx, backend: a.backend, ai: a.ai, perms: a.perms, tasks: a.tasks, logger: a.logger,
+		debugx: a.debugx, backend: a.backend, ai: a.ai, perms: a.perms, tasks: a.tasks,
+		features: a.features, logger: a.logger,
 	}, nil
 }
 
@@ -350,6 +357,13 @@ func (a *App) protectedTasks(op string, fn func(ctx context.Context, svc *tasks.
 func (a *App) protectedPermissions(op string, fn func(ctx context.Context, svc *permissions.Engine) error) error {
 	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
 		return fn(ctx, s.perms)
+	})
+}
+
+// protectedFeatures menjalankan binding fitur AI menu 2–5 dengan auth guard.
+func (a *App) protectedFeatures(op string, fn func(ctx context.Context, svc *features.Service) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.features)
 	})
 }
 
@@ -1802,6 +1816,179 @@ func (a *App) AiUsageSummary(projectID string) (res tasks.UsageSummary, err erro
 		var e error
 		res, e = svc.UsageSummary(ctx, projectID)
 		return e
+	})
+	return res, err
+}
+
+// --- Binding fitur AI di menu 2–5 & AI Fix Workflow (sesi 14) ---
+
+// AiFeaturesStatus mengembalikan kesiapan AI proyek (provider/model/default,
+// versi design system) untuk state tombol AI di UI.
+func (a *App) AiFeaturesStatus(projectID string) (res features.Status, err error) {
+	err = a.protectedFeatures("AiFeaturesStatus", func(ctx context.Context, svc *features.Service) error {
+		var e error
+		res, e = svc.Status(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// AiProposalsList mengembalikan usulan AI proyek (dengan preview/diff).
+func (a *App) AiProposalsList(projectID string, filter features.ProposalFilter) (res []features.Proposal, err error) {
+	err = a.protectedFeatures("AiProposalsList", func(ctx context.Context, svc *features.Service) error {
+		var e error
+		res, e = svc.ListProposals(ctx, projectID, filter)
+		return e
+	})
+	return res, err
+}
+
+// AiProposalGet mengembalikan satu usulan AI beserta preview.
+func (a *App) AiProposalGet(projectID, id string) (res features.Proposal, err error) {
+	err = a.protectedFeatures("AiProposalGet", func(ctx context.Context, svc *features.Service) error {
+		var e error
+		res, e = svc.GetProposal(ctx, projectID, id)
+		return e
+	})
+	return res, err
+}
+
+// AiProposalApprove menyetujui usulan AI (opsional payload hasil edit) dan
+// menerapkannya ke data resmi setelah validasi ulang.
+func (a *App) AiProposalApprove(projectID, id string, edited map[string]any, note string) (res features.Proposal, err error) {
+	err = a.protectedFeatures("AiProposalApprove", func(ctx context.Context, svc *features.Service) error {
+		var e error
+		res, e = svc.ApproveProposal(ctx, projectID, id, edited, note)
+		return e
+	})
+	return res, err
+}
+
+// AiProposalReject menolak usulan AI tanpa mengubah data resmi.
+func (a *App) AiProposalReject(projectID, id, note string) (res features.Proposal, err error) {
+	err = a.protectedFeatures("AiProposalReject", func(ctx context.Context, svc *features.Service) error {
+		var e error
+		res, e = svc.RejectProposal(ctx, projectID, id, note)
+		return e
+	})
+	return res, err
+}
+
+// AiProposalPreviewHtml mengembalikan dokumen preview sandbox untuk usulan
+// halaman UI sebelum disetujui.
+func (a *App) AiProposalPreviewHtml(projectID, id string) (res string, err error) {
+	err = a.protectedFeatures("AiProposalPreviewHtml", func(ctx context.Context, svc *features.Service) error {
+		var e error
+		res, e = svc.ProposalPreviewHTML(ctx, projectID, id)
+		return e
+	})
+	return res, err
+}
+
+// IdeaAiGenerate menjalankan aksi AI The Idea (analyze/refine/missing/stories/
+// criteria/document); draft selalu berstatus draft source ai.
+func (a *App) IdeaAiGenerate(projectID string, request features.IdeaAiRequest) (res features.GenerationResult, err error) {
+	err = a.protectedFeatures("IdeaAiGenerate", func(ctx context.Context, svc *features.Service) error {
+		out, e := svc.IdeaAiGenerate(ctx, projectID, request)
+		if e != nil {
+			return e
+		}
+		if out != nil {
+			res = *out
+		}
+		return nil
+	})
+	return res, err
+}
+
+// ArchitectureChatSend mengirim pesan chat, membalas lewat AI streaming, dan
+// menyimpan pesan pengguna + balasan assistant ke architecture_chats.
+func (a *App) ArchitectureChatSend(projectID, content string) (res features.ChatResult, err error) {
+	err = a.protectedFeatures("ArchitectureChatSend", func(ctx context.Context, svc *features.Service) error {
+		out, e := svc.ChatSend(ctx, projectID, content)
+		if e != nil {
+			return e
+		}
+		if out != nil {
+			res = *out
+		}
+		return nil
+	})
+	return res, err
+}
+
+// ArchitectureAiGenerate menghasilkan usulan keputusan atau diagram arsitektur.
+func (a *App) ArchitectureAiGenerate(projectID string, request features.ArchitectureAiRequest) (res features.GenerationResult, err error) {
+	err = a.protectedFeatures("ArchitectureAiGenerate", func(ctx context.Context, svc *features.Service) error {
+		out, e := svc.ArchitectureAiGenerate(ctx, projectID, request)
+		if e != nil {
+			return e
+		}
+		if out != nil {
+			res = *out
+		}
+		return nil
+	})
+	return res, err
+}
+
+// DesignAiPatch meminta usulan patch token/komponen Design System.
+func (a *App) DesignAiPatch(projectID string, request features.DesignAiRequest) (res features.GenerationResult, err error) {
+	err = a.protectedFeatures("DesignAiPatch", func(ctx context.Context, svc *features.Service) error {
+		out, e := svc.DesignAiPatch(ctx, projectID, request)
+		if e != nil {
+			return e
+		}
+		if out != nil {
+			res = *out
+		}
+		return nil
+	})
+	return res, err
+}
+
+// UiUxAiGenerate menjalankan aksi AI UI/UX (generate/modify page, suggest UX).
+func (a *App) UiUxAiGenerate(projectID string, request features.UiPageAiRequest) (res features.GenerationResult, err error) {
+	err = a.protectedFeatures("UiUxAiGenerate", func(ctx context.Context, svc *features.Service) error {
+		out, e := svc.UiUxAiGenerate(ctx, projectID, request)
+		if e != nil {
+			return e
+		}
+		if out != nil {
+			res = *out
+		}
+		return nil
+	})
+	return res, err
+}
+
+// BackendAiBindingDraft meminta usulan binding backend untuk node terpilih.
+func (a *App) BackendAiBindingDraft(projectID string, request features.BindingAiRequest) (res features.GenerationResult, err error) {
+	err = a.protectedFeatures("BackendAiBindingDraft", func(ctx context.Context, svc *features.Service) error {
+		out, e := svc.BindingAiDraft(ctx, projectID, request)
+		if e != nil {
+			return e
+		}
+		if out != nil {
+			res = *out
+		}
+		return nil
+	})
+	return res, err
+}
+
+// DebugAiFix menjalankan AI Fix Workflow untuk satu error (tidak pernah
+// auto-resolve error).
+func (a *App) DebugAiFix(projectID, errorID string) (res features.FixResult, err error) {
+	err = a.protectedFeatures("DebugAiFix", func(ctx context.Context, svc *features.Service) error {
+		out, e := svc.ErrorFixAI(ctx, projectID, errorID)
+		if e != nil {
+			return e
+		}
+		if out != nil {
+			res = *out
+		}
+		return nil
 	})
 	return res, err
 }

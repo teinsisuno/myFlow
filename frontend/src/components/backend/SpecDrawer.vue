@@ -5,6 +5,7 @@ import {
   ApiEndpointsList,
   ApiEndpointsUnlock,
   ApiEndpointsUpdate,
+  BackendAiBindingDraft,
   BackendBindingGet,
   BackendBindingsCreate,
   BackendBindingsDelete,
@@ -14,9 +15,13 @@ import {
   DatabaseSchemaList,
   DatabaseSchemaSave,
 } from '../../../wailsjs/go/main/App'
-import type { backend, uiux } from '../../../wailsjs/go/models'
+import type { backend, features, uiux } from '../../../wailsjs/go/models'
 import { call, toApiError } from '../../lib/api'
 import { t } from '../../i18n'
+import { useAiFeaturesStore } from '../../stores/aiFeatures'
+import AiUnavailableNotice from '../ai/AiUnavailableNotice.vue'
+import AiGenerationNotice from '../ai/AiGenerationNotice.vue'
+import AiProposalPanel from '../ai/AiProposalPanel.vue'
 import ModalDialog from '../common/ModalDialog.vue'
 import ValidationRulesPanel from './ValidationRulesPanel.vue'
 import TesterPanel from './TesterPanel.vue'
@@ -29,6 +34,46 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ (e: 'close'): void }>()
+
+// --- Aksi AI binding draft untuk node ini (sesi 14) ---
+const ai = useAiFeaturesStore()
+const aiInstruction = ref('')
+const aiBusy = ref(false)
+const aiError = ref<string | null>(null)
+const aiResult = ref<features.GenerationResult | null>(null)
+const aiDone = computed(() => (aiResult.value?.valid ? t('ai.backend.aiDone') : null))
+const aiBindingProposals = computed(() =>
+  ai.proposals.filter((p) => p.type === 'binding_draft' && p.sourceRef === props.node.id),
+)
+
+async function runAiBinding(): Promise<void> {
+  const instruction = aiInstruction.value.trim()
+  if (aiBusy.value || !ai.configured) return
+  aiBusy.value = true
+  aiError.value = null
+  aiResult.value = null
+  try {
+    const request = {
+      nodeId: props.node.id,
+      instruction,
+      language: '',
+    } as unknown as features.BindingAiRequest
+    const res = await call(BackendAiBindingDraft, props.projectId, request)
+    aiResult.value = res
+    if (res.valid) {
+      aiInstruction.value = ''
+      await ai.refresh(props.projectId)
+    }
+  } catch (e) {
+    aiError.value = toApiError(e).message
+  } finally {
+    aiBusy.value = false
+  }
+}
+
+function onAiBindingDecided(): void {
+  void loadAll()
+}
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
 
@@ -542,6 +587,60 @@ async function runConfirmed() {
         <p class="text-[11px] text-mf-muted">
           {{ node.tag }} · {{ node.label || '—' }} · {{ t('backend.drawer.pageLabel') }}: {{ pageName || '—' }}
         </p>
+      </section>
+
+      <section
+        data-ai-binding-section
+        class="flex flex-col gap-2 rounded-md border border-mf-border bg-mf-app p-2.5"
+      >
+        <h4 class="flex items-center gap-1.5 text-[12px] font-semibold text-mf-text">
+          <i class="bx bx-sparkles text-mf-primary" aria-hidden="true"></i>
+          {{ t('ai.backend.aiSection') }}
+        </h4>
+        <AiUnavailableNotice :status="ai.status" compact />
+        <template v-if="ai.status && ai.configured">
+          <label for="backend-ai-instruction" class="text-[10px] font-medium text-mf-muted">
+            {{ t('ai.backend.aiInstructionLabel') }}
+          </label>
+          <textarea
+            id="backend-ai-instruction"
+            v-model="aiInstruction"
+            rows="2"
+            :placeholder="t('ai.backend.aiInstructionPlaceholder')"
+            class="rounded-md border border-mf-border bg-mf-surface px-2 py-1.5 text-[11px] text-mf-text"
+          ></textarea>
+          <div>
+            <button
+              type="button"
+              data-action="backend-ai-binding-draft"
+              :disabled="aiBusy"
+              class="inline-flex items-center gap-1.5 rounded-md bg-mf-primary px-2.5 py-1 text-[11px] font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              @click="runAiBinding"
+            >
+              <i class="bx bx-sparkles" aria-hidden="true"></i>
+              {{ aiBusy ? t('ai.backend.aiRunning') : t('ai.backend.aiDraft') }}
+            </button>
+          </div>
+        </template>
+        <AiGenerationNotice
+          :loading="aiBusy"
+          :error="aiError"
+          :result="aiResult"
+          :done-message="aiDone"
+          :loading-text="t('ai.backend.aiRunning')"
+        />
+        <section class="flex flex-col gap-1.5 border-t border-mf-border pt-2">
+          <h5 class="text-[11px] font-semibold text-mf-muted">{{ t('ai.backend.aiProposalsTitle') }}</h5>
+          <AiProposalPanel
+            :project-id="projectId"
+            :proposals="aiBindingProposals"
+            :loading="ai.proposalsLoading"
+            :error="ai.error"
+            :empty-text="t('ai.backend.aiProposalsEmpty')"
+            compact
+            @decided="onAiBindingDecided"
+          />
+        </section>
       </section>
 
       <p v-if="loading" role="status" class="flex items-center gap-2 text-[12px] text-mf-muted">

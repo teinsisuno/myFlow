@@ -4,13 +4,36 @@
   "title": "MyFlow Requirement Draft",
   "type": "object",
   "additionalProperties": false,
-  "required": ["title", "description", "kind"],
   "properties": {
-    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
-    "description": { "type": "string" },
-    "kind": { "enum": ["functional", "nonfunctional", "constraint", "assumption", "risk", "scope"] },
-    "priority": { "enum": ["low", "medium", "high", "critical"] },
-    "requirement_id": { "type": "string", "minLength": 1 },
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "description", "kind"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "description": { "type": "string" },
+          "kind": { "enum": ["functional", "nonfunctional", "constraint", "assumption", "risk", "scope"] },
+          "priority": { "enum": ["low", "medium", "high", "critical"] }
+        }
+      }
+    },
+    "user_stories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["as_a", "i_want", "so_that"],
+        "properties": {
+          "title": { "type": "string", "maxLength": 200 },
+          "as_a": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "i_want": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "so_that": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "priority": { "enum": ["low", "medium", "high", "critical"] }
+        }
+      }
+    },
     "acceptance_criteria": {
       "type": "array",
       "items": {
@@ -18,11 +41,38 @@
         "additionalProperties": false,
         "required": ["given", "when", "then"],
         "properties": {
-          "given": { "type": "string", "minLength": 1 },
-          "when": { "type": "string", "minLength": 1 },
-          "then": { "type": "string", "minLength": 1 }
+          "given": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "when": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "then": { "type": "string", "minLength": 1, "maxLength": 2000 }
         }
       }
-    }
+    },
+    "missing": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["area", "description"],
+        "properties": {
+          "area": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "description": { "type": "string", "minLength": 1 },
+          "suggestion": { "type": "string" }
+        }
+      }
+    },
+    "risks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "description"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "description": { "type": "string", "minLength": 1 },
+          "mitigation": { "type": "string" }
+        }
+      }
+    },
+    "document": { "type": "string" }
   }
 }

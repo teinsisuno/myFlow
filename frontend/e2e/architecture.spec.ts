@@ -8,6 +8,9 @@ test('tambah decision → lock → edit ditolak → export menghasilkan markdown
   await installWailsMock(page, {
     projects: [{ id: 'p1', name: 'Proyek Arsitektur' }],
     settings: { 'ui.last_project_id': 'p1' },
+    aiProviders: [{ id: 'prov-1', name: 'Mock Provider', baseUrl: 'http://127.0.0.1:9' }],
+    aiModels: [{ id: 'model-1', providerId: 'prov-1', modelId: 'mock-model-1', displayName: 'Mock Model' }],
+    projectDefaults: { p1: 'model-1' },
   })
   await page.goto('/#/architecture')
   await expect(page.locator('header h1')).toHaveText('Diskusi Arsitektur')
@@ -20,7 +23,7 @@ test('tambah decision → lock → edit ditolak → export menghasilkan markdown
   await expect(page.locator('#arch-provider')).toBeDisabled()
   await expect(page.locator('#arch-provider')).toHaveAttribute(
     'title',
-    'Konfigurasi provider AI tersedia pada sesi 12–14',
+    'Dipilih dari Settings proyek',
   )
 
   // Tambah keputusan arsitektur.

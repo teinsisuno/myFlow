@@ -302,3 +302,24 @@ func (s *Service) PreviewHTML(ctx context.Context, projectID, pageID, mode strin
 	}
 	return buildPreviewDocument(page.HTML, tokens, m), nil
 }
+
+// PreviewSourceHTML membangun dokumen preview sandbox dari HTML sumber yang
+// belum disimpan (dipakai preview usulan AI sebelum disetujui). Tidak membaca
+// atau mengubah halaman tersimpan; CSP & token proyek tetap diterapkan.
+func (s *Service) PreviewSourceHTML(ctx context.Context, projectID, sourceHTML, mode string) (string, error) {
+	if err := ensureProject(ctx, s.db, projectID); err != nil {
+		return "", err
+	}
+	m, err := normalizeMode(mode)
+	if err != nil {
+		return "", err
+	}
+	if len(sourceHTML) > maxHTMLLen {
+		return "", errInvalidField("html", "HTML terlalu besar (maksimal 512 KiB).")
+	}
+	tokens, err := s.previewTokens(ctx, projectID)
+	if err != nil {
+		return "", err
+	}
+	return buildPreviewDocument(sourceHTML, tokens, m), nil
+}

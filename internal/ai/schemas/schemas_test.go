@@ -14,6 +14,7 @@ func TestNamesCompleteAndSorted(t *testing.T) {
 	want := []string{
 		"agent_plan", "binding_draft", "context", "decision_extraction",
 		"design_tokens_patch", "error_fix", "requirement_draft", "ui_page_generation",
+		"ux_suggestion",
 	}
 	got := Names()
 	if len(got) != len(want) {

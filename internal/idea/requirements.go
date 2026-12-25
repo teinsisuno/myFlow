@@ -267,7 +267,7 @@ func (s *Service) SetRequirementStatus(ctx context.Context, projectID, id, statu
 			Action:     "requirement.status",
 			EntityType: "requirement",
 			EntityID:   id,
-			Details:    map[string]any{"from": cur.Status, "to": target},
+			Details:    map[string]any{"from": cur.Status, "to": target, "source": cur.Source},
 		}); err != nil {
 			return err
 		}

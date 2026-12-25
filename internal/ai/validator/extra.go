@@ -80,6 +80,56 @@ func (c *checkContext) tokenExists(tokenKey string) (bool, error) {
 	return true, nil
 }
 
+func (c *checkContext) componentExists(componentKey string) (bool, error) {
+	if !c.dbReady() {
+		return true, nil
+	}
+	var one int
+	err := c.d.QueryRowContext(c.ctx,
+		`SELECT 1 FROM design_components WHERE project_id = ? AND component_key = ?`,
+		c.projectID, componentKey).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, db.MapError(err)
+	}
+	return true, nil
+}
+
+func (c *checkContext) endpointRouteExists(method, route string) (bool, error) {
+	if !c.dbReady() {
+		return false, nil
+	}
+	var one int
+	err := c.d.QueryRowContext(c.ctx,
+		`SELECT 1 FROM api_endpoints WHERE project_id = ? AND method = ? AND route = ?`,
+		c.projectID, method, route).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, db.MapError(err)
+	}
+	return true, nil
+}
+
+func (c *checkContext) nodeKeyExists(nodeKey string) (bool, error) {
+	if !c.dbReady() {
+		return true, nil
+	}
+	var one int
+	err := c.d.QueryRowContext(c.ctx,
+		`SELECT 1 FROM ui_nodes WHERE project_id = ? AND node_key = ?`, c.projectID, nodeKey).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, db.MapError(err)
+	}
+	return true, nil
+}
+
 func (c *checkContext) loadLockedDecisions() error {
 	c.locked = map[string]bool{}
 	for _, id := range c.extra.LockedDecisionIDs {
@@ -124,6 +174,8 @@ func runExtraChecks(ctx context.Context, schemaName string, data map[string]any,
 		err = c.checkDesignTokensPatch(data)
 	case "ui_page_generation":
 		err = c.checkUIPageGeneration(data)
+	case "ux_suggestion":
+		err = c.checkUXSuggestion(data)
 	case "binding_draft":
 		err = c.checkBindingDraft(data)
 	case "error_fix":
@@ -137,16 +189,11 @@ func runExtraChecks(ctx context.Context, schemaName string, data map[string]any,
 	return c.issues, nil
 }
 
-func (c *checkContext) checkRequirementDraft(data map[string]any) error {
-	if id, _ := data["requirement_id"].(string); strings.TrimSpace(id) != "" {
-		ok, err := c.entityExists("requirements", id)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			c.add("requirement_id", "requirement tidak ditemukan di proyek ini.")
-		}
-	}
+// checkRequirementDraft: output The Idea (requirements/user_stories/
+// acceptance_criteria/missing/risks/document) tidak merujuk entitas DB secara
+// langsung; validasi bentuk ditangani JSON Schema dan penyimpanan draft
+// dilakukan fitur (bukan validator).
+func (c *checkContext) checkRequirementDraft(_ map[string]any) error {
 	return nil
 }
 
@@ -157,6 +204,10 @@ func (c *checkContext) checkDecisionExtraction(data map[string]any) error {
 		action, _ := m["action"].(string)
 		if action == "" {
 			action = "create"
+		}
+		if status, _ := m["status"].(string); status != "" && status != "draft" {
+			c.add(fmt.Sprintf("decisions[%d].status", i),
+				"keputusan hasil AI harus berstatus draft; AI tidak boleh membuat/mengubah keputusan approved atau locked.")
 		}
 		target, _ := m["target_decision_id"].(string)
 		target = strings.TrimSpace(target)
@@ -211,6 +262,30 @@ func (c *checkContext) checkDesignTokensPatch(data map[string]any) error {
 				if !exists {
 					c.add(path, "token tidak ditemukan di proyek ini.")
 				}
+			}
+		}
+	}
+	components, _ := data["components"].([]any)
+	for i, raw := range components {
+		m, _ := raw.(map[string]any)
+		key, _ := m["component_key"].(string)
+		key = strings.TrimSpace(key)
+		if newKey, _ := m["new_component_key"].(string); strings.TrimSpace(newKey) != "" &&
+			strings.TrimSpace(newKey) != key {
+			c.add(fmt.Sprintf("components[%d].new_component_key", i),
+				"component_key tidak boleh diubah AI; ID komponen stabil.")
+		}
+		if action, _ := m["action"].(string); action != "" && action != "update" {
+			c.add(fmt.Sprintf("components[%d].action", i),
+				"AI hanya boleh mengusulkan update komponen; key komponen baru ditetapkan sistem.")
+		}
+		if c.dbReady() && key != "" {
+			ok, err := c.componentExists(key)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				c.add(fmt.Sprintf("components[%d].component_key", i), "komponen tidak ditemukan di proyek ini.")
 			}
 		}
 	}
@@ -420,22 +495,41 @@ func (c *checkContext) checkBindingDraft(data map[string]any) error {
 	if !validNodeKey(nodeKey) {
 		c.add("node_key", "format node_key tidak valid.")
 	} else if c.dbReady() {
-		var one int
-		err := c.d.QueryRowContext(c.ctx,
-			`SELECT 1 FROM ui_nodes WHERE project_id = ? AND node_key = ?`, c.projectID, nodeKey).Scan(&one)
-		if errors.Is(err, sql.ErrNoRows) {
+		ok, err := c.nodeKeyExists(nodeKey)
+		if err != nil {
+			return err
+		}
+		if !ok {
 			c.add("node_key", "node tidak ditemukan di proyek ini.")
-		} else if err != nil {
-			return db.MapError(err)
 		}
 	}
 	endpointID, _ := data["endpoint_id"].(string)
-	ok, err := c.entityExists("api_endpoints", endpointID)
-	if err != nil {
-		return err
+	endpointID = strings.TrimSpace(endpointID)
+	endpoint, _ := data["endpoint"].(map[string]any)
+	if endpointID == "" && endpoint == nil {
+		c.add("endpoint_id", "endpoint_id atau endpoint usulan wajib diisi.")
 	}
-	if !ok {
-		c.add("endpoint_id", "endpoint tidak ditemukan di proyek ini.")
+	if endpointID != "" {
+		ok, err := c.entityExists("api_endpoints", endpointID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			c.add("endpoint_id", "endpoint tidak ditemukan di proyek ini.")
+		}
+	}
+	if endpoint != nil {
+		method, _ := endpoint["method"].(string)
+		route, _ := endpoint["route"].(string)
+		if method != "" && route != "" && c.dbReady() {
+			exists, err := c.endpointRouteExists(strings.ToUpper(method), route)
+			if err != nil {
+				return err
+			}
+			if exists {
+				c.add("endpoint.route", "endpoint dengan method dan route tersebut sudah ada di proyek ini.")
+			}
+		}
 	}
 	binding, _ := data["binding"].(map[string]any)
 	dbMapping, _ := binding["db_mapping"].(map[string]any)
@@ -448,6 +542,97 @@ func (c *checkContext) checkBindingDraft(data map[string]any) error {
 				c.add("binding.db_mapping", "tabel database tidak ditemukan di proyek ini: "+table)
 			} else if err != nil {
 				return db.MapError(err)
+			}
+		}
+	}
+	return nil
+}
+
+func (c *checkContext) checkUXSuggestion(data map[string]any) error {
+	pageID, _ := data["page_id"].(string)
+	pageID = strings.TrimSpace(pageID)
+	pageNodes := map[string]bool{}
+	pageExists := false
+	if pageID != "" {
+		ok, err := c.entityExists("ui_pages", pageID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			c.add("page_id", "halaman tidak ditemukan di proyek ini.")
+		} else {
+			pageExists = true
+			if c.dbReady() {
+				rows, err := c.d.QueryContext(c.ctx,
+					`SELECT node_key FROM ui_nodes WHERE project_id = ? AND page_id = ?`, c.projectID, pageID)
+				if err != nil {
+					return db.MapError(err)
+				}
+				for rows.Next() {
+					var k string
+					if err := rows.Scan(&k); err != nil {
+						rows.Close()
+						return db.MapError(err)
+					}
+					pageNodes[k] = true
+				}
+				if err := rows.Err(); err != nil {
+					rows.Close()
+					return db.MapError(err)
+				}
+				rows.Close()
+			}
+		}
+	}
+	checkNode := func(field, nodeKey string) error {
+		if !validNodeKey(nodeKey) {
+			c.add(field, "format node_key tidak valid.")
+			return nil
+		}
+		if pageExists && c.dbReady() {
+			if !pageNodes[nodeKey] {
+				c.add(field, "node tidak ditemukan di halaman ini: "+nodeKey)
+			}
+			return nil
+		}
+		if c.dbReady() {
+			ok, err := c.nodeKeyExists(nodeKey)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				c.add(field, "node tidak ditemukan di proyek ini.")
+			}
+		}
+		return nil
+	}
+	if states, ok := data["states"].([]any); ok {
+		for i, raw := range states {
+			m, _ := raw.(map[string]any)
+			key, _ := m["node_key"].(string)
+			key = strings.TrimSpace(key)
+			if err := checkNode(fmt.Sprintf("states[%d].node_key", i), key); err != nil {
+				return err
+			}
+		}
+	}
+	if interactions, ok := data["interactions"].([]any); ok {
+		for i, raw := range interactions {
+			m, _ := raw.(map[string]any)
+			key, _ := m["node_key"].(string)
+			key = strings.TrimSpace(key)
+			if err := checkNode(fmt.Sprintf("interactions[%d].node_key", i), key); err != nil {
+				return err
+			}
+		}
+	}
+	if flow, ok := data["flow"].([]any); ok {
+		for i, raw := range flow {
+			m, _ := raw.(map[string]any)
+			key, _ := m["from_node"].(string)
+			key = strings.TrimSpace(key)
+			if err := checkNode(fmt.Sprintf("flow[%d].from_node", i), key); err != nil {
+				return err
 			}
 		}
 	}
@@ -477,13 +662,12 @@ func (c *checkContext) checkErrorFix(data map[string]any) error {
 		if !validNodeKey(nodeKey) {
 			c.add("node_key", "format node_key tidak valid.")
 		} else if c.dbReady() {
-			var one int
-			err := c.d.QueryRowContext(c.ctx,
-				`SELECT 1 FROM ui_nodes WHERE project_id = ? AND node_key = ?`, c.projectID, nodeKey).Scan(&one)
-			if errors.Is(err, sql.ErrNoRows) {
+			ok, err := c.nodeKeyExists(nodeKey)
+			if err != nil {
+				return err
+			}
+			if !ok {
 				c.add("node_key", "node tidak ditemukan di proyek ini.")
-			} else if err != nil {
-				return db.MapError(err)
 			}
 		}
 	}

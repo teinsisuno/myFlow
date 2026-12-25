@@ -61,6 +61,9 @@ export interface MockSeed {
   settings?: Record<string, string>
   tasks?: MockSeedTask[]
   approvals?: MockSeedApproval[]
+  aiProviders?: Array<{ id: string; kind?: string; name: string; baseUrl?: string; hasKey?: boolean }>
+  aiModels?: Array<{ id: string; providerId: string; modelId: string; displayName?: string }>
+  projectDefaults?: Record<string, string>
 }
 
 /**
@@ -480,6 +483,25 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       updatedAt: string
     }
 
+    // --- Fitur AI menu 2–5 & AI Fix Workflow (sesi 14) ---
+    interface MockAiProposal {
+      id: string
+      projectId: string
+      taskId: string
+      type: string
+      schemaName: string
+      sourceRef: string
+      title: string
+      payload: Record<string, any>
+      raw: string
+      status: string
+      createdAt: string
+      decidedAt: string
+      decidedNote: string
+      appliedSummary: string
+      preview?: unknown
+    }
+
     interface MockDomain {
       idea: MockIdea | null
       requirements: MockRequirement[]
@@ -511,6 +533,8 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       validationRules: MockValidationRule[]
       responseSchemas: MockResponseSchema[]
       endpointAllowlist?: string[]
+      proposals: MockAiProposal[]
+      designVersions: number
     }
 
     interface MockTask {
@@ -629,6 +653,8 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       validationRules: [],
       responseSchemas: [],
       endpointAllowlist: ['http://localhost', 'http://127.0.0.1'],
+      proposals: [],
+      designVersions: 0,
     })
 
 
@@ -825,6 +851,8 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       d.validationRules ??= []
       d.responseSchemas ??= []
       d.endpointAllowlist ??= ['http://localhost', 'http://127.0.0.1']
+      d.proposals ??= []
+      d.designVersions ??= 0
       return d
     }
 
@@ -2057,6 +2085,507 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
         out.push(entry)
       }
       return out
+    }
+
+    const aiStatusFor = (project: MockProject, d: MockDomain) => {
+      const defaultId = projectSettings[project.id]?.['ai.default_model_id'] ?? ''
+      const model = aiModels.find((m) => m.id === defaultId) ?? null
+      const provider = model ? aiProviders.find((p) => p.id === model.providerId) ?? null : null
+      let reason = ''
+      if (aiProviders.length === 0) reason = 'no_provider'
+      else if (aiModels.length === 0) reason = 'no_model'
+      else if (!model) reason = 'no_default_model'
+      const out: Record<string, unknown> = {
+        projectId: project.id,
+        configured: reason === '',
+        reason,
+        providerCount: aiProviders.length,
+        modelCount: aiModels.length,
+        designVersion: d.designVersions ?? 0,
+      }
+      if (model) {
+        out.defaultModel = clone(model)
+        out.defaultProviderName = provider?.name ?? ''
+      }
+      return out
+    }
+
+    const addAiTask = (projectId: string, taskType: string, instruction: string) => {
+      const now = nowIso()
+      const id = nextId('aitask')
+      taskRows.unshift({
+        id, projectId, agentId: 'assistant', engine: 'assistant', taskType, permissionLevel: 1,
+        status: 'completed', instruction, contextHash: 'sha256:mock', contextJson: '{}',
+        inputSummary: instruction.slice(0, 500), changedFiles: [], commandHistory: [],
+        testResults: [], finalSummary: 'Task assistant selesai.',
+        createdAt: now, startedAt: now, finishedAt: now, updatedAt: now,
+      })
+      return id
+    }
+
+    const addAiProposal = (
+      project: MockProject,
+      d: MockDomain,
+      input: {
+        type: string
+        schemaName: string
+        sourceRef: string
+        title: string
+        payload: Record<string, any>
+        taskId?: string
+        preview?: unknown
+      },
+    ): MockAiProposal => {
+      const prop: MockAiProposal = {
+        id: nextId('aiprop'),
+        projectId: project.id,
+        taskId: input.taskId ?? '',
+        type: input.type,
+        schemaName: input.schemaName,
+        sourceRef: input.sourceRef,
+        title: input.title,
+        payload: clone(input.payload),
+        raw: JSON.stringify(input.payload),
+        status: 'pending',
+        createdAt: nowIso(),
+        decidedAt: '',
+        decidedNote: '',
+        appliedSummary: '',
+        ...(input.preview !== undefined ? { preview: clone(input.preview) } : {}),
+      }
+      d.proposals.unshift(prop)
+      addActivity(project.id, 'ai.proposal.create')
+      persist()
+      return prop
+    }
+
+    const designPatchPreviewMock = (d: MockDomain, payload: Record<string, any>) => {
+      const tokens: Array<Record<string, unknown>> = []
+      const patches = Array.isArray(payload.patches) ? payload.patches : []
+      for (const patch of patches) {
+        const action = trimText(patch.action)
+        const key = trimText(patch.token_key)
+        const existing = d.designTokens.find((t) => t.tokenKey === key) ?? null
+        const row: Record<string, unknown> = { action, tokenKey: key, valid: true }
+        if (existing) row.before = { category: existing.category, value: existing.value, notes: existing.notes }
+        if (action === 'update') {
+          if (!existing) {
+            row.valid = false
+            row.note = 'Token tidak ditemukan.'
+          } else {
+            row.after = {
+              category: trimText(patch.category) || existing.category,
+              value: typeof patch.value === 'string' ? patch.value : existing.value,
+              notes: typeof patch.notes === 'string' ? patch.notes : existing.notes,
+            }
+          }
+        } else if (action === 'create') {
+          if (existing) {
+            row.valid = false
+            row.note = 'Token sudah ada.'
+          }
+          row.after = { category: trimText(patch.category), value: trimText(patch.value), notes: trimText(patch.notes) }
+        } else if (action === 'delete') {
+          row.after = null
+        }
+        tokens.push(row)
+      }
+      const components: Array<Record<string, unknown>> = []
+      const compsPatch = Array.isArray(payload.components) ? payload.components : []
+      for (const patch of compsPatch) {
+        const key = trimText(patch.component_key)
+        const existing = d.designComponents.find((c) => c.componentKey === key) ?? null
+        const row: Record<string, unknown> = { componentKey: key, valid: !!existing, changed: [], versionAfter: 0 }
+        if (!existing) {
+          row.note = 'Komponen tidak ditemukan.'
+          components.push(row)
+          continue
+        }
+        const before = {
+          name: existing.name, category: existing.category, description: existing.description,
+          htmlTemplate: existing.htmlTemplate, css: existing.css, tailwindClasses: existing.tailwindClasses,
+          spec: clone(existing.spec), version: existing.version,
+        }
+        const after = clone(before)
+        const changed: string[] = []
+        const fieldMap: Array<[string, string]> = [
+          ['name', 'name'], ['category', 'category'], ['description', 'description'],
+          ['html_template', 'htmlTemplate'], ['css', 'css'], ['tailwind_classes', 'tailwindClasses'],
+        ]
+        for (const [src, dst] of fieldMap) {
+          if (typeof patch[src] === 'string' && (before as Record<string, unknown>)[dst] !== patch[src]) {
+            ;(after as Record<string, unknown>)[dst] = patch[src]
+            changed.push(dst)
+          }
+        }
+        if (patch.spec && typeof patch.spec === 'object') {
+          const specAfter = clone(after.spec) as unknown as Record<string, unknown>
+          for (const k of ['dimensions', 'accessibility']) {
+            if (typeof patch.spec[k] === 'string' && (before.spec as unknown as Record<string, unknown>)[k] !== patch.spec[k]) {
+              specAfter[k] = patch.spec[k]
+              changed.push('spec.' + k)
+            }
+          }
+          for (const k of ['states', 'events']) {
+            if (Array.isArray(patch.spec[k])) {
+              specAfter[k] = clone(patch.spec[k])
+              changed.push('spec.' + k)
+            }
+          }
+          ;(after as Record<string, unknown>).spec = specAfter
+        }
+        row.before = before
+        row.after = after
+        row.changed = changed
+        row.versionAfter = changed.length > 0 ? existing.version + 1 : existing.version
+        if (trimText(patch.new_component_key) && trimText(patch.new_component_key) !== key) {
+          row.valid = false
+          row.note = 'component_key tidak boleh diubah.'
+        }
+        components.push(row)
+      }
+      return { tokens, components }
+    }
+
+    const applyDesignPatchMock = (projectId: string, d: MockDomain, payload: Record<string, any>) => {
+      const patches = Array.isArray(payload.patches) ? payload.patches : []
+      const compsPatch = Array.isArray(payload.components) ? payload.components : []
+      if (patches.length === 0 && compsPatch.length === 0) {
+        fail('MF-VAL-400', 'Usulan tidak memuat perubahan token maupun komponen.', { field: 'patches' })
+      }
+      for (const patch of patches) {
+        const action = trimText(patch.action)
+        const key = trimText(patch.token_key)
+        const existing = d.designTokens.find((t) => t.tokenKey === key) ?? null
+        if (action === 'create') {
+          if (existing) fail('MF-VAL-400', 'token_key sudah ada di proyek ini: ' + key, { field: 'patches' })
+          const now = nowIso()
+          d.designTokens.push({
+            id: nextId('tok'), projectId, category: trimText(patch.category),
+            tokenKey: key, value: trimText(patch.value), notes: trimText(patch.notes), createdAt: now, updatedAt: now,
+          })
+        } else if (action === 'update') {
+          if (!existing) fail('MF-VAL-400', 'token tidak ditemukan: ' + key, { field: 'patches' })
+          if (typeof patch.category === 'string' && patch.category.trim()) existing!.category = patch.category.trim()
+          if (typeof patch.value === 'string') existing!.value = patch.value.trim()
+          if (typeof patch.notes === 'string') existing!.notes = patch.notes.trim()
+          existing!.updatedAt = nowIso()
+        } else if (action === 'delete') {
+          if (!existing) fail('MF-VAL-400', 'token tidak ditemukan: ' + key, { field: 'patches' })
+          d.designTokens = d.designTokens.filter((t) => t.tokenKey !== key)
+        } else {
+          fail('MF-VAL-400', 'Aksi patch token tidak dikenal.', { field: 'patches' })
+        }
+      }
+      let updatedComps = 0
+      for (const patch of compsPatch) {
+        const key = trimText(patch.component_key)
+        const comp = d.designComponents.find((c) => c.componentKey === key) ?? null
+        if (!comp) fail('MF-VAL-400', 'komponen tidak ditemukan: ' + key, { field: 'components' })
+        if (trimText(patch.new_component_key) && trimText(patch.new_component_key) !== key) {
+          fail('MF-VAL-400', 'component_key tidak boleh diubah: ' + key, { field: 'components' })
+        }
+        const existing = comp as MockDesignComponent
+        const spec = clone(existing.spec)
+        if (patch.spec && typeof patch.spec === 'object') {
+          if (typeof patch.spec.dimensions === 'string') spec.dimensions = patch.spec.dimensions
+          if (typeof patch.spec.accessibility === 'string') spec.accessibility = patch.spec.accessibility
+          if (Array.isArray(patch.spec.states)) spec.states = patch.spec.states.map((x: unknown) => String(x))
+          if (Array.isArray(patch.spec.events)) spec.events = patch.spec.events.map((x: unknown) => String(x))
+        }
+        const next = {
+          name: typeof patch.name === 'string' && patch.name.trim() ? patch.name.trim() : existing.name,
+          category: typeof patch.category === 'string' && patch.category.trim() ? patch.category.trim() : existing.category,
+          description: typeof patch.description === 'string' ? patch.description.trim() : existing.description,
+          htmlTemplate: typeof patch.html_template === 'string' ? patch.html_template : existing.htmlTemplate,
+          css: typeof patch.css === 'string' ? patch.css : existing.css,
+          tailwindClasses: typeof patch.tailwind_classes === 'string' ? patch.tailwind_classes : existing.tailwindClasses,
+          spec,
+        }
+        const changed =
+          next.name !== existing.name ||
+          next.category !== existing.category ||
+          next.description !== existing.description ||
+          next.htmlTemplate !== existing.htmlTemplate ||
+          next.css !== existing.css ||
+          next.tailwindClasses !== existing.tailwindClasses ||
+          JSON.stringify(next.spec) !== JSON.stringify(existing.spec)
+        if (!changed) continue
+        existing.name = next.name
+        existing.category = next.category
+        existing.description = next.description
+        existing.htmlTemplate = next.htmlTemplate
+        existing.css = next.css
+        existing.tailwindClasses = next.tailwindClasses
+        existing.spec = next.spec
+        existing.version += 1
+        existing.updatedAt = nowIso()
+        pushVersionMock(d, existing, trimText(patch.note) || 'Diperbarui dari usulan AI')
+        updatedComps++
+      }
+      d.designVersions = (d.designVersions ?? 0) + 1
+      return `Revisi Design System #${d.designVersions} diterapkan: ${patches.length} token, ${updatedComps} komponen versi baru.`
+    }
+
+    const applyUIPageProposalMock = (
+      project: MockProject,
+      d: MockDomain,
+      payload: Record<string, any>,
+    ): { summary: string; payload: Record<string, any> } => {
+      const html = typeof payload.html === 'string' ? payload.html : ''
+      if (!html.trim()) fail('MF-VAL-400', 'HTML usulan wajib diisi.', { field: 'html' })
+      const removed = Array.isArray(payload.removed_node_keys) ? payload.removed_node_keys.map((x: unknown) => trimText(x)) : []
+      let pageId = trimText(payload.page_id)
+      const updated = clone(payload)
+      if (!pageId) {
+        const name = trimText(payload.name)
+        if (!name) fail('MF-VAL-400', 'Nama halaman wajib diisi untuk generate halaman baru.', { field: 'name' })
+        const route = trimText(payload.route)
+        uiCheckRoute(d, route, '')
+        const now = nowIso()
+        const page: MockUiPage = {
+          id: nextId('uipage'), projectId: project.id, name, route,
+          description: trimText(payload.description), layoutJson: '{}', responsiveRulesJson: '{}',
+          uxFlow: [], html: uiStarterHtml(name), version: 1, createdAt: now, updatedAt: now,
+        }
+        d.uiPages.push(page)
+        d.uiVersions[page.id] = [{
+          id: nextId('uiver'), projectId: project.id, pageId: page.id, version: 1,
+          html: page.html, nodes: [], note: 'Halaman dibuat', author: 'user', createdAt: now,
+        }]
+        addActivity(project.id, 'ui.page.create')
+        const saved = uiSavePageMock(project, d, page, html, 'Dibuat dari usulan AI', [])
+        updated.page_id = page.id
+        updated.version = saved.version
+        return { summary: `Halaman '${name}' disimpan sebagai versi ${saved.version}.`, payload: updated }
+      }
+      const page = uiPageFor(d, pageId)
+      const saved = uiSavePageMock(project, d, page, html, 'Diperbarui dari usulan AI', removed)
+      updated.page_id = pageId
+      updated.version = saved.version
+      return { summary: `Halaman '${page.name}' disimpan sebagai versi ${saved.version}.`, payload: updated }
+    }
+
+    const uiPageProposalPreviewMock = (d: MockDomain, payload: Record<string, any>) => {
+      const pageId = trimText(payload.page_id)
+      const html = typeof payload.html === 'string' ? payload.html : ''
+      const removed = Array.isArray(payload.removed_node_keys) ? payload.removed_node_keys.map((x: unknown) => trimText(x)) : []
+      const preview: Record<string, unknown> = {
+        pageId, isNewPage: pageId === '', pageName: trimText(payload.name), route: trimText(payload.route),
+        html, removedNodeKeys: removed, notes: trimText(payload.notes), currentVersion: 0, lostNodeKeys: [],
+      }
+      if (pageId) {
+        const page = d.uiPages.find((p) => p.id === pageId)
+        if (page) {
+          preview.currentVersion = page.version
+          preview.pageName = page.name
+          preview.route = page.route
+          const htmlKeys = new Set<string>()
+          for (const m of html.matchAll(/data-myflow-id\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+            const k = m[1] ?? m[2] ?? ''
+            if (k) htmlKeys.add(k)
+          }
+          const removedSet = new Set(removed)
+          preview.lostNodeKeys = d.uiNodes
+            .filter((n) => n.pageId === pageId && !htmlKeys.has(n.nodeKey) && !removedSet.has(n.nodeKey))
+            .map((n) => n.nodeKey)
+        }
+      }
+      return preview
+    }
+
+    const applyUXSuggestionMock = (projectId: string, d: MockDomain, payload: Record<string, any>) => {
+      const pageId = trimText(payload.page_id)
+      const page = uiPageFor(d, pageId)
+      const nodeByKey = new Map(d.uiNodes.filter((n) => n.pageId === pageId).map((n) => [n.nodeKey, n]))
+      const states = Array.isArray(payload.states) ? payload.states : []
+      const interactions = Array.isArray(payload.interactions) ? payload.interactions : []
+      const flow = Array.isArray(payload.flow) ? payload.flow : []
+      for (const raw of states) {
+        const nodeKey = trimText(raw.node_key)
+        const node = nodeByKey.get(nodeKey)
+        if (!node) fail('MF-VAL-400', 'node tidak ditemukan di halaman: ' + nodeKey, { field: 'states' })
+        const stateVal = trimText(raw.state).toLowerCase()
+        const specJson = raw.spec && typeof raw.spec === 'object' ? JSON.stringify(raw.spec) : '{}'
+        const existing = d.uiStates.find((s) => s.nodeId === node!.id && s.state === stateVal)
+        if (existing) {
+          existing.specJson = specJson
+          existing.updatedAt = nowIso()
+        } else {
+          const now = nowIso()
+          d.uiStates.push({ id: nextId('uistate'), projectId, nodeId: node!.id, state: stateVal, specJson, createdAt: now, updatedAt: now })
+        }
+      }
+      for (const raw of interactions) {
+        const node = nodeByKey.get(trimText(raw.node_key))
+        if (!node) fail('MF-VAL-400', 'node tidak ditemukan di halaman.', { field: 'interactions' })
+        const now = nowIso()
+        d.uiInteractions.push({
+          id: nextId('uiint'), projectId, nodeId: node!.id,
+          event: trimText(raw.event).toLowerCase(), effectType: trimText(raw.effect_type).toLowerCase(),
+          target: trimText(raw.target), specJson: raw.spec && typeof raw.spec === 'object' ? JSON.stringify(raw.spec) : '{}',
+          createdAt: now, updatedAt: now,
+        })
+      }
+      let addedFlow = 0
+      for (const raw of flow) {
+        const from = trimText(raw.from_node)
+        if (!nodeByKey.has(from)) fail('MF-VAL-400', 'from_node tidak ditemukan di halaman: ' + from, { field: 'flow' })
+        const nextFlow = { from_node: from, event: trimText(raw.event).toLowerCase(), to_page: trimText(raw.to_page) }
+        if (!page.uxFlow.some((tr) => tr.from_node === nextFlow.from_node && tr.event === nextFlow.event && tr.to_page === nextFlow.to_page)) {
+          page.uxFlow.push(nextFlow)
+          addedFlow++
+        }
+      }
+      page.updatedAt = nowIso()
+      addActivity(projectId, 'ui.state.create')
+      return `Usulan UX diterapkan: ${states.length} state, ${interactions.length} interaksi, ${addedFlow} transisi alur.`
+    }
+
+    const approveProposalMock = (
+      projectId: string,
+      id: string,
+      edited: Record<string, unknown> | null,
+      note: string,
+    ) => {
+      const project = findProject(projectId)
+      const d = domainFor(project)
+      const prop = d.proposals.find((p) => p.id === id)
+      if (!prop) fail('MF-DB-404', 'Usulan AI tidak ditemukan.')
+      if (prop!.status !== 'pending') fail('MF-VAL-400', 'Usulan sudah diputuskan (' + prop!.status + ').', { field: 'status' })
+      const payload = edited && typeof edited === 'object' ? clone(edited as Record<string, any>) : clone(prop!.payload)
+      let summary = ''
+      let finalPayload: Record<string, any> = payload
+      if (prop!.type === 'design_tokens_patch') {
+        summary = applyDesignPatchMock(projectId, d, payload)
+      } else if (prop!.type === 'ui_page_generation') {
+        const out = applyUIPageProposalMock(project, d, payload)
+        summary = out.summary
+        finalPayload = out.payload
+      } else if (prop!.type === 'ux_suggestion') {
+        summary = applyUXSuggestionMock(projectId, d, payload)
+      } else if (prop!.type === 'decision') {
+        const action = trimText(payload.action) || 'create'
+        if (action === 'update' || action === 'supersede') {
+          const target = trimText(payload.target_decision_id)
+          const found = d.decisions.find((x) => x.id === target)
+          if (!found) fail('MF-VAL-400', 'keputusan arsitektur tidak ditemukan di proyek ini.', { field: 'target_decision_id' })
+          if (found!.status === 'locked') fail('MF-VAL-400', 'Keputusan terkunci tidak dapat diubah. Buka kunci terlebih dahulu.', { field: 'status' })
+          if (action === 'supersede') {
+            found!.status = 'superseded'
+          } else {
+            found!.title = trimText(payload.title) || found!.title
+            found!.description = trimText(payload.description)
+            found!.rationale = trimText(payload.rationale)
+            found!.alternatives = normalizeList(payload.alternatives)
+            found!.version += 1
+          }
+          found!.updatedAt = nowIso()
+          summary = `Keputusan ${found!.decisionCode} ${action === 'supersede' ? 'ditandai superseded' : 'diperbarui'}.`
+        } else {
+          let maxNum = 0
+          for (const dec of d.decisions) {
+            const match = /^ADR-(\d+)$/.exec(dec.decisionCode)
+            if (match) maxNum = Math.max(maxNum, Number(match[1]))
+          }
+          const now = nowIso()
+          const created: MockDecision = {
+            id: nextId('dec'), projectId, decisionCode: `ADR-${String(maxNum + 1).padStart(3, '0')}`,
+            title: trimText(payload.title), description: trimText(payload.description), rationale: trimText(payload.rationale),
+            alternatives: normalizeList(payload.alternatives), status: 'draft', version: 1,
+            createdAt: now, updatedAt: now, approvedAt: '', lockedAt: '',
+          }
+          d.decisions.push(created)
+          addActivity(projectId, 'decision.create')
+          summary = `Keputusan draft ${created.decisionCode} dibuat: ${created.title}`
+        }
+      } else if (prop!.type === 'architecture_diagram') {
+        const now = nowIso()
+        const dg: MockDiagram = {
+          id: nextId('diag'), projectId, title: trimText(payload.title),
+          kind: trimText(payload.kind) || 'mermaid', source: typeof payload.source === 'string' ? payload.source : '',
+          createdAt: now, updatedAt: now,
+        }
+        d.diagrams.push(dg)
+        summary = `Diagram '${dg.title}' (${dg.kind}) disimpan.`
+      } else if (prop!.type === 'binding_draft') {
+        const nodeKey = trimText(payload.node_key)
+        const node = d.uiNodes.find((n) => n.nodeKey === nodeKey)
+        if (!node) fail('MF-VAL-400', 'Node tidak ditemukan di proyek ini.', { field: 'node_key' })
+        const binding = payload.binding && typeof payload.binding === 'object' ? payload.binding : {}
+        const rules = Array.isArray(binding.validation) ? binding.validation : []
+        let endpointId = trimText(payload.endpoint_id)
+        let method = ''
+        let route = ''
+        if (endpointId) {
+          const ep = d.apiEndpoints.find((e) => e.id === endpointId)
+          if (!ep) fail('MF-VAL-400', 'Endpoint tidak ditemukan di proyek ini.', { field: 'endpoint_id' })
+          method = ep!.method
+          route = ep!.route
+        } else {
+          const epIn = payload.endpoint && typeof payload.endpoint === 'object' ? payload.endpoint : null
+          if (!epIn) fail('MF-VAL-400', 'endpoint_id atau endpoint usulan wajib diisi.', { field: 'endpoint_id' })
+          method = trimText(epIn.method).toUpperCase()
+          route = trimText(epIn.route)
+          if (d.apiEndpoints.some((e) => e.method === method && e.route === route)) {
+            fail('MF-VAL-400', 'endpoint dengan method dan route tersebut sudah ada di proyek ini.', { field: 'endpoint.route' })
+          }
+          const now = nowIso()
+          const ep: MockEndpoint = {
+            id: nextId('apiendpoint'), projectId, method, route,
+            summary: trimText(epIn.summary), description: trimText(epIn.description),
+            authRulesJson: '{}', status: 'draft', version: 1, createdAt: now, updatedAt: now,
+          }
+          d.apiEndpoints.push(ep)
+          endpointId = ep.id
+          addActivity(projectId, 'backend.endpoint.create')
+        }
+        const normalized = bindingPayloadMock(d, {
+          nodeId: node!.id,
+          endpointId,
+          requestSchemaJson: JSON.stringify(binding.request_schema ?? {}),
+          responseSchemaJson: JSON.stringify(binding.response_schema ?? {}),
+          dbMappingJson: JSON.stringify(binding.db_mapping ?? {}),
+          validationJson: JSON.stringify(rules),
+          errorHandlingJson: JSON.stringify(binding.error_handling ?? {}),
+          status: 'draft',
+        })
+        const now = nowIso()
+        const created: MockBackendBinding = {
+          id: nextId('backendbinding'), projectId,
+          nodeId: normalized.nodeId, endpointId: normalized.endpointId,
+          requestSchemaJson: normalized.requestSchemaJson, responseSchemaJson: normalized.responseSchemaJson,
+          dbMappingJson: normalized.dbMappingJson, validationJson: normalized.validationJson,
+          errorHandlingJson: normalized.errorHandlingJson, status: 'draft', version: 1,
+          createdAt: now, updatedAt: now,
+        }
+        d.backendBindings.push(created)
+        for (const r of rules) {
+          const rnow = nowIso()
+          d.validationRules.push({
+            id: nextId('validationrule'), projectId, bindingId: created.id, endpointId: '',
+            field: trimText(r.field), rule: trimText(r.rule).toLowerCase(), value: trimText(r.value),
+            message: trimText(r.message), createdAt: rnow, updatedAt: rnow,
+          })
+        }
+        addActivity(projectId, 'backend.binding.create')
+        finalPayload = clone(payload)
+        finalPayload.endpoint_id = endpointId
+        finalPayload.binding_id = created.id
+        summary = `Binding draft ${created.id} dibuat untuk node ${nodeKey} ke ${method} ${route} (+${rules.length} aturan validasi).`
+      } else if (prop!.type === 'error_fix') {
+        summary = 'Rencana perbaikan disetujui. Perubahan file diterapkan lewat Native Agent (sesi 16) atau manual, lalu verifikasi dilakukan sebelum error ditandai selesai.'
+      } else {
+        summary = 'Temuan AI ditandai ditindaklanjuti.'
+      }
+      prop!.status = 'approved'
+      prop!.payload = finalPayload
+      prop!.decidedAt = nowIso()
+      prop!.decidedNote = trimText(note ?? '')
+      prop!.appliedSummary = summary
+      addActivity(projectId, 'ai.proposal.approve')
+      persist()
+      return clone(prop!)
     }
 
     const api = {
@@ -4315,6 +4844,342 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
         const p = findProject(projectId)
         return buildPreviewHtmlMock(p, domainFor(p), trimText(componentKey))
       },
+      // --- Fitur AI menu 2–5 & AI Fix Workflow (sesi 14) ---
+      AiFeaturesStatus: async (projectId: string) => {
+        const p = findProject(projectId)
+        return aiStatusFor(p, domainFor(p))
+      },
+      AiProposalsList: async (projectId: string, filter: Record<string, unknown> = {}) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const status = trimText(filter?.status)
+        const type = trimText(filter?.type)
+        let list = d.proposals.filter((x) => (!status || x.status === status) && (!type || x.type === type))
+        list = [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+        const limit = typeof filter?.limit === 'number' && filter.limit > 0 ? Math.min(filter.limit, 500) : 100
+        return clone(list.slice(0, limit))
+      },
+      AiProposalGet: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const prop = d.proposals.find((x) => x.id === id)
+        if (!prop) fail('MF-DB-404', 'Usulan AI tidak ditemukan.')
+        return clone(prop!)
+      },
+      AiProposalApprove: async (
+        projectId: string,
+        id: string,
+        edited: Record<string, unknown> | null,
+        note: string,
+      ) => {
+        return approveProposalMock(projectId, id, edited, note)
+      },
+      AiProposalReject: async (projectId: string, id: string, note: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const prop = d.proposals.find((x) => x.id === id)
+        if (!prop) fail('MF-DB-404', 'Usulan AI tidak ditemukan.')
+        if (prop!.status !== 'pending') {
+          fail('MF-VAL-400', 'Usulan sudah diputuskan (' + prop!.status + ').', { field: 'status' })
+        }
+        prop!.status = 'rejected'
+        prop!.decidedAt = nowIso()
+        prop!.decidedNote = trimText(note ?? '')
+        prop!.appliedSummary = ''
+        addActivity(projectId, 'ai.proposal.reject')
+        persist()
+        return clone(prop!)
+      },
+      AiProposalPreviewHtml: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const prop = d.proposals.find((x) => x.id === id)
+        if (!prop) fail('MF-DB-404', 'Usulan AI tidak ditemukan.')
+        if (prop!.type !== 'ui_page_generation') {
+          fail('MF-VAL-400', 'Usulan ini tidak memiliki preview halaman.', { field: 'type' })
+        }
+        const html = typeof prop!.payload.html === 'string' ? prop!.payload.html : ''
+        if (!html.trim()) fail('MF-VAL-400', 'Usulan tidak memuat HTML.', { field: 'html' })
+        return uiBuildPreviewMock(p, d, { html } as unknown as MockUiPage, 'preview')
+      },
+      IdeaAiGenerate: async (projectId: string, request: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const action = trimText(request?.action)
+        const instruction = trimText(request?.instruction)
+        const taskId = addAiTask(projectId, 'idea_' + (action || 'analyze'), instruction || action)
+        const now = nowIso()
+        const requirements: MockRequirement[] = []
+        const stories: MockUserStory[] = []
+        const criteria: MockAcceptanceCriterion[] = []
+        const missing: Record<string, unknown>[] = []
+        const risks: Record<string, unknown>[] = []
+        const data: Record<string, any> = {
+          requirements: [], user_stories: [], acceptance_criteria: [], missing: [], risks: [],
+        }
+        if (action === 'generate_document') {
+          data.document =
+            '# Dokumen Requirement\n\n## Ringkasan\nAplikasi untuk mengelola produk.\n\n- Requirement fungsional: login pengguna.\n- Acceptance criteria tersedia.'
+        } else {
+          if (['analyze', 'refine_requirement', 'generate_stories', 'detect_missing'].includes(action)) {
+            const req: MockRequirement = {
+              id: nextId('req'), projectId,
+              title: action === 'refine_requirement' ? 'Requirement Login (diperbaiki)' : 'Login pengguna',
+              description: 'Pengguna dapat masuk dengan email dan password.', kind: 'functional',
+              status: 'draft', source: 'ai', version: 1, createdAt: now, updatedAt: now,
+            }
+            d.requirements.push(req)
+            addActivity(projectId, 'requirement.create')
+            requirements.push(req)
+          }
+          if (action === 'generate_stories') {
+            const story: MockUserStory = {
+              id: nextId('story'), projectId, requirementId: requirements[0]?.id ?? '', title: 'Masuk',
+              asA: 'Pengguna', iWant: 'masuk dengan email', soThat: 'mengakses dasbor',
+              priority: 'high', status: 'draft', source: 'ai', version: 1, createdAt: now, updatedAt: now,
+            }
+            d.stories.push(story)
+            addActivity(projectId, 'user_story.create')
+            stories.push(story)
+          }
+          if (action === 'generate_criteria') {
+            const ac: MockAcceptanceCriterion = {
+              id: nextId('ac'), projectId, requirementId: '', storyId: '', given: 'pengguna terdaftar',
+              when: 'mengirim kredensial valid', then: 'masuk ke dasbor', status: 'draft', source: 'ai', version: 1,
+              createdAt: now, updatedAt: now,
+            }
+            d.criteria.push(ac)
+            addActivity(projectId, 'acceptance_criterion.create')
+            criteria.push(ac)
+          }
+          if (action === 'analyze' || action === 'detect_missing') {
+            missing.push({ area: 'Reset password', description: 'Alur reset belum didefinisikan', suggestion: 'Tambahkan reset via email' })
+            risks.push({ title: 'Brute force', description: 'Belum ada pembatasan percobaan login' })
+          }
+          data.requirements = requirements
+          data.user_stories = stories
+          data.acceptance_criteria = criteria
+          data.missing = missing
+          data.risks = risks
+        }
+        const proposals: MockAiProposal[] = []
+        if (action === 'analyze' || action === 'detect_missing' || action === 'generate_document') {
+          const title =
+            action === 'generate_document'
+              ? 'Dokumen Requirement'
+              : action === 'detect_missing'
+                ? 'Kebutuhan yang Hilang'
+                : 'Analisis Ide'
+          const prop = addAiProposal(p, d, {
+            type: 'idea_insight', schemaName: 'requirement_draft', sourceRef: action || 'analyze', title,
+            payload: { action, missing, risks, document: data.document ?? '' }, taskId,
+          })
+          proposals.push(prop)
+        }
+        return {
+          taskId, valid: true, raw: JSON.stringify(data), errors: [], attempts: 1,
+          proposals: clone(proposals), data: clone(data),
+        }
+      },
+      ArchitectureChatSend: async (projectId: string, content: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const text = trimText(content)
+        if (!text) fail('MF-VAL-400', 'Pesan wajib diisi.', { field: 'content' })
+        const now = nowIso()
+        const userMsg: MockArchMessage = { id: nextId('msg'), projectId, sessionId: '', role: 'user', content: text, meta: {}, createdAt: now }
+        d.messages.push(userMsg)
+        const taskId = addAiTask(projectId, 'architecture_chat', text)
+        const reply = `Rekomendasi **arsitektur** untuk: ${text}\n\n- Gunakan Go + SQLite.\n- Pisahkan modul per domain.`
+        const aiMsg: MockArchMessage = {
+          id: nextId('msg'), projectId, sessionId: '', role: 'assistant', content: reply, meta: { taskId }, createdAt: nowIso(),
+        }
+        d.messages.push(aiMsg)
+        addActivity(projectId, 'ai.chat.send')
+        persist()
+        return {
+          taskId, userMessage: clone(userMsg), assistantMessage: clone(aiMsg),
+          usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 },
+        }
+      },
+      ArchitectureAiGenerate: async (projectId: string, request: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const action = trimText(request?.action)
+        const taskId = addAiTask(
+          projectId,
+          action === 'generate_diagram' ? 'architecture_generate_diagram' : 'architecture_extract_decisions',
+          trimText(request?.instruction) || action,
+        )
+        if (action === 'generate_diagram') {
+          const payload = { title: 'Diagram Arsitektur', kind: 'mermaid', source: 'flowchart TD\n  UI-->API\n  API-->DB' }
+          const prop = addAiProposal(p, d, {
+            type: 'architecture_diagram', schemaName: 'decision_extraction', sourceRef: 'architecture',
+            title: payload.title, payload, taskId,
+          })
+          return {
+            taskId, valid: true, raw: JSON.stringify(payload), errors: [], attempts: 1,
+            proposals: clone([prop]), data: { decisions: [], diagrams: [payload] },
+          }
+        }
+        const payload = {
+          title: 'Gunakan SQLite', description: 'Database lokal SQLite', rationale: 'Sederhana dan offline',
+          alternatives: ['PostgreSQL'], action: 'create',
+        }
+        const prop = addAiProposal(p, d, {
+          type: 'decision', schemaName: 'decision_extraction', sourceRef: 'architecture',
+          title: payload.title, payload, taskId,
+        })
+        return {
+          taskId, valid: true, raw: JSON.stringify(payload), errors: [], attempts: 1,
+          proposals: clone([prop]), data: { decisions: [payload], diagrams: [] },
+        }
+      },
+      DesignAiPatch: async (projectId: string, request: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const instruction = trimText(request?.instruction)
+        if (!instruction) fail('MF-VAL-400', 'Instruksi wajib diisi.', { field: 'instruction' })
+        const taskId = addAiTask(projectId, 'design_system_patch', instruction)
+        ensureDefaultTokens(projectId, d)
+        const comp = d.designComponents.find((c) => c.componentKey === 'ds-button-primary-001') ?? d.designComponents[0]
+        const payload: Record<string, any> = {
+          patches: [{ action: 'update', token_key: 'color-primary', value: '#111827' }],
+          components: comp
+            ? [{ component_key: comp.componentKey, css: comp.css + '\n.mf-btn-primary{font-weight:700}', note: 'Kontras dari AI' }]
+            : [],
+        }
+        const preview = designPatchPreviewMock(d, payload)
+        const prop = addAiProposal(p, d, {
+          type: 'design_tokens_patch', schemaName: 'design_tokens_patch', sourceRef: 'design-system',
+          title: 'Perubahan Design System', payload, taskId, preview,
+        })
+        return {
+          taskId, valid: true, raw: JSON.stringify(payload), errors: [], attempts: 1,
+          proposals: clone([prop]), data: clone(payload),
+        }
+      },
+      UiUxAiGenerate: async (projectId: string, request: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const action = trimText(request?.action)
+        let taskId = ''
+        let prop: MockAiProposal
+        if (action === 'generate_page') {
+          const description = trimText(request?.description)
+          if (!description) fail('MF-VAL-400', 'Deskripsi halaman wajib diisi.', { field: 'description' })
+          taskId = addAiTask(projectId, 'ui_generate_page', description)
+          const name = trimText(request?.name) || 'Halaman AI'
+          const route = trimText(request?.route) || '/ai-page'
+          const html =
+            `<!doctype html>\n<html lang="id"><head><title>${escapeHtmlMock(name)}</title></head>` +
+            `<body><main data-myflow-id="ai-page-main-01"><button type="button" data-myflow-id="ai-page-btn-01">Aksi</button>` +
+            `<input type="text" placeholder="Cari"></main></body></html>`
+          const payload = { name, route, description, html, notes: 'Halaman dari AI' }
+          prop = addAiProposal(p, d, {
+            type: 'ui_page_generation', schemaName: 'ui_page_generation', sourceRef: 'new-page',
+            title: 'Halaman ' + name, payload, taskId, preview: uiPageProposalPreviewMock(d, payload),
+          })
+        } else if (action === 'modify_page') {
+          const pageId = trimText(request?.pageId)
+          const page = uiPageFor(d, pageId)
+          const instruction = trimText(request?.instruction) || 'Modifikasi halaman'
+          taskId = addAiTask(projectId, 'ui_modify_page', instruction)
+          const marker = '<input type="text" placeholder="Cari dari AI">'
+          let html = page.html
+          if (html.includes('</body>')) html = html.replace('</body>', marker + '</body>')
+          else html += marker
+          const payload = { page_id: page.id, html, notes: 'Modifikasi AI: ' + instruction }
+          prop = addAiProposal(p, d, {
+            type: 'ui_page_generation', schemaName: 'ui_page_generation', sourceRef: page.id,
+            title: 'Modifikasi halaman ' + page.name, payload, taskId,
+            preview: uiPageProposalPreviewMock(d, payload),
+          })
+        } else if (action === 'suggest_ux') {
+          const pageId = trimText(request?.pageId)
+          const page = uiPageFor(d, pageId)
+          const nodeKey = d.uiNodes.find((n) => n.pageId === page.id)?.nodeKey ?? ''
+          taskId = addAiTask(projectId, 'ui_suggest_ux', trimText(request?.instruction) || 'Usulkan UX')
+          const payload = {
+            page_id: page.id,
+            states: nodeKey ? [{ node_key: nodeKey, state: 'hover', spec: { opacity: 0.9 } }] : [],
+            interactions: nodeKey
+              ? [{ node_key: nodeKey, event: 'click', effect_type: 'navigate', target: '/produk', spec: { delay: 0 } }]
+              : [],
+            flow: nodeKey ? [{ from_node: nodeKey, event: 'click', to_page: '/produk' }] : [],
+          }
+          prop = addAiProposal(p, d, {
+            type: 'ux_suggestion', schemaName: 'ux_suggestion', sourceRef: page.id,
+            title: 'Usulan UX ' + page.name, payload, taskId,
+          })
+        } else {
+          fail('MF-VAL-400', 'Aksi AI UI/UX tidak dikenal.', { field: 'action' })
+          throw new Error('unreachable')
+        }
+        return {
+          taskId, valid: true, raw: JSON.stringify(prop!.payload), errors: [], attempts: 1,
+          proposals: clone([prop!]), data: clone(prop!.payload),
+        }
+      },
+      BackendAiBindingDraft: async (projectId: string, request: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const node = d.uiNodes.find((n) => n.id === trimText(request?.nodeId))
+        if (!node) fail('MF-VAL-400', 'Node tidak ditemukan di proyek.', { field: 'nodeId' })
+        const instruction = trimText(request?.instruction) || 'Usulkan binding'
+        const taskId = addAiTask(projectId, 'backend_binding_draft', instruction)
+        const schema = d.dbSchemas[0]
+        const table = schema?.tableName ?? ''
+        const cols = schema ? schema.columns.slice(0, 2).map((c) => ({ name: c.name })) : []
+        const payload: Record<string, any> = {
+          node_key: node!.nodeKey,
+          endpoint: { method: 'POST', route: '/api/ai-' + node!.nodeKey.slice(-8), summary: 'Endpoint dari AI' },
+          binding: {
+            request_schema: {
+              type: 'object',
+              required: cols.length ? [cols[0].name] : [],
+              properties: Object.fromEntries(cols.map((c) => [c.name, { type: 'string' }])),
+            },
+            response_schema: { type: 'object', properties: { id: { type: 'integer' } } },
+            db_mapping: table ? { table, columns: cols } : {},
+            validation: cols.length ? [{ field: cols[0].name, rule: 'required', message: 'Wajib diisi' }] : [],
+            error_handling: { errorStatus: 422, message: 'Data tidak valid' },
+          },
+        }
+        const prop = addAiProposal(p, d, {
+          type: 'binding_draft', schemaName: 'binding_draft', sourceRef: node!.id,
+          title: 'Binding AI: ' + node!.nodeKey, payload, taskId,
+        })
+        return {
+          taskId, valid: true, raw: JSON.stringify(payload), errors: [], attempts: 1,
+          proposals: clone([prop]), data: clone(payload),
+        }
+      },
+      DebugAiFix: async (projectId: string, errorId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const log = d.debugLogs.find((l) => l.id === trimText(errorId))
+        if (!log) fail('MF-DB-404', 'Log error tidak ditemukan.')
+        const taskId = addAiTask(projectId, 'debug_error_fix', 'Perbaiki error: ' + log!.message)
+        const payload: Record<string, any> = {
+          error_id: log!.id, page_id: log!.pageId, node_key: log!.nodeKey,
+          analysis: 'Penyebab error ditemukan pada handler terkait.',
+          root_cause: 'Fungsi yang dipanggil belum didefinisikan.',
+          proposed_changes: [
+            { file: 'src/app.ts', description: 'Perbaiki pemanggilan fungsi', diff: '- simpan()\n+ simpanProduk()' },
+          ],
+          verification_steps: ['Jalankan ulang halaman di mode DEBUG', 'Pastikan error tidak muncul lagi'],
+        }
+        const prop = addAiProposal(p, d, {
+          type: 'error_fix', schemaName: 'error_fix', sourceRef: log!.id,
+          title: 'Perbaikan error: ' + log!.message, payload, taskId,
+        })
+        const result = {
+          taskId, valid: true, raw: JSON.stringify(payload), errors: [], attempts: 1,
+          proposals: clone([prop]), data: clone(payload),
+        }
+        return { result, proposal: clone(prop) }
+      },
     }
 
     if (!restored) {
@@ -4366,6 +5231,27 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
           expiresAt: expires,
         })
       }
+    }
+
+    if (!restored) {
+      for (const p of seedArg.aiProviders ?? []) {
+        const now = nowIso()
+        aiProviders.push({
+          id: p.id, kind: p.kind ?? 'openai_compatible', name: p.name, baseUrl: p.baseUrl ?? 'http://127.0.0.1:9',
+          hasKey: p.hasKey ?? false, extra: {}, health: blankHealth(), lastTestedAt: '', createdAt: now, updatedAt: now,
+        })
+      }
+      for (const m of seedArg.aiModels ?? []) {
+        const now = nowIso()
+        aiModels.push({
+          id: m.id, providerId: m.providerId, modelId: m.modelId, displayName: m.displayName ?? m.modelId,
+          contextBudget: 16000, maxOutputTokens: 4096, supportsJsonSchema: true, cost: {}, createdAt: now, updatedAt: now,
+        })
+      }
+      for (const pid of Object.keys(seedArg.projectDefaults ?? {})) {
+        projectSettingsFor(pid)['ai.default_model_id'] = seedArg.projectDefaults![pid]
+      }
+      persist()
     }
 
     w.go = { main: { App: api } }

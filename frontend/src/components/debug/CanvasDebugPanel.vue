@@ -2,8 +2,10 @@
 import { computed } from 'vue'
 import type { debugx } from '../../../wailsjs/go/models'
 import { t } from '../../i18n'
+import AiFixPanel from './AiFixPanel.vue'
 
 const props = defineProps<{
+  projectId: string
   errors: debugx.DebugLog[]
   selectedId: string | null
   emptyText: string
@@ -256,13 +258,7 @@ function text(value: string | null | undefined): string {
           >{{ selectedError.metaJson || '{}' }}</pre>
         </div>
 
-        <p
-          data-fix-placeholder
-          class="flex items-center gap-1.5 rounded-md border border-dashed border-mf-border px-2.5 py-1.5 text-[11px] text-mf-muted"
-        >
-          <i class="bx bx-bulb" aria-hidden="true"></i>
-          {{ t('debug.fixPlaceholder') }}
-        </p>
+        <AiFixPanel :project-id="projectId" :error="selectedError" />
       </div>
     </template>
   </div>

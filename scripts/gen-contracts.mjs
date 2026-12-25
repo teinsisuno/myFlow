@@ -30,6 +30,7 @@ const TYPE_NAMES = {
   error_fix: 'ErrorFix',
   requirement_draft: 'RequirementDraft',
   ui_page_generation: 'UiPageGeneration',
+  ux_suggestion: 'UxSuggestion',
 }
 
 const BANNER = `/* eslint-disable */

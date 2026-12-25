@@ -18,6 +18,7 @@ import {
 } from '../../../wailsjs/go/main/App'
 import type { backend, uiux } from '../../../wailsjs/go/models'
 import SpecDrawer from './SpecDrawer.vue'
+import { createPinia, setActivePinia } from 'pinia'
 import { setI18nLocale } from '../../i18n'
 import { t as id } from '../../i18n/id'
 
@@ -150,6 +151,7 @@ async function settle() {
 
 describe('SpecDrawer', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     setI18nLocale('id')
     vi.clearAllMocks()
     mockedEpList.mockReset().mockResolvedValue([])

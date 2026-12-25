@@ -5,6 +5,7 @@ import { t } from '../../i18n'
 import CanvasDebugPanel from './CanvasDebugPanel.vue'
 
 const props = defineProps<{
+  projectId: string
   errors: debugx.DebugLog[]
   loading: boolean
   error: string | null
@@ -83,6 +84,7 @@ function onResolve(id: string, status: 'resolved' | 'ignored' | 'open') {
     </div>
 
     <CanvasDebugPanel
+      :project-id="projectId"
       :errors="errors"
       :selected-id="selectedId"
       :empty-text="t('debug.emptyHistory')"

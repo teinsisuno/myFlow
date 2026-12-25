@@ -185,7 +185,7 @@ describe('DesignSystemView', () => {
     expect(iframe.exists()).toBe(true)
     expect(iframe.attributes('sandbox')).toBe('allow-scripts')
     expect(iframe.attributes('srcdoc')).toBe(PREVIEW_ALL)
-    expect(wrapper.text()).toContain(id.design.aiNote)
+    expect(wrapper.find('[data-design-ai-section]').text()).toContain(id.design.aiTitle)
 
     const filter = wrapper.find('#preview-filter')
     const optionValues = filter.findAll('option').map((o) => o.attributes('value'))

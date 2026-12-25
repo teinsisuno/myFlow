@@ -78,6 +78,30 @@ export function AgentPolicySet(arg1, arg2) {
   return window['go']['main']['App']['AgentPolicySet'](arg1, arg2);
 }
 
+export function AiFeaturesStatus(arg1) {
+  return window['go']['main']['App']['AiFeaturesStatus'](arg1);
+}
+
+export function AiProposalApprove(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['AiProposalApprove'](arg1, arg2, arg3, arg4);
+}
+
+export function AiProposalGet(arg1, arg2) {
+  return window['go']['main']['App']['AiProposalGet'](arg1, arg2);
+}
+
+export function AiProposalPreviewHtml(arg1, arg2) {
+  return window['go']['main']['App']['AiProposalPreviewHtml'](arg1, arg2);
+}
+
+export function AiProposalReject(arg1, arg2, arg3) {
+  return window['go']['main']['App']['AiProposalReject'](arg1, arg2, arg3);
+}
+
+export function AiProposalsList(arg1, arg2) {
+  return window['go']['main']['App']['AiProposalsList'](arg1, arg2);
+}
+
 export function AiUsageSummary(arg1) {
   return window['go']['main']['App']['AiUsageSummary'](arg1);
 }
@@ -112,6 +136,14 @@ export function ApprovalsHistoryList(arg1, arg2) {
 
 export function ApprovalsPendingList(arg1) {
   return window['go']['main']['App']['ApprovalsPendingList'](arg1);
+}
+
+export function ArchitectureAiGenerate(arg1, arg2) {
+  return window['go']['main']['App']['ArchitectureAiGenerate'](arg1, arg2);
+}
+
+export function ArchitectureChatSend(arg1, arg2) {
+  return window['go']['main']['App']['ArchitectureChatSend'](arg1, arg2);
 }
 
 export function ArchitectureDiagramCreate(arg1, arg2) {
@@ -174,6 +206,10 @@ export function AuthStatus() {
   return window['go']['main']['App']['AuthStatus']();
 }
 
+export function BackendAiBindingDraft(arg1, arg2) {
+  return window['go']['main']['App']['BackendAiBindingDraft'](arg1, arg2);
+}
+
 export function BackendBindingGet(arg1, arg2) {
   return window['go']['main']['App']['BackendBindingGet'](arg1, arg2);
 }
@@ -214,6 +250,10 @@ export function DatabaseSchemaSave(arg1, arg2) {
   return window['go']['main']['App']['DatabaseSchemaSave'](arg1, arg2);
 }
 
+export function DebugAiFix(arg1, arg2) {
+  return window['go']['main']['App']['DebugAiFix'](arg1, arg2);
+}
+
 export function DebugErrorResolve(arg1, arg2, arg3) {
   return window['go']['main']['App']['DebugErrorResolve'](arg1, arg2, arg3);
 }
@@ -252,6 +292,10 @@ export function DecisionsUnlock(arg1, arg2) {
 
 export function DecisionsUpdate(arg1, arg2, arg3) {
   return window['go']['main']['App']['DecisionsUpdate'](arg1, arg2, arg3);
+}
+
+export function DesignAiPatch(arg1, arg2) {
+  return window['go']['main']['App']['DesignAiPatch'](arg1, arg2);
 }
 
 export function DesignBuiltinsList(arg1) {
@@ -332,6 +376,10 @@ export function GetSetting(arg1) {
 
 export function Health() {
   return window['go']['main']['App']['Health']();
+}
+
+export function IdeaAiGenerate(arg1, arg2) {
+  return window['go']['main']['App']['IdeaAiGenerate'](arg1, arg2);
 }
 
 export function IdeaGet(arg1) {
@@ -552,6 +600,10 @@ export function UiPagesList(arg1) {
 
 export function UiPagesUpdate(arg1, arg2, arg3) {
   return window['go']['main']['App']['UiPagesUpdate'](arg1, arg2, arg3);
+}
+
+export function UiUxAiGenerate(arg1, arg2) {
+  return window['go']['main']['App']['UiUxAiGenerate'](arg1, arg2);
 }
 
 export function UserStoriesCreate(arg1, arg2) {

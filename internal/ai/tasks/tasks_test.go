@@ -762,8 +762,8 @@ func TestRunAssistantTaskEndToEndAndUsage(t *testing.T) {
 	mgr, d, projectID, _, aiSvc := newTestManager(t)
 	ctx := context.Background()
 	mock := &mockAI{replies: []string{
-		`{"title":"Login","description":"Pengguna bisa login","kind":"functional"}`,
-		`{"title":"Logout","description":"Pengguna bisa keluar","kind":"functional"}`,
+		`{"requirements":[{"title":"Login","description":"Pengguna bisa login","kind":"functional"}]}`,
+		`{"requirements":[{"title":"Logout","description":"Pengguna bisa keluar","kind":"functional"}]}`,
 	}}
 	srv := mock.start(t)
 	prov, model := setupAssistantProvider(t, d, aiSvc, projectID, srv.URL)
@@ -784,7 +784,7 @@ func TestRunAssistantTaskEndToEndAndUsage(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 	data, _ := res.Data.(map[string]any)
-	if data["title"] != "Login" {
+	if reqs, _ := data["requirements"].([]any); len(reqs) != 1 {
 		t.Errorf("data = %+v", res.Data)
 	}
 	if !strings.HasPrefix(res.ContextHash, "sha256:") || len(res.ContextHash) != len("sha256:")+64 {
@@ -861,7 +861,7 @@ func TestRunAssistantTaskEndToEndAndUsage(t *testing.T) {
 		t.Fatalf("result2 = %+v", res2)
 	}
 	data2, _ := res2.Data.(map[string]any)
-	if data2["title"] != "Logout" {
+	if reqs, _ := data2["requirements"].([]any); len(reqs) != 1 {
 		t.Errorf("data2 = %+v", res2.Data)
 	}
 	summary, err := mgr.UsageSummary(ctx, projectID)

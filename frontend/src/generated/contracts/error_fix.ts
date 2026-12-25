@@ -8,10 +8,12 @@ export interface ErrorFix {
   error_id?: string;
   page_id?: string;
   node_key?: string;
-  summary: string;
-  patch: {
-    html?: string;
-    css?: string;
-    js?: string;
-  };
+  analysis: string;
+  root_cause: string;
+  proposed_changes: {
+    file: string;
+    description: string;
+    diff?: string;
+  }[];
+  verification_steps: string[];
 }

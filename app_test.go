@@ -14,12 +14,14 @@ import (
 	"time"
 
 	"myflow/internal/ai"
+	"myflow/internal/ai/features"
 	"myflow/internal/ai/permissions"
 	"myflow/internal/ai/tasks"
 	"myflow/internal/apperr"
 	"myflow/internal/architecture"
 	"myflow/internal/auth"
 	"myflow/internal/backend"
+	"myflow/internal/db"
 	"myflow/internal/debugx"
 	"myflow/internal/design"
 	"myflow/internal/idea"
@@ -1777,7 +1779,7 @@ func TestTaskPermissionBindingsFlow(t *testing.T) {
 	// Task assistant via service + binding list/get/summary/cancel.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"model\":\"m\",\"choices\":[{\"delta\":{\"content\":\"{\\\"title\\\":\\\"Login\\\",\\\"description\\\":\\\"Masuk\\\",\\\"kind\\\":\\\"functional\\\"}\"},\"finish_reason\":\"stop\"}]}\n\n")
+		fmt.Fprint(w, "data: {\"model\":\"m\",\"choices\":[{\"delta\":{\"content\":\"{\\\"requirements\\\":[{\\\"title\\\":\\\"Login\\\",\\\"description\\\":\\\"Masuk\\\",\\\"kind\\\":\\\"functional\\\"}]}\"},\"finish_reason\":\"stop\"}]}\n\n")
 		fmt.Fprint(w, "data: {\"model\":\"m\",\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":50,\"total_tokens\":150}}\n\n")
 		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
@@ -1815,5 +1817,60 @@ func TestTaskPermissionBindingsFlow(t *testing.T) {
 		t.Fatal("TaskCancel task completed harus ditolak")
 	} else {
 		requireCode(t, err, apperr.CodeAITaskState)
+	}
+}
+
+func TestFeatureBindingsFlow(t *testing.T) {
+	app := newTestApp(t)
+	// Sebelum setup/login binding fitur AI wajib ditolak auth guard.
+	if _, err := app.AiFeaturesStatus("p"); err == nil {
+		t.Fatal("AiFeaturesStatus harus ditolak sebelum login")
+	} else {
+		requireCode(t, err, apperr.CodeAuthUnauthorized)
+	}
+	if _, err := app.AuthSetup("tengku", "rahasia-kuat-123"); err != nil {
+		t.Fatalf("AuthSetup: %v", err)
+	}
+	proj, err := app.ProjectCreate(projects.ProjectInput{Name: "Proyek Fitur AI"})
+	if err != nil {
+		t.Fatalf("ProjectCreate: %v", err)
+	}
+	pID := proj.Project.ID
+
+	// Proyek tanpa provider → status unconfigured & aksi AI error terstruktur.
+	st, err := app.AiFeaturesStatus(pID)
+	if err != nil {
+		t.Fatalf("AiFeaturesStatus: %v", err)
+	}
+	if st.Configured || st.Reason != "no_provider" {
+		t.Fatalf("status awal = %+v", st)
+	}
+	if _, err := app.IdeaAiGenerate(pID, features.IdeaAiRequest{Action: "analyze"}); err == nil {
+		t.Fatal("IdeaAiGenerate tanpa provider harus error")
+	} else {
+		requireCode(t, err, apperr.CodeAIConfig)
+	}
+
+	// Usulan pending muncul di list & dapat ditolak lewat binding.
+	now := db.NowUTC()
+	propID := "prop-app-1"
+	if _, err := app.database.ExecContext(context.Background(), `
+		INSERT INTO ai_proposals(id, project_id, task_id, proposal_type, schema_name, source_ref, title, payload_json, raw_output, status, created_at)
+		VALUES (?, ?, NULL, 'idea_insight', 'requirement_draft', 'analyze', 'Analisis Ide', ?, '', 'pending', ?)`,
+		propID, pID, `{"action":"analyze","missing":[{"area":"A","description":"B"}]}`, now); err != nil {
+		t.Fatalf("insert proposal: %v", err)
+	}
+	list, err := app.AiProposalsList(pID, features.ProposalFilter{Status: "pending"})
+	if err != nil || len(list) != 1 || list[0].ID != propID {
+		t.Fatalf("AiProposalsList = %+v, %v", list, err)
+	}
+	rejected, err := app.AiProposalReject(pID, propID, "tidak perlu")
+	if err != nil || rejected.Status != "rejected" {
+		t.Fatalf("AiProposalReject = %+v, %v", rejected, err)
+	}
+	if _, err := app.AiProposalApprove(pID, propID, nil, ""); err == nil {
+		t.Fatal("approve usulan yang sudah ditolak harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodeValInvalid)
 	}
 }

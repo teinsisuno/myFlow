@@ -1,18 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { ArchitectureMessageAppend } from '../../../wailsjs/go/main/App'
-import type { architecture } from '../../../wailsjs/go/models'
+import { createPinia, setActivePinia } from 'pinia'
+import { ArchitectureChatSend } from '../../../wailsjs/go/main/App'
+import type { architecture, features } from '../../../wailsjs/go/models'
 import ChatPanel from './ChatPanel.vue'
 import { t as id } from '../../i18n/id'
 import { setI18nLocale } from '../../i18n'
+import { useAiFeaturesStore } from '../../stores/aiFeatures'
 
 vi.mock('../../../wailsjs/go/main/App', () => ({
-  ArchitectureMessageAppend: vi.fn(),
+  ArchitectureChatSend: vi.fn(),
 }))
 
 enableAutoUnmount(afterEach)
 
-const mockedAppend = vi.mocked(ArchitectureMessageAppend)
+const mockedChatSend = vi.mocked(ArchitectureChatSend)
 
 function msg(msgId: string, over: Partial<Record<string, unknown>> = {}): architecture.Message {
   return {
@@ -27,6 +29,32 @@ function msg(msgId: string, over: Partial<Record<string, unknown>> = {}): archit
   } as unknown as architecture.Message
 }
 
+function setStatus(over: Partial<Record<string, unknown>> = {}): void {
+  const store = useAiFeaturesStore()
+  store.status = {
+    projectId: 'p1',
+    configured: true,
+    reason: '',
+    providerCount: 1,
+    modelCount: 1,
+    defaultModel: {
+      id: 'm1',
+      providerId: 'prov1',
+      modelId: 'gpt-mock',
+      displayName: 'Model Mock',
+      contextBudget: 16000,
+      maxOutputTokens: 4096,
+      supportsJsonSchema: true,
+      cost: {},
+      createdAt: '',
+      updatedAt: '',
+    },
+    defaultProviderName: 'Provider Mock',
+    designVersion: 0,
+    ...over,
+  } as unknown as features.Status
+}
+
 function mountPanel(messages: architecture.Message[], extra: Record<string, unknown> = {}) {
   return mount(ChatPanel, {
     props: { projectId: 'p1', messages, loading: false, error: null, ...extra },
@@ -35,15 +63,22 @@ function mountPanel(messages: architecture.Message[], extra: Record<string, unkn
 
 describe('ChatPanel', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     setI18nLocale('id')
-    mockedAppend.mockReset().mockResolvedValue(msg('m-baru'))
+    setStatus()
+    mockedChatSend.mockReset().mockResolvedValue({
+      taskId: 't1',
+      userMessage: msg('m-user'),
+      assistantMessage: msg('m-ai', { role: 'assistant', content: 'Balasan' }),
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+    } as unknown as features.ChatResult)
   })
 
   afterEach(() => {
     setI18nLocale('id')
   })
 
-  it('menampilkan pesan dengan markdown tersanitasi dan label role', async () => {
+  it('menampilkan pesan dengan markdown tersanitasi, label role, dan tombol Jadikan Keputusan', async () => {
     const wrapper = mountPanel([
       msg('m1', { content: '**Halo** arsitek' }),
       msg('m2', { role: 'assistant', content: 'Balasan **asisten**' }),
@@ -66,6 +101,12 @@ describe('ChatPanel', () => {
     expect(third.find('script').exists()).toBe(false)
     expect(third.find('img').exists()).toBe(false)
     expect(third.find('[onerror]').exists()).toBe(false)
+
+    // Tombol "Jadikan Keputusan" mengirim pesan ke parent.
+    const decisionBtn = second.find('[data-action="decision-from-message"]')
+    expect(decisionBtn.exists()).toBe(true)
+    await decisionBtn.trigger('click')
+    expect(wrapper.emitted('decision-from-message')![0][0]).toEqual(msg('m2', { role: 'assistant', content: 'Balasan **asisten**' }))
   })
 
   it('menampilkan empty state jujur saat belum ada pesan', async () => {
@@ -76,7 +117,7 @@ describe('ChatPanel', () => {
     expect(wrapper.text()).toContain(id.architecture.messagesEmptyHint)
   })
 
-  it('mengirim pesan pengguna lewat ArchitectureMessageAppend lalu emit changed', async () => {
+  it('mengirim pesan lewat ArchitectureChatSend lalu emit changed', async () => {
     const wrapper = mountPanel([])
     await flushPromises()
 
@@ -84,7 +125,7 @@ describe('ChatPanel', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
-    expect(mockedAppend).toHaveBeenCalledWith('p1', 'user', 'Gunakan PostgreSQL', {})
+    expect(mockedChatSend).toHaveBeenCalledWith('p1', 'Gunakan PostgreSQL')
     expect((wrapper.find('#arch-chat-input').element as HTMLTextAreaElement).value).toBe('')
     expect(wrapper.emitted('changed')).toHaveLength(1)
   })
@@ -97,12 +138,49 @@ describe('ChatPanel', () => {
     expect(wrapper.find('[data-action="send"]').attributes('disabled')).toBeDefined()
     await wrapper.find('form').trigger('submit')
     await flushPromises()
-    expect(mockedAppend).not.toHaveBeenCalled()
+    expect(mockedChatSend).not.toHaveBeenCalled()
+  })
+
+  it('tanpa provider: tombol kirim nonaktif dan menampilkan state belum terkonfigurasi dengan tautan Settings', async () => {
+    setStatus({
+      configured: false,
+      reason: 'no_provider',
+      providerCount: 0,
+      modelCount: 0,
+      defaultModel: undefined,
+      defaultProviderName: '',
+    })
+    const wrapper = mountPanel([])
+    await flushPromises()
+
+    expect(wrapper.find('[data-ai-unavailable]').text()).toContain(id.ai.unavailable.noProvider)
+    const link = wrapper.find('[data-ai-settings-link]')
+    expect(link.exists()).toBe(true)
+    expect(link.attributes('href') ?? link.attributes('to')).toBe('/settings?tab=ai')
+    await wrapper.find('#arch-chat-input').setValue('Halo')
+    expect(wrapper.find('[data-action="send"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain(id.architecture.notConfigured)
+  })
+
+  it('menampilkan provider, model, dan agent dari model default proyek', async () => {
+    const wrapper = mountPanel([])
+    await flushPromises()
+
+    const selects = wrapper.findAll('select')
+    expect(selects).toHaveLength(3)
+    expect(wrapper.find('#arch-provider').text()).toContain('Provider Mock')
+    expect(wrapper.find('#arch-model').text()).toContain('Model Mock')
+    expect(wrapper.find('#arch-agent').text()).toContain(id.ai.architecture.agentAssistant)
+    for (const sel of selects) {
+      expect(sel.attributes('disabled')).toBeDefined()
+      expect(sel.attributes('title')).toBe(id.ai.architecture.selectorSource)
+    }
+    expect(wrapper.text()).toContain(id.ai.architecture.streamNote)
   })
 
   it('error kirim ditampilkan dan draf tidak hilang', async () => {
-    mockedAppend.mockRejectedValueOnce(
-      JSON.stringify({ code: 'MF-DB-500', message: 'pesan gagal disimpan' }),
+    mockedChatSend.mockRejectedValueOnce(
+      JSON.stringify({ code: 'MF-AI-UPSTREAM', message: 'provider gagal' }),
     )
     const wrapper = mountPanel([])
     await flushPromises()
@@ -111,23 +189,55 @@ describe('ChatPanel', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('pesan gagal disimpan')
+    expect(wrapper.text()).toContain('provider gagal')
     expect((wrapper.find('#arch-chat-input').element as HTMLTextAreaElement).value).toBe('Pesan penting')
-    expect(wrapper.emitted('changed')).toBeUndefined()
+    // Pesan pengguna mungkin sudah tersimpan sebelum AI gagal → daftar dimuat ulang.
+    expect(wrapper.emitted('changed')).toHaveLength(1)
   })
 
-  it('menampilkan catatan AI dan selector provider/model/agent nonaktif dengan alasan', async () => {
+  it('menampilkan balasan streaming aman (markdown tersanitasi) dari event ai:stream', async () => {
+    let handler: ((data: unknown) => void) | null = null
+    ;(window as unknown as { runtime?: unknown }).runtime = {
+      EventsOnMultiple: (name: string, cb: (data: unknown) => void) => {
+        if (name === 'ai:stream') handler = cb
+        return () => {}
+      },
+      EventsOff: () => {},
+    }
+    let resolveSend: (value: features.ChatResult) => void = () => {}
+    mockedChatSend.mockImplementationOnce(
+      () =>
+        new Promise<features.ChatResult>((resolve) => {
+          resolveSend = resolve
+        }),
+    )
     const wrapper = mountPanel([])
     await flushPromises()
+    await wrapper.find('#arch-chat-input').setValue('Halo AI')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
 
-    expect(wrapper.text()).toContain(id.architecture.aiNote)
-    const selects = wrapper.findAll('select')
-    expect(selects).toHaveLength(3)
-    for (const sel of selects) {
-      expect(sel.attributes('disabled')).toBeDefined()
-      expect(sel.attributes('title')).toBe(id.architecture.selectorDisabledReason)
-    }
-    expect(wrapper.text()).toContain(id.architecture.notConfigured)
+    expect(handler).not.toBeNull()
+    handler!({ projectId: 'p1', taskId: 't1', delta: '**Halo** ' })
+    handler!({ projectId: 'p-lain', taskId: 't1', delta: 'abaikan' })
+    handler!({ projectId: 'p1', taskId: 't1', delta: '<script>alert(1)</script>aman' })
+    await flushPromises()
+
+    const bubble = wrapper.find('[data-streaming-message]')
+    expect(bubble.exists()).toBe(true)
+    expect(bubble.html()).toContain('<strong>Halo</strong>')
+    expect(bubble.html()).not.toContain('<script')
+    expect(bubble.text()).not.toContain('abaikan')
+
+    resolveSend({
+      taskId: 't1',
+      userMessage: msg('u'),
+      assistantMessage: msg('a', { role: 'assistant', content: 'Halo aman' }),
+      usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+    } as unknown as features.ChatResult)
+    await flushPromises()
+    expect(wrapper.find('[data-streaming-message]').exists()).toBe(false)
+    delete (window as unknown as { runtime?: unknown }).runtime
   })
 
   it('loading dan error memuat menampilkan state yang benar dengan Coba lagi', async () => {
@@ -139,8 +249,7 @@ describe('ChatPanel', () => {
     await flushPromises()
     expect(failed.text()).toContain(id.architecture.loadError)
     expect(failed.text()).toContain('database sibuk')
-    const retry = failed.findAll('button').find((b) => b.text() === id.common.retry)!
-    await retry.trigger('click')
+    await failed.find('button').trigger('click')
     expect(failed.emitted('retry')).toHaveLength(1)
   })
 })

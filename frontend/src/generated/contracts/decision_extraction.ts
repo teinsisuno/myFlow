@@ -5,13 +5,18 @@
  */
 
 export interface DecisionExtraction {
-  decisions: {
+  decisions?: {
     title: string;
     description: string;
     rationale: string;
     alternatives?: string[];
     action?: "create" | "update" | "supersede";
     target_decision_id?: string;
-    status?: "draft" | "approved";
+    status?: "draft";
+  }[];
+  diagrams?: {
+    title: string;
+    kind?: "mermaid" | "json";
+    source: string;
   }[];
 }

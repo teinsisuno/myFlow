@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   DecisionsCompare,
   DecisionsCreate,
@@ -19,11 +19,14 @@ const props = defineProps<{
   items: architecture.Decision[]
   loading: boolean
   error: string | null
+  /** Draf awal dari pesan chat ("Jadikan Keputusan"); membuka form keputusan draft. */
+  seed?: { title: string; description: string; rationale: string } | null
 }>()
 
 const emit = defineEmits<{
   (e: 'changed'): void
   (e: 'retry'): void
+  (e: 'seed-consumed'): void
 }>()
 
 const STATUSES = ['draft', 'approved', 'locked', 'superseded'] as const
@@ -117,6 +120,22 @@ function openEdit(item: architecture.Decision) {
 function closeForm() {
   if (!submitting.value) formOpen.value = false
 }
+
+watch(
+  () => props.seed,
+  (seed) => {
+    if (!seed) return
+    editing.value = null
+    formTitle.value = seed.title
+    formDescription.value = seed.description
+    formRationale.value = seed.rationale
+    formAlternatives.value = ''
+    formError.value = null
+    formOpen.value = true
+    emit('seed-consumed')
+  },
+  { immediate: true },
+)
 
 async function submitForm() {
   if (submitting.value) return

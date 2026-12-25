@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import type { debugx } from '../../../wailsjs/go/models'
 import CanvasDebugPanel from './CanvasDebugPanel.vue'
 import { t as id } from '../../i18n/id'
@@ -31,6 +32,7 @@ function makeLog(over: Partial<Record<string, unknown>> = {}): debugx.DebugLog {
 function mountPanel(errors: debugx.DebugLog[], over: Partial<Record<string, unknown>> = {}) {
   return mount(CanvasDebugPanel, {
     props: {
+      projectId: 'p1',
       errors,
       selectedId: null,
       emptyText: 'Kosong',
@@ -40,6 +42,7 @@ function mountPanel(errors: debugx.DebugLog[], over: Partial<Record<string, unkn
 }
 
 describe('CanvasDebugPanel', () => {
+  beforeEach(() => setActivePinia(createPinia()))
   afterEach(() => setI18nLocale('id'))
 
   it('menampilkan empty state dan error list/aksi untuk error terbuka', async () => {
@@ -73,7 +76,7 @@ describe('CanvasDebugPanel', () => {
     expect(wrapper.find('[data-debug-meta]').text()).toContain('"kind":"runtime"')
     expect(wrapper.find('[data-debug-detail-field="nodeKey"]').text()).toContain('btn-bad-01')
     expect(wrapper.find('[data-debug-detail-field="occurrences"]').text()).toBe('2')
-    expect(wrapper.find('[data-fix-placeholder]').text()).toContain('session 14')
+    expect(wrapper.find('[data-debug-ai-fix]').exists()).toBe(true)
     expect(wrapper.find('[data-action="resolve-error"]').exists()).toBe(false)
 
     await wrapper.find('[data-action="reopen-error"]').trigger('click')

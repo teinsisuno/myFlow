@@ -1,26 +1,71 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
+  DesignAiPatch,
   DesignBuiltinsList,
   DesignComponentsList,
   DesignPreviewHtml,
   DesignPreviewHtmlFor,
   DesignTokensList,
 } from '../../wailsjs/go/main/App'
-import type { design } from '../../wailsjs/go/models'
+import type { design, features } from '../../wailsjs/go/models'
 import { call, toApiError } from '../lib/api'
 import type { InspectPayload, InspectorData } from '../lib/canvasBridge'
 import { t } from '../i18n'
+import { useAiFeaturesStore } from '../stores/aiFeatures'
 import { useProjectStore } from '../stores/project'
 import PageHeader from '../components/common/PageHeader.vue'
 import EmptyState from '../components/common/EmptyState.vue'
 import ModalDialog from '../components/common/ModalDialog.vue'
 import SandboxFrame from '../components/canvas/SandboxFrame.vue'
+import AiUnavailableNotice from '../components/ai/AiUnavailableNotice.vue'
+import AiGenerationNotice from '../components/ai/AiGenerationNotice.vue'
+import AiProposalPanel from '../components/ai/AiProposalPanel.vue'
 import TokenPanel from '../components/design/TokenPanel.vue'
 import ComponentEditor from '../components/design/ComponentEditor.vue'
 import InspectorPopup from '../components/design/InspectorPopup.vue'
 
 const store = useProjectStore()
+const ai = useAiFeaturesStore()
+
+// --- Aksi AI Design System (sesi 14): usulan patch token/komponen ---
+const designAiInstruction = ref('')
+const designAiBusy = ref(false)
+const designAiError = ref<string | null>(null)
+const designAiResult = ref<features.GenerationResult | null>(null)
+const designAiDone = computed(() =>
+  designAiResult.value?.valid ? t('ai.design.aiDone') : null,
+)
+const designProposals = computed(() =>
+  ai.proposals.filter((p) => p.type === 'design_tokens_patch'),
+)
+
+async function runDesignAi() {
+  const projectId = store.activeProject?.id
+  const instruction = designAiInstruction.value.trim()
+  if (!projectId || designAiBusy.value || !ai.configured || instruction === '') return
+  designAiBusy.value = true
+  designAiError.value = null
+  designAiResult.value = null
+  try {
+    const request = { instruction, language: '' } as unknown as features.DesignAiRequest
+    const res = await call(DesignAiPatch, projectId, request)
+    if (projectId !== store.activeProject?.id) return
+    designAiResult.value = res
+    if (res.valid) {
+      designAiInstruction.value = ''
+      await ai.refresh(projectId)
+    }
+  } catch (e) {
+    if (projectId === store.activeProject?.id) designAiError.value = toApiError(e).message
+  } finally {
+    designAiBusy.value = false
+  }
+}
+
+function onDesignProposalDecided() {
+  reload()
+}
 
 const tokens = ref<design.Token[]>([])
 const components = ref<design.Component[]>([])
@@ -223,6 +268,11 @@ watch(
     inspector.value = null
     previewFilter.value = ''
     versionsOpen.value = true
+    designAiInstruction.value = ''
+    designAiBusy.value = false
+    designAiError.value = null
+    designAiResult.value = null
+    void ai.loadForProject(projectId ?? null, true)
     if (projectId) void loadAll(projectId)
   },
   { immediate: true },
@@ -357,11 +407,65 @@ watch(
           </div>
         </section>
 
-        <section class="flex items-start gap-2.5 rounded-lg border border-mf-border bg-mf-surface p-4">
-          <i class="bx bx-bulb mt-0.5 text-base text-mf-muted" aria-hidden="true"></i>
-          <div>
-            <h3 class="text-[13px] font-semibold text-mf-text">{{ t('design.aiTitle') }}</h3>
-            <p class="mt-0.5 text-[13px] text-mf-muted">{{ t('design.aiNote') }}</p>
+        <section
+          data-design-ai-section
+          class="flex items-start gap-2.5 rounded-lg border border-mf-border bg-mf-surface p-4"
+        >
+          <i class="bx bx-bulb mt-0.5 text-base text-mf-primary" aria-hidden="true"></i>
+          <div class="flex min-w-0 flex-1 flex-col gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-[13px] font-semibold text-mf-text">{{ t('design.aiTitle') }}</h3>
+              <span
+                v-if="ai.status"
+                data-design-ai-version
+                class="rounded-full border border-mf-border bg-mf-app px-2 py-0.5 text-[11px] text-mf-muted"
+              >
+                {{ t('ai.design.aiVersion', { version: ai.status.designVersion }) }}
+              </span>
+            </div>
+            <AiUnavailableNotice :status="ai.status" />
+            <template v-if="ai.status && ai.configured">
+              <label for="design-ai-instruction" class="text-[11px] font-medium text-mf-muted">
+                {{ t('ai.design.aiPromptLabel') }}
+              </label>
+              <textarea
+                id="design-ai-instruction"
+                v-model="designAiInstruction"
+                rows="2"
+                :placeholder="t('ai.design.aiPromptPlaceholder')"
+                class="rounded-md border border-mf-border bg-mf-app px-2.5 py-2 text-[12px] text-mf-text"
+              ></textarea>
+              <div>
+                <button
+                  type="button"
+                  data-action="design-ai-patch"
+                  :disabled="designAiBusy || designAiInstruction.trim() === ''"
+                  class="inline-flex items-center gap-1.5 rounded-md bg-mf-primary px-3 py-1.5 text-[12px] font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                  @click="runDesignAi"
+                >
+                  <i class="bx bx-sparkles" aria-hidden="true"></i>
+                  {{ designAiBusy ? t('ai.design.aiRunning') : t('ai.design.aiSubmit') }}
+                </button>
+              </div>
+            </template>
+            <AiGenerationNotice
+              :loading="designAiBusy"
+              :error="designAiError"
+              :result="designAiResult"
+              :done-message="designAiDone"
+              :loading-text="t('ai.design.aiRunning')"
+            />
+            <section class="flex flex-col gap-2 border-t border-mf-border pt-3">
+              <h4 class="text-[12px] font-semibold text-mf-text">{{ t('ai.design.aiProposalsTitle') }}</h4>
+              <AiProposalPanel
+                :project-id="project.id"
+                :proposals="designProposals"
+                :loading="ai.proposalsLoading"
+                :error="ai.error"
+                :empty-text="t('ai.design.aiProposalsEmpty')"
+                @decided="onDesignProposalDecided"
+              />
+            </section>
           </div>
         </section>
       </div>

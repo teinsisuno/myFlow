@@ -665,3 +665,11 @@ func (s *Service) CloneBuiltin(ctx context.Context, projectID, builtinKey string
 		Note:            "Disalin dari komponen bawaan " + def.Key,
 	}, "design.component.clone", def.Key)
 }
+
+// ValidateComponentUpdateInput memeriksa input update komponen tanpa menulis
+// ke DB (dipakai fitur AI untuk memeriksa seluruh patch sebelum menerapkan).
+func ValidateComponentUpdateInput(input ComponentUpdateInput) error {
+	_, err := normalizeComponentFields(input.Name, input.Category, input.Description,
+		input.HTMLTemplate, input.CSS, input.TailwindClasses, input.Spec, input.Note)
+	return err
+}

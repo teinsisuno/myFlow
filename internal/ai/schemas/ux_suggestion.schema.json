@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://myflow.local/schemas/ux_suggestion.schema.json",
+  "title": "MyFlow UX Suggestion",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["page_id"],
+  "properties": {
+    "page_id": { "type": "string", "minLength": 1 },
+    "states": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["node_key", "state"],
+        "properties": {
+          "node_key": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "state": {
+            "enum": ["default", "hover", "focus", "active", "disabled", "loading", "empty", "success", "error"]
+          },
+          "spec": { "type": "object" },
+          "notes": { "type": "string", "maxLength": 500 }
+        }
+      }
+    },
+    "interactions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["node_key", "event", "effect_type"],
+        "properties": {
+          "node_key": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "event": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "maxLength": 60 },
+          "effect_type": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 60 },
+          "target": { "type": "string", "maxLength": 300 },
+          "spec": { "type": "object" },
+          "notes": { "type": "string", "maxLength": 500 }
+        }
+      }
+    },
+    "flow": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from_node", "event", "to_page"],
+        "properties": {
+          "from_node": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "event": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "maxLength": 60 },
+          "to_page": { "type": "string", "pattern": "^[A-Za-z0-9/_\\-.{}:]+$", "maxLength": 300 }
+        }
+      }
+    },
+    "notes": { "type": "string" }
+  }
+}

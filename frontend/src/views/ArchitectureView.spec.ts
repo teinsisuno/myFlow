@@ -183,7 +183,8 @@ describe('ArchitectureView', () => {
 
     // Kiri: chat dengan pesan tersanitasi + catatan AI.
     expect(wrapper.find('[data-message-id="m1"]').html()).toContain('<strong>PostgreSQL</strong>')
-    expect(wrapper.text()).toContain(id.architecture.aiNote)
+    expect(wrapper.find('#arch-chat-input').exists()).toBe(true)
+    expect(wrapper.find('[data-action="decision-from-message"]').exists()).toBe(true)
 
     // Kanan: tab Decisions default aktif.
     const rightTabs = wrapper.findAll('[role="tab"]')
@@ -192,6 +193,7 @@ describe('ArchitectureView', () => {
       'modules',
       'diagrams',
       'export',
+      'ai',
     ])
     expect(wrapper.find('[data-right-tab="decisions"]').attributes('aria-selected')).toBe('true')
     expect(wrapper.text()).toContain('Pakai SQLite')

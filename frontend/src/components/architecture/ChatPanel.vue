@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { ArchitectureMessageAppend } from '../../../wailsjs/go/main/App'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { ArchitectureChatSend } from '../../../wailsjs/go/main/App'
+import { EventsOff, EventsOn } from '../../../wailsjs/runtime/runtime'
 import type { architecture } from '../../../wailsjs/go/models'
 import { call, toApiError } from '../../lib/api'
 import { renderMarkdown } from '../../lib/markdown'
 import { t } from '../../i18n'
+import { useAiFeaturesStore } from '../../stores/aiFeatures'
+import AiUnavailableNotice from '../ai/AiUnavailableNotice.vue'
 
 const props = defineProps<{
   projectId: string
@@ -16,13 +19,60 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'changed'): void
   (e: 'retry'): void
+  (e: 'decision-from-message', message: architecture.Message): void
 }>()
 
+const ai = useAiFeaturesStore()
 const draft = ref('')
 const sending = ref(false)
 const sendError = ref<string | null>(null)
+const streamingText = ref('')
 
-const canSend = computed(() => !sending.value && draft.value.trim() !== '')
+let offStream: (() => void) | null = null
+
+const canSend = computed(
+  () => !sending.value && draft.value.trim() !== '' && ai.configured === true,
+)
+const streaming = computed(() => sending.value && streamingText.value !== '')
+
+function onStreamEvent(data: unknown): void {
+  const payload = (data ?? {}) as { projectId?: string; delta?: string }
+  if (payload.projectId !== props.projectId || typeof payload.delta !== 'string') return
+  if (!sending.value) return
+  streamingText.value += payload.delta
+}
+
+function runtimeAvailable(): boolean {
+  return typeof window !== 'undefined' && Boolean((window as unknown as { runtime?: unknown }).runtime)
+}
+
+onMounted(() => {
+  if (!runtimeAvailable()) return
+  try {
+    const off = EventsOn('ai:stream', onStreamEvent)
+    offStream = typeof off === 'function' ? off : null
+  } catch {
+    offStream = null
+  }
+})
+
+onBeforeUnmount(() => {
+  if (offStream) {
+    try {
+      offStream()
+    } catch {
+      // mengabaikan kegagalan unsubscribe runtime
+    }
+    offStream = null
+    return
+  }
+  if (!runtimeAvailable()) return
+  try {
+    EventsOff('ai:stream')
+  } catch {
+    // mengabaikan kegagalan runtime
+  }
+})
 
 function roleLabel(role: string): string {
   switch (role) {
@@ -48,16 +98,25 @@ function formatTime(iso: string): string {
 async function send() {
   if (!canSend.value) return
   const content = draft.value.trim()
+  const projectId = props.projectId
   sendError.value = null
   sending.value = true
+  streamingText.value = ''
   try {
-    await call(ArchitectureMessageAppend, props.projectId, 'user', content, {})
+    await call(ArchitectureChatSend, projectId, content)
+    if (projectId !== props.projectId) return
     draft.value = ''
     emit('changed')
   } catch (e) {
+    if (projectId !== props.projectId) return
     sendError.value = toApiError(e).message
+    // Pesan pengguna sudah tersimpan sebelum panggilan AI gagal → muat ulang daftar.
+    emit('changed')
   } finally {
-    sending.value = false
+    if (projectId === props.projectId) {
+      sending.value = false
+      streamingText.value = ''
+    }
   }
 }
 </script>
@@ -88,7 +147,7 @@ async function send() {
         </button>
       </div>
 
-      <div v-else-if="messages.length === 0" class="flex flex-1 flex-col items-center justify-center px-4 py-8 text-center">
+      <div v-else-if="messages.length === 0 && !streaming" class="flex flex-1 flex-col items-center justify-center px-4 py-8 text-center">
         <span class="mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-mf-app text-mf-muted">
           <i class="bx bx-chat text-xl" aria-hidden="true"></i>
         </span>
@@ -114,6 +173,30 @@ async function send() {
             <time :datetime="msg.createdAt">{{ formatTime(msg.createdAt) }}</time>
           </div>
           <div class="markdown-body break-words text-[13px] text-mf-text" v-html="renderMarkdown(msg.content)"></div>
+          <button
+            type="button"
+            data-action="decision-from-message"
+            class="mt-1.5 inline-flex items-center gap-1 rounded-md border border-mf-border px-2 py-0.5 text-[11px] font-medium text-mf-text transition-colors hover:bg-mf-surface"
+            @click="emit('decision-from-message', msg)"
+          >
+            <i class="bx bx-check-shield" aria-hidden="true"></i>
+            {{ t('ai.architecture.decisionFromMessage') }}
+          </button>
+        </article>
+        <article
+          v-if="streaming"
+          data-streaming-message
+          role="status"
+          class="rounded-lg border border-mf-border bg-mf-app px-3 py-2"
+        >
+          <div class="mb-1 flex items-center justify-between gap-2 text-[11px] text-mf-muted">
+            <span class="font-medium">{{ t('architecture.assistant') }}</span>
+            <span class="inline-flex items-center gap-1">
+              <i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>
+              {{ t('ai.architecture.streaming') }}
+            </span>
+          </div>
+          <div class="markdown-body break-words text-[13px] text-mf-text" v-html="renderMarkdown(streamingText)"></div>
         </article>
       </template>
     </div>
@@ -129,10 +212,16 @@ async function send() {
           <select
             id="arch-provider"
             disabled
-            :title="t('architecture.selectorDisabledReason')"
-            class="rounded-md border border-mf-border bg-mf-app px-2 py-1 text-[11px] text-mf-muted disabled:opacity-70"
+            :title="t('ai.architecture.selectorSource')"
+            class="rounded-md border border-mf-border bg-mf-app px-2 py-1 text-[11px] text-mf-muted disabled:opacity-80"
           >
-            <option>{{ t('architecture.notConfigured') }}</option>
+            <option>
+              {{
+                ai.status?.defaultProviderName ||
+                ai.status?.defaultModel?.providerId ||
+                t('architecture.notConfigured')
+              }}
+            </option>
           </select>
         </label>
         <label class="flex items-center gap-1 text-[11px] text-mf-muted">
@@ -140,10 +229,16 @@ async function send() {
           <select
             id="arch-model"
             disabled
-            :title="t('architecture.selectorDisabledReason')"
-            class="rounded-md border border-mf-border bg-mf-app px-2 py-1 text-[11px] text-mf-muted disabled:opacity-70"
+            :title="t('ai.architecture.selectorSource')"
+            class="rounded-md border border-mf-border bg-mf-app px-2 py-1 text-[11px] text-mf-muted disabled:opacity-80"
           >
-            <option>{{ t('architecture.notConfigured') }}</option>
+            <option>
+              {{
+                ai.status?.defaultModel?.displayName ||
+                ai.status?.defaultModel?.modelId ||
+                t('architecture.notConfigured')
+              }}
+            </option>
           </select>
         </label>
         <label class="flex items-center gap-1 text-[11px] text-mf-muted">
@@ -151,16 +246,22 @@ async function send() {
           <select
             id="arch-agent"
             disabled
-            :title="t('architecture.selectorDisabledReason')"
-            class="rounded-md border border-mf-border bg-mf-app px-2 py-1 text-[11px] text-mf-muted disabled:opacity-70"
+            :title="t('ai.architecture.selectorSource')"
+            class="rounded-md border border-mf-border bg-mf-app px-2 py-1 text-[11px] text-mf-muted disabled:opacity-80"
           >
-            <option>{{ t('architecture.notConfigured') }}</option>
+            <option>
+              {{ ai.configured ? t('ai.architecture.agentAssistant') : t('architecture.notConfigured') }}
+            </option>
           </select>
         </label>
       </div>
-      <p class="mb-2 flex items-start gap-1.5 text-[11px] text-mf-muted">
+      <AiUnavailableNotice :status="ai.status" compact class="mb-2" />
+      <p
+        v-if="ai.configured"
+        class="mb-2 flex items-start gap-1.5 text-[11px] text-mf-muted"
+      >
         <i class="bx bx-bulb mt-0.5 shrink-0" aria-hidden="true"></i>
-        <span>{{ t('architecture.aiNote') }}</span>
+        <span>{{ t('ai.architecture.streamNote') }}</span>
       </p>
 
       <form class="flex items-end gap-2" @submit.prevent="send">

@@ -4,20 +4,29 @@
   "title": "MyFlow Error Fix",
   "type": "object",
   "additionalProperties": false,
-  "required": ["summary", "patch"],
+  "required": ["analysis", "root_cause", "proposed_changes", "verification_steps"],
   "properties": {
-    "error_id": { "type": "string", "minLength": 1 },
-    "page_id": { "type": "string", "minLength": 1 },
-    "node_key": { "type": "string", "minLength": 1 },
-    "summary": { "type": "string", "minLength": 1 },
-    "patch": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "html": { "type": "string" },
-        "css": { "type": "string" },
-        "js": { "type": "string" }
+    "error_id": { "type": "string" },
+    "page_id": { "type": "string" },
+    "node_key": { "type": "string" },
+    "analysis": { "type": "string", "minLength": 1 },
+    "root_cause": { "type": "string", "minLength": 1 },
+    "proposed_changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "description"],
+        "properties": {
+          "file": { "type": "string", "minLength": 1, "maxLength": 500 },
+          "description": { "type": "string", "minLength": 1 },
+          "diff": { "type": "string" }
+        }
       }
+    },
+    "verification_steps": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
     }
   }
 }

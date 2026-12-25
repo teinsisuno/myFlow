@@ -4,10 +4,26 @@
   "title": "MyFlow Binding Draft",
   "type": "object",
   "additionalProperties": false,
-  "required": ["node_key", "endpoint_id", "binding"],
+  "required": ["node_key", "binding"],
   "properties": {
     "node_key": { "type": "string", "minLength": 1, "maxLength": 64 },
-    "endpoint_id": { "type": "string", "minLength": 1 },
+    "endpoint_id": { "type": "string" },
+    "endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "route"],
+      "properties": {
+        "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
+        "route": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "pattern": "^/[A-Za-z0-9/_\\-.{}:]*$"
+        },
+        "summary": { "type": "string", "maxLength": 300 },
+        "description": { "type": "string", "maxLength": 2000 }
+      }
+    },
     "binding": {
       "type": "object",
       "additionalProperties": false,

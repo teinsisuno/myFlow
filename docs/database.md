@@ -36,6 +36,7 @@ Sumber kebenaran skema lengkap: `docs/petunjuk3.md` §11. Dokumen ini menjelaska
 | 0011 | `0011_versioning.sql` | `project_snapshots`, `version_changes`, `audit_logs` |
 | 0012 | `0012_development.sql` | `git_repositories`, `git_branches`, `git_commits`, `debug_logs`, `test_runs`, `test_results` |
 | 0013 | `0013_integration.sql` | `mcp_servers`, `mcp_permissions`, `external_integrations` |
+| 0014 | `0014_ai_features.sql` | `ai_proposals` |
 
 ## 3. Skema per Domain (kolom kunci & keputusan desain)
 
@@ -130,3 +131,10 @@ Catatan: data yang pernah ada masih tersimpan di file backup sampai backup dihap
 - Restore hanya saat startup/DB tertutup: buka backup read-only → `PRAGMA integrity_check` = `ok` → cek `schema_migrations` kompatibel → backup DB aktif dulu (`pre_restore`) → tutup koneksi → ganti file DB (+ hapus `-wal`/`-shm` lama) → buka + `Migrate`.
 - Jangan menimpa DB aktif sebelum validasi & backup aktif berhasil.
 - Rahasia tidak diekspor polos: `ai_providers.api_key_enc` terikat DPAPI user (setelah restore di mesin/user lain `has_key` dianggap tidak valid → pengguna mengisi ulang), `mcp_permissions.token_hash` tidak berguna tanpa token asli, `users.password_hash` tetap hash argon2id.
+
+## 10. Usulan AI — `ai_proposals` (sesi 14)
+
+- `ai_proposals` menyimpan setiap output AI tervalidasi (dari task `engine=assistant`) sebelum menjadi data resmi: `id`, `project_id`, `task_id` (SET NULL), `proposal_type` (`idea_insight`, `decision`, `architecture_diagram`, `design_tokens_patch`, `ui_page_generation`, `ux_suggestion`, `binding_draft`, `error_fix`), `schema_name`, `source_ref` (page/node/message/error id atau aksi), `title`, `payload_json` (output tervalidasi; dapat diedit pengguna sebelum disetujui), `raw_output`, `status` (`pending` → `approved`/`rejected`), `decided_at`, `decided_note`, `applied_summary`, `created_at`.
+- Index: `(project_id, status)`, `(project_id, proposal_type)`, `task_id`. Semua query terfilter `project_id`.
+- Persetujuan menerapkan payload secara terpisah per jenis (keputusan → draft keputusan; diagram → `architecture_diagrams`; patch design → token/komponen + `component_versions`; halaman UI → `ui_pages`/`ui_versions` lewat rekonsiliasi `data-myflow-id`; UX → `ui_states`/`ui_interactions`/UX flow; binding → endpoint draft (bila usulan) + `backend_bindings` draft + `validation_rules`; `idea_insight`/`error_fix` hanya dicatat tanpa mengubah data resmi/status error). Validasi schema + referensial diulang saat approve.
+- Draft The Idea (`requirements`/`user_stories`/`acceptance_criteria` dengan `source='ai'`, `status='draft'`) disimpan langsung sebagai draft resmi dan menunggu transisi status eksplisit (`approved`/`rejected`).

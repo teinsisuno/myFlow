@@ -6,7 +6,13 @@
 
 export interface BindingDraft {
   node_key: string;
-  endpoint_id: string;
+  endpoint_id?: string;
+  endpoint?: {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    route: string;
+    summary?: string;
+    description?: string;
+  };
   binding: {
     request_schema?: {};
     response_schema?: {};

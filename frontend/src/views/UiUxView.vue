@@ -12,11 +12,12 @@ import {
   UiPagesList,
   UiPagesUpdate,
 } from '../../wailsjs/go/main/App'
-import type { design, uiux } from '../../wailsjs/go/models'
+import type { design, features, uiux } from '../../wailsjs/go/models'
 import { call, toApiError } from '../lib/api'
 import type { InspectPayload, NavigatePayload, RuntimeErrorPayload } from '../lib/canvasBridge'
 import { withCanvasRuntime } from '../lib/canvasRuntime'
 import { t } from '../i18n'
+import { useAiFeaturesStore } from '../stores/aiFeatures'
 import { useProjectStore } from '../stores/project'
 import { useCanvasErrors } from '../composables/useCanvasErrors'
 import PageHeader from '../components/common/PageHeader.vue'
@@ -31,11 +32,12 @@ import InspectorDrawer from '../components/uiux/InspectorDrawer.vue'
 import NodeDefsPanel from '../components/uiux/NodeDefsPanel.vue'
 import UxFlowPanel from '../components/uiux/UxFlowPanel.vue'
 import VersionHistoryPanel from '../components/uiux/VersionHistoryPanel.vue'
+import AiUxPanel from '../components/uiux/AiUxPanel.vue'
 import CanvasDebugPanel from '../components/debug/CanvasDebugPanel.vue'
 import ErrorHistoryPanel from '../components/debug/ErrorHistoryPanel.vue'
 import { BREAKPOINT_WIDTHS, type CanvasBreakpoint, type CanvasMode } from '../components/uiux/types'
 
-type PanelTab = 'inspect' | 'defs' | 'flow' | 'versions' | 'errors'
+type PanelTab = 'inspect' | 'defs' | 'flow' | 'versions' | 'errors' | 'ai'
 
 interface PageFormPayload {
   name: string
@@ -51,9 +53,11 @@ const TABS: Array<{ id: PanelTab; labelKey: string }> = [
   { id: 'flow', labelKey: 'uiux.tabs.flow' },
   { id: 'versions', labelKey: 'uiux.tabs.versions' },
   { id: 'errors', labelKey: 'uiux.tabs.errors' },
+  { id: 'ai', labelKey: 'ai.uiux.aiTab' },
 ]
 
 const store = useProjectStore()
+const ai = useAiFeaturesStore()
 const project = computed(() => store.activeProject)
 const pageLoading = computed(() => !store.loaded && !store.error)
 
@@ -348,6 +352,7 @@ watch(
     pageModal.value = null
     deleteTarget.value = null
     pendingAction.value = null
+    void ai.loadForProject(projectId ?? null, true)
     if (projectId) {
       void loadPages(projectId)
       void loadTokens(projectId)
@@ -587,6 +592,39 @@ function onFlowSaved(updated: uiux.Page) {
       ...detail.value,
       page: { ...detail.value.page, uxFlow: updated.uxFlow, updatedAt: updated.updatedAt },
     }
+  }
+}
+
+async function onAiDecided(
+  proposal: features.Proposal,
+  action: 'approved' | 'rejected',
+): Promise<void> {
+  const projectId = store.activeProject?.id
+  if (!projectId || action !== 'approved') return
+  if (proposal.type !== 'ui_page_generation' && proposal.type !== 'ux_suggestion') return
+  const payload = (proposal.payload ?? {}) as Record<string, unknown>
+  const payloadPageId = typeof payload.page_id === 'string' ? payload.page_id : ''
+  const isNewPage = proposal.type === 'ui_page_generation' && payloadPageId === ''
+  await loadPages(projectId)
+  if (!projectId || projectId !== store.activeProject?.id) return
+  let nextId = payloadPageId
+  if (isNewPage) {
+    // Halaman baru dibuat backend saat approve; cari berdasarkan route/nama.
+    const route = typeof payload.route === 'string' ? payload.route : ''
+    const name = typeof payload.name === 'string' ? payload.name : ''
+    const match = pages.value.find(
+      (pg) => (route !== '' && pg.route === route) || (name !== '' && pg.name === name),
+    )
+    if (match) nextId = match.id
+  }
+  if (nextId && pages.value.some((p) => p.id === nextId)) {
+    if (activePageId.value === nextId) {
+      await loadPageData(projectId, nextId, { keepEditor: editorDirty.value })
+    } else {
+      activePageId.value = nextId
+    }
+  } else if (activePageId.value) {
+    await loadPageData(projectId, activePageId.value, { keepEditor: editorDirty.value })
   }
 }
 
@@ -849,6 +887,7 @@ async function confirmDeletePage() {
                   {{ t('debug.saveErrorPrefix', { message: debugSaveError }) }}
                 </p>
                 <CanvasDebugPanel
+                  :project-id="project.id"
                   :errors="canvasLiveErrors"
                   :selected-id="selectedCanvasErrorId"
                   :empty-text="t('debug.overlayEmpty')"
@@ -917,7 +956,9 @@ async function confirmDeletePage() {
           </button>
         </div>
 
-        <p v-if="!currentPage" class="text-[12px] text-mf-muted">{{ t('uiux.canvas.emptyPage') }}</p>
+        <p v-if="!currentPage && activeTab !== 'ai'" class="text-[12px] text-mf-muted">
+          {{ t('uiux.canvas.emptyPage') }}
+        </p>
         <template v-else>
           <div v-if="activeTab === 'inspect'" data-panel-content="inspect">
             <h3 class="mb-2 text-[13px] font-semibold text-mf-text">{{ t('uiux.inspector.title') }}</h3>
@@ -946,7 +987,7 @@ async function confirmDeletePage() {
             />
           </div>
 
-          <div v-else-if="activeTab === 'flow'" data-panel-content="flow">
+          <div v-else-if="activeTab === 'flow' && currentPage" data-panel-content="flow">
             <h3 class="mb-2 text-[13px] font-semibold text-mf-text">{{ t('uiux.flow.title') }}</h3>
             <UxFlowPanel
               :project-id="project.id"
@@ -957,7 +998,7 @@ async function confirmDeletePage() {
             />
           </div>
 
-          <div v-else-if="activeTab === 'versions'" data-panel-content="versions">
+          <div v-else-if="activeTab === 'versions' && currentPage" data-panel-content="versions">
             <h3 class="mb-2 text-[13px] font-semibold text-mf-text">{{ t('uiux.versions.title') }}</h3>
             <VersionHistoryPanel
               :project-id="project.id"
@@ -970,9 +1011,10 @@ async function confirmDeletePage() {
             />
           </div>
 
-          <div v-else data-panel-content="errors">
+          <div v-else-if="activeTab === 'errors'" data-panel-content="errors">
             <h3 class="mb-2 text-[13px] font-semibold text-mf-text">{{ t('debug.history.title') }}</h3>
             <ErrorHistoryPanel
+              :project-id="project.id"
               :errors="debugHistory"
               :loading="debugHistoryLoading"
               :error="debugHistoryError"
@@ -984,6 +1026,16 @@ async function confirmDeletePage() {
               @update:severity-filter="onDebugSeverityFilter"
               @resolve="setDebugResolution"
               @retry="loadDebugHistory"
+            />
+          </div>
+
+          <div v-else data-panel-content="ai">
+            <AiUxPanel
+              :project-id="project.id"
+              :page-id="currentPage?.id ?? activePageId"
+              :page-name="currentPage?.name ?? ''"
+              :node-keys="nodeKeys"
+              @decided="onAiDecided"
             />
           </div>
         </template>

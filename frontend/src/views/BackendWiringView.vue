@@ -12,6 +12,7 @@ import { call, toApiError } from '../lib/api'
 import type { InspectPayload, RuntimeErrorPayload } from '../lib/canvasBridge'
 import { withCanvasRuntime } from '../lib/canvasRuntime'
 import { t } from '../i18n'
+import { useAiFeaturesStore } from '../stores/aiFeatures'
 import { useProjectStore } from '../stores/project'
 import { useCanvasErrors } from '../composables/useCanvasErrors'
 import PageHeader from '../components/common/PageHeader.vue'
@@ -43,6 +44,7 @@ const BREAKPOINTS: Array<{ value: CanvasBreakpoint; labelKey: string }> = [
 ]
 
 const store = useProjectStore()
+const ai = useAiFeaturesStore()
 const project = computed(() => store.activeProject)
 const pageLoading = computed(() => !store.loaded && !store.error)
 
@@ -229,6 +231,7 @@ watch(
     breakpoint.value = 'desktop'
     selectedNode.value = null
     allowlistOpen.value = false
+    void ai.loadForProject(projectId ?? null, true)
     if (projectId) void loadPages(projectId)
   },
   { immediate: true },
@@ -602,6 +605,7 @@ async function saveAllowlist() {
                   {{ t('debug.saveErrorPrefix', { message: debugSaveError }) }}
                 </p>
                 <CanvasDebugPanel
+                  :project-id="project.id"
                   :errors="debugLiveErrors"
                   :selected-id="debugSelectedErrorId"
                   :empty-text="t('debug.overlayEmpty')"

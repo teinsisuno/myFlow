@@ -107,6 +107,10 @@ const ACTIVITY_LABELS: Record<string, string> = {
   'approval.used': 'dashboard.actions.approvalUsed',
   'agent.policy.set': 'dashboard.actions.agentPolicySet',
   'agent.allowlist.set': 'dashboard.actions.agentAllowlistSet',
+  'ai.proposal.create': 'dashboard.actions.aiProposalCreate',
+  'ai.proposal.approve': 'dashboard.actions.aiProposalApprove',
+  'ai.proposal.reject': 'dashboard.actions.aiProposalReject',
+  'ai.chat.send': 'dashboard.actions.aiChatSend',
 }
 
 const store = useProjectStore()

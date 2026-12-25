@@ -37,7 +37,7 @@ func TestValidateSchemaAndMalformedJSON(t *testing.T) {
 	ctx := context.Background()
 
 	// Valid.
-	res, err := Validate(ctx, "requirement_draft", `{"title":"Login","description":"Pengguna bisa masuk","kind":"functional"}`, ExtraChecks{})
+	res, err := Validate(ctx, "requirement_draft", `{"requirements":[{"title":"Login","description":"Pengguna bisa masuk","kind":"functional"}]}`, ExtraChecks{})
 	if err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
@@ -45,12 +45,12 @@ func TestValidateSchemaAndMalformedJSON(t *testing.T) {
 		t.Fatalf("res = %+v", res)
 	}
 	data, _ := res.Data.(map[string]any)
-	if data["title"] != "Login" {
+	if reqs, _ := data["requirements"].([]any); len(reqs) != 1 {
 		t.Errorf("Data = %+v", res.Data)
 	}
 
 	// Field wajib hilang.
-	res, err = Validate(ctx, "requirement_draft", `{"description":"x","kind":"functional"}`, ExtraChecks{})
+	res, err = Validate(ctx, "requirement_draft", `{"requirements":[{"description":"x","kind":"functional"}]}`, ExtraChecks{})
 	if err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
@@ -62,13 +62,13 @@ func TestValidateSchemaAndMalformedJSON(t *testing.T) {
 	}
 
 	// Enum salah.
-	res, _ = Validate(ctx, "requirement_draft", `{"title":"T","description":"d","kind":"aneh"}`, ExtraChecks{})
+	res, _ = Validate(ctx, "requirement_draft", `{"requirements":[{"title":"T","description":"d","kind":"aneh"}]}`, ExtraChecks{})
 	if res.Valid {
 		t.Fatal("enum salah harus invalid")
 	}
 
 	// JSON rusak.
-	res, err = Validate(ctx, "requirement_draft", `{"title":`, ExtraChecks{})
+	res, err = Validate(ctx, "requirement_draft", `{"requirements":`, ExtraChecks{})
 	if err != nil {
 		t.Fatalf("malformed JSON harus menghasilkan Valid=false, bukan error: %v", err)
 	}
@@ -78,8 +78,8 @@ func TestValidateSchemaAndMalformedJSON(t *testing.T) {
 
 	// Data tambahan setelah objek JSON valid (termasuk teks non-JSON) ditolak.
 	for _, raw := range []string{
-		`{"title":"T","description":"D","kind":"functional"} tambahan`,
-		`{"title":"T","description":"D","kind":"functional"}{"x":1}`,
+		`{"requirements":[]} tambahan`,
+		`{"requirements":[]}{"x":1}`,
 	} {
 		res, err = Validate(ctx, "requirement_draft", raw, ExtraChecks{})
 		if err != nil {
@@ -107,27 +107,34 @@ func TestValidateRelationalChecksProjectScoped(t *testing.T) {
 	now := db.NowUTC()
 	execExec(t, d, `INSERT INTO projects(id, name, description, status, created_at, updated_at) VALUES ('proj-b', 'Proyek B', '', 'active', ?, ?)`, now, now)
 
-	// Requirement hanya ada di proyek B.
-	execExec(t, d, `INSERT INTO requirements(id, project_id, title, description, kind, status, source, version, created_at, updated_at)
-		VALUES ('req-b', 'proj-b', 'Req B', '', 'functional', 'approved', 'user', 1, ?, ?)`, now, now)
-	execExec(t, d, `INSERT INTO requirements(id, project_id, title, description, kind, status, source, version, created_at, updated_at)
-		VALUES ('req-a', ?, 'Req A', '', 'functional', 'approved', 'user', 1, ?, ?)`, projectID, now, now)
+	execExec(t, d, `INSERT INTO ui_pages(id, project_id, name, route, created_at, updated_at) VALUES ('page-a', ?, 'Produk', '/produk', ?, ?)`, projectID, now, now)
+	execExec(t, d, `INSERT INTO ui_pages(id, project_id, name, route, created_at, updated_at) VALUES ('page-b', 'proj-b', 'Lain', '/lain', ?, ?)`, now, now)
+	execExec(t, d, `INSERT INTO ui_nodes(id, project_id, page_id, node_key, created_at, updated_at) VALUES ('n-a', ?, 'page-a', 'produk-btn-simpan-01', ?, ?)`, projectID, now, now)
+	execExec(t, d, `INSERT INTO ui_nodes(id, project_id, page_id, node_key, created_at, updated_at) VALUES ('n-b', 'proj-b', 'page-b', 'lain-btn-simpan-01', ?, ?)`, now, now)
 
 	extra := ExtraChecks{DB: d, ProjectID: projectID}
 	ctx := context.Background()
 
-	res, err := Validate(ctx, "requirement_draft",
-		`{"title":"T","description":"D","kind":"functional","requirement_id":"req-b"}`, extra)
+	// Usulan UX untuk node halaman proyek sendiri valid.
+	res, err := Validate(ctx, "ux_suggestion",
+		`{"page_id":"page-a","states":[{"node_key":"produk-btn-simpan-01","state":"hover"}],"interactions":[{"node_key":"produk-btn-simpan-01","event":"click","effect_type":"api_call","target":"/api/products"}]}`, extra)
 	if err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
-	if res.Valid {
-		t.Fatal("requirement_id milik proyek lain harus ditolak")
-	}
-	res, _ = Validate(ctx, "requirement_draft",
-		`{"title":"T","description":"D","kind":"functional","requirement_id":"req-a"}`, extra)
 	if !res.Valid {
-		t.Fatalf("requirement_id proyek sendiri harus valid: %v", res.Errors)
+		t.Fatalf("node proyek sendiri harus valid: %v", res.Errors)
+	}
+
+	// Halaman proyek lain ditolak.
+	res, _ = Validate(ctx, "ux_suggestion", `{"page_id":"page-b","states":[]}`, extra)
+	if res.Valid {
+		t.Fatal("page_id milik proyek lain harus ditolak")
+	}
+
+	// Node proyek lain ditolak.
+	res, _ = Validate(ctx, "ux_suggestion", `{"page_id":"page-a","states":[{"node_key":"lain-btn-simpan-01","state":"hover"}]}`, extra)
+	if res.Valid {
+		t.Fatal("node_key milik proyek lain harus ditolak")
 	}
 }
 
@@ -189,6 +196,20 @@ func TestValidateDecisionLockedConstraint(t *testing.T) {
 	if !res.Valid {
 		t.Fatalf("create harus valid: %v", res.Errors)
 	}
+
+	// Status selain draft (approved/locked) ditolak.
+	res, _ = Validate(ctx, "decision_extraction",
+		`{"decisions":[{"title":"Baru","description":"Y","rationale":"Z","action":"create","status":"approved"}]}`, extra)
+	if res.Valid {
+		t.Fatal("status approved dari AI harus ditolak")
+	}
+
+	// Diagram mermaid usulan boleh.
+	res, _ = Validate(ctx, "decision_extraction",
+		`{"decisions":[],"diagrams":[{"title":"Alur","kind":"mermaid","source":"flowchart TD\nA-->B"}]}`, extra)
+	if !res.Valid {
+		t.Fatalf("diagram mermaid harus valid: %v", res.Errors)
+	}
 }
 
 func TestValidateDesignTokensPatch(t *testing.T) {
@@ -212,7 +233,27 @@ func TestValidateDesignTokensPatch(t *testing.T) {
 		{"create tanpa category", `{"patches":[{"action":"create","token_key":"color-baru","value":"#fff"}]}`, false},
 		{"create valid", `{"patches":[{"action":"create","token_key":"color-baru","category":"color","value":"#fff"}]}`, true},
 	}
-	for _, tc := range cases {
+	execExec(t, d, `INSERT INTO design_components(id, project_id, component_key, name, category, created_at, updated_at)
+		VALUES ('comp-1', ?, 'ds-button-primary-001', 'Button Primary', 'button', ?, ?)`, projectID, now, now)
+	type patchCase struct {
+		name string
+		raw  string
+		want bool
+	}
+	all := append([]patchCase{}, func() []patchCase {
+		out := make([]patchCase, 0, len(cases))
+		for _, tc := range cases {
+			out = append(out, patchCase{tc.name, tc.raw, tc.want})
+		}
+		return out
+	}()...)
+	all = append(all,
+		patchCase{"update komponen ada", `{"components":[{"component_key":"ds-button-primary-001","css":".x{color:red}"}]}`, true},
+		patchCase{"update komponen tidak ada", `{"components":[{"component_key":"ds-button-missing-001","css":".x{}"}]}`, false},
+		patchCase{"ubah component_key ditolak", `{"components":[{"component_key":"ds-button-primary-001","new_component_key":"ds-button-primary-002"}]}`, false},
+		patchCase{"create komponen ditolak", `{"components":[{"action":"create","component_key":"ds-card-baru-001"}]}`, false},
+	)
+	for _, tc := range all {
 		res, err := Validate(ctx, "design_tokens_patch", tc.raw, extra)
 		if err != nil {
 			t.Fatalf("%s: Validate error %v", tc.name, err)
@@ -353,12 +394,29 @@ func TestValidateBindingDraftAndErrorFix(t *testing.T) {
 		t.Fatal("tabel database yang tidak ada harus ditolak")
 	}
 
-	okFix := `{"error_id":"err-1","node_key":"produk-btn-simpan-01","summary":"Perbaiki handler","patch":{"js":"x"}}`
+	// Usulan endpoint baru (method+route) boleh, yang duplikat ditolak.
+	newEndpoint := `{"node_key":"produk-btn-simpan-01","endpoint":{"method":"POST","route":"/api/orders","summary":"Buat pesanan"},"binding":{"validation":[{"field":"name","rule":"required"}]}}`
+	res, err = Validate(ctx, "binding_draft", newEndpoint, extra)
+	if err != nil || !res.Valid {
+		t.Fatalf("endpoint usulan baru harus lulus: %v %v", res, err)
+	}
+	dupEndpoint := `{"node_key":"produk-btn-simpan-01","endpoint":{"method":"POST","route":"/api/products"},"binding":{}}`
+	res, _ = Validate(ctx, "binding_draft", dupEndpoint, extra)
+	if res.Valid {
+		t.Fatal("endpoint method+route duplikat harus ditolak")
+	}
+	noEndpoint := `{"node_key":"produk-btn-simpan-01","binding":{}}`
+	res, _ = Validate(ctx, "binding_draft", noEndpoint, extra)
+	if res.Valid {
+		t.Fatal("tanpa endpoint_id maupun endpoint harus ditolak")
+	}
+
+	okFix := `{"error_id":"err-1","node_key":"produk-btn-simpan-01","analysis":"Handler salah","root_cause":"Nilai null","proposed_changes":[{"file":"src/handler.ts","description":"Tambahkan guard"}],"verification_steps":["go test ./..."]}`
 	res, err = Validate(ctx, "error_fix", okFix, extra)
 	if err != nil || !res.Valid {
 		t.Fatalf("error_fix valid harus lulus: %v %v", res, err)
 	}
-	badFix := `{"error_id":"err-999","summary":"x","patch":{}}`
+	badFix := `{"error_id":"err-999","analysis":"x","root_cause":"y","proposed_changes":[],"verification_steps":[]}`
 	res, _ = Validate(ctx, "error_fix", badFix, extra)
 	if res.Valid {
 		t.Fatal("error_id tidak ada harus ditolak")
@@ -424,7 +482,7 @@ func newMock(t *testing.T, replies ...string) (*mockProviderServer, providers.Pr
 }
 
 func TestGenerateStructuredSuccess(t *testing.T) {
-	m, p, _ := newMock(t, `{"title":"Login","description":"Masuk akun","kind":"functional"}`)
+	m, p, _ := newMock(t, `{"requirements":[{"title":"Login","description":"Masuk akun","kind":"functional"}]}`)
 	res, err := GenerateStructured(context.Background(), p, "m-test", "Buat requirement login", "requirement_draft", Options{
 		SupportsJSONSchema: true, MaxTokens: 256,
 	})
@@ -435,7 +493,7 @@ func TestGenerateStructuredSuccess(t *testing.T) {
 		t.Fatalf("res = %+v", res)
 	}
 	data, _ := res.Data.(map[string]any)
-	if data["title"] != "Login" {
+	if reqs, _ := data["requirements"].([]any); len(reqs) != 1 {
 		t.Errorf("Data = %+v", res.Data)
 	}
 	if res.Raw == "" {
@@ -456,7 +514,7 @@ func TestGenerateStructuredSuccess(t *testing.T) {
 }
 
 func TestGenerateStructuredFallbackPromptWhenNoSchemaSupport(t *testing.T) {
-	m, p, _ := newMock(t, "```json\n{\"title\":\"Login\",\"description\":\"D\",\"kind\":\"functional\"}\n```")
+	m, p, _ := newMock(t, "```json\n{\"requirements\":[{\"title\":\"Login\",\"description\":\"D\",\"kind\":\"functional\"}]}\n```")
 	res, err := GenerateStructured(context.Background(), p, "m-test", "Buat requirement", "requirement_draft", Options{
 		SupportsJSONSchema: false,
 	})
@@ -472,7 +530,7 @@ func TestGenerateStructuredFallbackPromptWhenNoSchemaSupport(t *testing.T) {
 	msgs, _ := m.bodies[0]["messages"].([]any)
 	first, _ := msgs[0].(map[string]any)
 	system, _ := first["content"].(string)
-	if !strings.Contains(system, `"title"`) || !strings.Contains(system, "JSON Schema") {
+	if !strings.Contains(system, `"requirements"`) || !strings.Contains(system, "JSON Schema") {
 		t.Errorf("fallback prompt harus memuat schema: %s", system)
 	}
 }
@@ -480,7 +538,7 @@ func TestGenerateStructuredFallbackPromptWhenNoSchemaSupport(t *testing.T) {
 func TestGenerateStructuredRetriesInvalidThenSucceeds(t *testing.T) {
 	m, p, _ := newMock(t,
 		`{"title":"Login"}`,
-		`{"title":"Login","description":"Masuk","kind":"functional"}`,
+		`{"requirements":[{"title":"Login","description":"Masuk","kind":"functional"}]}`,
 	)
 	res, err := GenerateStructured(context.Background(), p, "m-test", "Buat requirement", "requirement_draft", Options{})
 	if err != nil {
@@ -511,8 +569,8 @@ func TestGenerateStructuredRetriesInvalidThenSucceeds(t *testing.T) {
 
 func TestGenerateStructuredRejectsTrailingCommentaryAndRetries(t *testing.T) {
 	m, p, _ := newMock(t,
-		`{"title":"Login","description":"Masuk","kind":"functional"} catatan tambahan`,
-		`{"title":"Login","description":"Masuk","kind":"functional"}`,
+		`{"requirements":[{"title":"Login","description":"Masuk","kind":"functional"}]} catatan tambahan`,
+		`{"requirements":[{"title":"Login","description":"Masuk","kind":"functional"}]}`,
 	)
 	res, err := GenerateStructured(context.Background(), p, "m-test", "Buat requirement", "requirement_draft", Options{})
 	if err != nil {
@@ -575,14 +633,14 @@ func TestGenerateStructuredProviderErrorPropagates(t *testing.T) {
 func TestGenerateStructuredPerformsNoPersistence(t *testing.T) {
 	d := dbtest.OpenTemp(t)
 	projectID := seedProject(t, d)
-	_, p, _ := newMock(t, `{"title":"Login","description":"D","kind":"functional"}`)
+	_, p, _ := newMock(t, `{"requirements":[{"title":"Login","description":"D","kind":"functional"}]}`)
 	res, err := GenerateStructured(context.Background(), p, "m-test", "Buat requirement", "requirement_draft", Options{
 		Extra: ExtraChecks{DB: d, ProjectID: projectID},
 	})
 	if err != nil || !res.OK {
 		t.Fatalf("GenerateStructured = %+v, %v", res, err)
 	}
-	for _, table := range []string{"requirements", "architecture_decisions", "ai_tasks", "ai_task_events", "context_packs", "design_tokens", "debug_logs"} {
+	for _, table := range []string{"requirements", "architecture_decisions", "ai_tasks", "ai_task_events", "context_packs", "design_tokens", "debug_logs", "ai_proposals"} {
 		var n int
 		if err := d.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM `+table).Scan(&n); err != nil {
 			t.Fatalf("count %s: %v", table, err)

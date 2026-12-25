@@ -1431,6 +1431,315 @@ export namespace design {
 
 }
 
+export namespace features {
+	
+	export class ArchitectureAiRequest {
+	    action: string;
+	    messageId: string;
+	    instruction: string;
+	    language: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ArchitectureAiRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.action = source["action"];
+	        this.messageId = source["messageId"];
+	        this.instruction = source["instruction"];
+	        this.language = source["language"];
+	    }
+	}
+	export class BindingAiRequest {
+	    nodeId: string;
+	    instruction: string;
+	    language: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new BindingAiRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.nodeId = source["nodeId"];
+	        this.instruction = source["instruction"];
+	        this.language = source["language"];
+	    }
+	}
+	export class ChatResult {
+	    taskId: string;
+	    userMessage: architecture.Message;
+	    assistantMessage: architecture.Message;
+	    usage: providers.Usage;
+	
+	    static createFrom(source: any = {}) {
+	        return new ChatResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.taskId = source["taskId"];
+	        this.userMessage = this.convertValues(source["userMessage"], architecture.Message);
+	        this.assistantMessage = this.convertValues(source["assistantMessage"], architecture.Message);
+	        this.usage = this.convertValues(source["usage"], providers.Usage);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DesignAiRequest {
+	    instruction: string;
+	    language: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DesignAiRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.instruction = source["instruction"];
+	        this.language = source["language"];
+	    }
+	}
+	export class Proposal {
+	    id: string;
+	    projectId: string;
+	    taskId: string;
+	    type: string;
+	    schemaName: string;
+	    sourceRef: string;
+	    title: string;
+	    payload: Record<string, any>;
+	    raw?: string;
+	    status: string;
+	    createdAt: string;
+	    decidedAt: string;
+	    decidedNote: string;
+	    appliedSummary: string;
+	    preview?: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Proposal(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.taskId = source["taskId"];
+	        this.type = source["type"];
+	        this.schemaName = source["schemaName"];
+	        this.sourceRef = source["sourceRef"];
+	        this.title = source["title"];
+	        this.payload = source["payload"];
+	        this.raw = source["raw"];
+	        this.status = source["status"];
+	        this.createdAt = source["createdAt"];
+	        this.decidedAt = source["decidedAt"];
+	        this.decidedNote = source["decidedNote"];
+	        this.appliedSummary = source["appliedSummary"];
+	        this.preview = source["preview"];
+	    }
+	}
+	export class GenerationResult {
+	    taskId: string;
+	    valid: boolean;
+	    raw: string;
+	    errors: string[];
+	    attempts: number;
+	    proposals: Proposal[];
+	    data?: Record<string, any>;
+	
+	    static createFrom(source: any = {}) {
+	        return new GenerationResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.taskId = source["taskId"];
+	        this.valid = source["valid"];
+	        this.raw = source["raw"];
+	        this.errors = source["errors"];
+	        this.attempts = source["attempts"];
+	        this.proposals = this.convertValues(source["proposals"], Proposal);
+	        this.data = source["data"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class FixResult {
+	    result: GenerationResult;
+	    proposal?: Proposal;
+	
+	    static createFrom(source: any = {}) {
+	        return new FixResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.result = this.convertValues(source["result"], GenerationResult);
+	        this.proposal = this.convertValues(source["proposal"], Proposal);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class IdeaAiRequest {
+	    action: string;
+	    instruction: string;
+	    requirementId: string;
+	    language: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new IdeaAiRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.action = source["action"];
+	        this.instruction = source["instruction"];
+	        this.requirementId = source["requirementId"];
+	        this.language = source["language"];
+	    }
+	}
+	
+	export class ProposalFilter {
+	    status: string;
+	    type: string;
+	    limit: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProposalFilter(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.type = source["type"];
+	        this.limit = source["limit"];
+	    }
+	}
+	export class Status {
+	    projectId: string;
+	    configured: boolean;
+	    reason: string;
+	    providerCount: number;
+	    modelCount: number;
+	    defaultModel?: ai.Model;
+	    defaultProviderName?: string;
+	    designVersion: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Status(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectId = source["projectId"];
+	        this.configured = source["configured"];
+	        this.reason = source["reason"];
+	        this.providerCount = source["providerCount"];
+	        this.modelCount = source["modelCount"];
+	        this.defaultModel = this.convertValues(source["defaultModel"], ai.Model);
+	        this.defaultProviderName = source["defaultProviderName"];
+	        this.designVersion = source["designVersion"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class UiPageAiRequest {
+	    action: string;
+	    pageId: string;
+	    nodeKey: string;
+	    description: string;
+	    name: string;
+	    route: string;
+	    instruction: string;
+	    language: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UiPageAiRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.action = source["action"];
+	        this.pageId = source["pageId"];
+	        this.nodeKey = source["nodeKey"];
+	        this.description = source["description"];
+	        this.name = source["name"];
+	        this.route = source["route"];
+	        this.instruction = source["instruction"];
+	        this.language = source["language"];
+	    }
+	}
+
+}
+
 export namespace idea {
 	
 	export class AcceptanceCriterion {
@@ -2336,6 +2645,27 @@ export namespace projects {
 	        this.description = source["description"];
 	        this.stackNote = source["stackNote"];
 	        this.fromProjectId = source["fromProjectId"];
+	    }
+	}
+
+}
+
+export namespace providers {
+	
+	export class Usage {
+	    prompt_tokens: number;
+	    completion_tokens: number;
+	    total_tokens: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Usage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.prompt_tokens = source["prompt_tokens"];
+	        this.completion_tokens = source["completion_tokens"];
+	        this.total_tokens = source["total_tokens"];
 	    }
 	}
 

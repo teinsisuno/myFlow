@@ -3,6 +3,7 @@
 import {ai} from '../models';
 import {idea} from '../models';
 import {permissions} from '../models';
+import {features} from '../models';
 import {tasks} from '../models';
 import {backend} from '../models';
 import {architecture} from '../models';
@@ -52,6 +53,18 @@ export function AgentPolicyGet(arg1:string):Promise<permissions.Policy>;
 
 export function AgentPolicySet(arg1:string,arg2:permissions.Policy):Promise<permissions.Policy>;
 
+export function AiFeaturesStatus(arg1:string):Promise<features.Status>;
+
+export function AiProposalApprove(arg1:string,arg2:string,arg3:Record<string, any>,arg4:string):Promise<features.Proposal>;
+
+export function AiProposalGet(arg1:string,arg2:string):Promise<features.Proposal>;
+
+export function AiProposalPreviewHtml(arg1:string,arg2:string):Promise<string>;
+
+export function AiProposalReject(arg1:string,arg2:string,arg3:string):Promise<features.Proposal>;
+
+export function AiProposalsList(arg1:string,arg2:features.ProposalFilter):Promise<Array<features.Proposal>>;
+
 export function AiUsageSummary(arg1:string):Promise<tasks.UsageSummary>;
 
 export function ApiEndpointsCreate(arg1:string,arg2:backend.EndpointInput):Promise<backend.Endpoint>;
@@ -69,6 +82,10 @@ export function ApprovalDecide(arg1:string,arg2:string,arg3:boolean,arg4:string)
 export function ApprovalsHistoryList(arg1:string,arg2:permissions.ApprovalFilter):Promise<Array<permissions.Approval>>;
 
 export function ApprovalsPendingList(arg1:string):Promise<Array<permissions.Approval>>;
+
+export function ArchitectureAiGenerate(arg1:string,arg2:features.ArchitectureAiRequest):Promise<features.GenerationResult>;
+
+export function ArchitectureChatSend(arg1:string,arg2:string):Promise<features.ChatResult>;
 
 export function ArchitectureDiagramCreate(arg1:string,arg2:architecture.DiagramInput):Promise<architecture.Diagram>;
 
@@ -100,6 +117,8 @@ export function AuthSetup(arg1:string,arg2:string):Promise<auth.StatusResult>;
 
 export function AuthStatus():Promise<auth.StatusResult>;
 
+export function BackendAiBindingDraft(arg1:string,arg2:features.BindingAiRequest):Promise<features.GenerationResult>;
+
 export function BackendBindingGet(arg1:string,arg2:string):Promise<backend.BindingDetail>;
 
 export function BackendBindingsCreate(arg1:string,arg2:backend.BindingInput):Promise<backend.Binding>;
@@ -120,6 +139,8 @@ export function DatabaseSchemaList(arg1:string):Promise<Array<backend.Schema>>;
 
 export function DatabaseSchemaSave(arg1:string,arg2:backend.SchemaInput):Promise<backend.Schema>;
 
+export function DebugAiFix(arg1:string,arg2:string):Promise<features.FixResult>;
+
 export function DebugErrorResolve(arg1:string,arg2:string,arg3:string):Promise<debugx.DebugLog>;
 
 export function DebugErrorSave(arg1:string,arg2:debugx.ErrorInput):Promise<debugx.DebugLog>;
@@ -139,6 +160,8 @@ export function DecisionsSetStatus(arg1:string,arg2:string,arg3:string):Promise<
 export function DecisionsUnlock(arg1:string,arg2:string):Promise<architecture.Decision>;
 
 export function DecisionsUpdate(arg1:string,arg2:string,arg3:architecture.DecisionUpdateInput):Promise<architecture.Decision>;
+
+export function DesignAiPatch(arg1:string,arg2:features.DesignAiRequest):Promise<features.GenerationResult>;
 
 export function DesignBuiltinsList(arg1:string):Promise<Array<design.Builtin>>;
 
@@ -179,6 +202,8 @@ export function GetAppInfo():Promise<appmeta.AppInfo>;
 export function GetSetting(arg1:string):Promise<string>;
 
 export function Health():Promise<appmeta.HealthResult>;
+
+export function IdeaAiGenerate(arg1:string,arg2:features.IdeaAiRequest):Promise<features.GenerationResult>;
 
 export function IdeaGet(arg1:string):Promise<idea.Idea>;
 
@@ -289,6 +314,8 @@ export function UiPagesDelete(arg1:string,arg2:string):Promise<void>;
 export function UiPagesList(arg1:string):Promise<Array<uiux.Page>>;
 
 export function UiPagesUpdate(arg1:string,arg2:string,arg3:uiux.PageInput):Promise<uiux.Page>;
+
+export function UiUxAiGenerate(arg1:string,arg2:features.UiPageAiRequest):Promise<features.GenerationResult>;
 
 export function UserStoriesCreate(arg1:string,arg2:idea.UserStoryInput):Promise<idea.UserStory>;
 

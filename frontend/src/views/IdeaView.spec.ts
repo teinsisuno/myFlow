@@ -202,6 +202,7 @@ describe('IdeaView', () => {
       id.idea.tabs.requirements,
       id.idea.tabs.stories,
       id.idea.tabs.criteria,
+      id.ai.idea.tab,
     ])
     expect(tabs[0].attributes('aria-selected')).toBe('true')
     expect(mockedRequirements).toHaveBeenCalledWith('p1', '', '')
@@ -209,7 +210,7 @@ describe('IdeaView', () => {
     expect(mockedCriteria).toHaveBeenCalledWith('p1')
     expect(mockedIdeaGet).toHaveBeenCalledWith('p1')
     // Area AI hanya catatan, tanpa tombol aktif.
-    expect(wrapper.text()).toContain(id.idea.aiNote)
+    expect(wrapper.find('[data-idea-ai-actions]').text()).toContain(id.ai.idea.actionsLabel)
 
     await wrapper.find('[data-tab="requirements"]').trigger('click')
     expect(wrapper.text()).toContain('Login pengguna')

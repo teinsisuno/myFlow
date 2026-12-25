@@ -648,7 +648,7 @@ describe('UiUxView', () => {
     await panel.find('[data-debug-error-id="dbg1"] [data-action="select-error"]').trigger('click')
     expect(panel.find('[data-debug-detail]').text()).toContain('at onclick')
     expect(panel.find('[data-debug-meta]').text()).toContain('"kind":"runtime"')
-    expect(panel.find('[data-fix-placeholder]').text()).toContain('sesi 14')
+    expect(panel.find('[data-debug-ai-fix]').exists()).toBe(true)
 
     // Filter severity memanggil ulang DebugErrorsList dengan filter baru.
     await panel.find('#debug-filter-severity').setValue('warning')
