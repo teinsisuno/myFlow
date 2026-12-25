@@ -212,8 +212,12 @@ func (c *Coordinator) StartAgentTask(ctx context.Context, projectID string, inpu
 	if maxIter < 0 || maxIter > 100 {
 		return tasks.Task{}, errInvalid("maxIterations", "Batas iterasi harus 1–100.")
 	}
-	if err := c.checkAIConfig(ctx, projectID, input); err != nil {
-		return tasks.Task{}, err
+	// OpenCode memakai provider/model OpenCode sendiri (dipilih terpisah),
+	// sedangkan Native Agent memakai provider/model AI MyFlow.
+	if engineID == "native" {
+		if err := c.checkAIConfig(ctx, projectID, input); err != nil {
+			return tasks.Task{}, err
+		}
 	}
 
 	taskID := db.NewID()

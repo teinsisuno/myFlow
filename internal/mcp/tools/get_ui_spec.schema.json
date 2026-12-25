@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "myflow.get_ui_spec",
+  "scope": "read",
+  "description": "Membaca spesifikasi UI/UX proyek: halaman, node registry (node_key stabil), state, dan interaksi.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "project_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+      "page_id": { "type": "string", "minLength": 1, "maxLength": 100 }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "required": ["project_id", "pages"],
+    "properties": {
+      "project_id": { "type": "string" },
+      "pages": { "type": "array", "items": { "type": "object" } }
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "myflow.update_task_status",
+  "scope": "write",
+  "description": "Mengubah status task integrasi/eksternal dengan transisi yang diizinkan. Status completed hanya dapat ditetapkan setelah laporan perubahan dikirim (myflow.submit_change_report).",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["task_id", "status"],
+    "properties": {
+      "project_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+      "task_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+      "status": {
+        "type": "string",
+        "enum": ["running", "waiting_approval", "completed", "failed", "cancelled"]
+      },
+      "summary": { "type": "string", "maxLength": 4000 }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "required": ["project_id", "task"],
+    "properties": {
+      "project_id": { "type": "string" },
+      "task": {
+        "type": "object",
+        "required": ["id", "status"],
+        "properties": {
+          "id": { "type": "string" },
+          "status": { "type": "string" }
+        }
+      }
+    }
+  }
+}

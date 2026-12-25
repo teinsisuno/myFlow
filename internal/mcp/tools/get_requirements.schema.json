@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "myflow.get_requirements",
+  "scope": "read",
+  "description": "Membaca requirements, user stories, dan acceptance criteria milik proyek.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "project_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+      "status": { "type": "string", "enum": ["draft", "approved", "rejected", "superseded"] },
+      "kind": { "type": "string", "enum": ["functional", "nonfunctional", "constraint", "assumption", "risk", "scope"] }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "required": ["project_id", "requirements", "user_stories", "acceptance_criteria"],
+    "properties": {
+      "project_id": { "type": "string" },
+      "requirements": { "type": "array", "items": { "type": "object" } },
+      "user_stories": { "type": "array", "items": { "type": "object" } },
+      "acceptance_criteria": { "type": "array", "items": { "type": "object" } }
+    }
+  }
+}

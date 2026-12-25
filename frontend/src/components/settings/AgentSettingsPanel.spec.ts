@@ -4,6 +4,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import {
   AgentPolicyGet,
   AgentPolicySet,
+  OpenCodeSetEnabled,
+  OpenCodeStatus,
   TerminalAllowlistGet,
   TerminalAllowlistSet,
 } from '../../../wailsjs/go/main/App'
@@ -19,6 +21,8 @@ vi.mock('../../../wailsjs/go/main/App', () => ({
   AgentPolicySet: vi.fn(),
   TerminalAllowlistGet: vi.fn(),
   TerminalAllowlistSet: vi.fn(),
+  OpenCodeStatus: vi.fn(),
+  OpenCodeSetEnabled: vi.fn(),
 }))
 
 enableAutoUnmount(afterEach)
@@ -60,6 +64,15 @@ describe('AgentSettingsPanel', () => {
     vi.mocked(AgentPolicySet).mockImplementation(async (_pid: string, policy: permissions.Policy) => policy)
     vi.mocked(TerminalAllowlistGet).mockResolvedValue(['go test ./...'])
     vi.mocked(TerminalAllowlistSet).mockImplementation(async (_pid: string, list: string[]) => list)
+    vi.mocked(OpenCodeStatus).mockResolvedValue({
+      enabled: false, available: false, version: '', verifiedAgainst: 'v2.0.16',
+      binaryPath: '', contract: 'OpenCode v2 HTTP API', unavailableReason: 'Fitur eksperimental OpenCode dinonaktifkan (Settings → Agent).',
+    } as never)
+    vi.mocked(OpenCodeSetEnabled).mockImplementation(async (enabled: boolean) => ({
+      enabled, available: enabled, version: enabled ? 'v2.0.16' : '', verifiedAgainst: 'v2.0.16',
+      binaryPath: enabled ? 'C:/npm/opencode.cmd' : '', contract: 'OpenCode v2 HTTP API',
+      unavailableReason: enabled ? '' : 'Fitur eksperimental OpenCode dinonaktifkan (Settings → Agent).',
+    }) as never)
   })
 
   it('memuat policy & allowlist proyek dan menampilkan catatan L4 selalu approval', async () => {
@@ -141,5 +154,52 @@ describe('AgentSettingsPanel', () => {
     const { wrapper } = await mountPanel()
     expect(wrapper.text()).toContain('gagal membaca policy')
     expect(wrapper.text()).toContain('gagal membaca allowlist')
+  })
+})
+
+describe('AgentSettingsPanel — OpenCode Adapter', () => {
+  it('menampilkan status tidak tersedia saat flag off dan toggle dengan konfirmasi', async () => {
+    const { wrapper } = await mountPanel()
+    expect(OpenCodeStatus).toHaveBeenCalled()
+    expect(wrapper.find('[data-opencode-section]').exists()).toBe(true)
+    expect(wrapper.find('[data-opencode-status]').text()).toBe(id.settings.agent.openCodeDisabled)
+    expect(wrapper.find('[data-opencode-reason]').text()).toContain('dinonaktifkan')
+
+    await wrapper.find('[data-action="opencode-toggle"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(wrapper.find('[role="dialog"]').text()).toContain(id.settings.agent.openCodeEnableConfirm)
+    expect(OpenCodeSetEnabled).not.toHaveBeenCalled()
+
+    await wrapper.find('[data-action="opencode-confirm"]').trigger('click')
+    await flushPromises()
+    expect(OpenCodeSetEnabled).toHaveBeenCalledWith(true)
+    expect(wrapper.find('[data-opencode-status]').text()).toBe(id.settings.agent.openCodeAvailable)
+    expect(wrapper.find('[data-opencode-version]').text()).toBe('v2.0.16')
+    expect(wrapper.find('[data-action="opencode-toggle"]').text()).toContain(id.settings.agent.openCodeDisable)
+  })
+
+  it('membatalkan konfirmasi tidak memanggil OpenCodeSetEnabled', async () => {
+    const { wrapper } = await mountPanel()
+    await wrapper.find('[data-action="opencode-toggle"]').trigger('click')
+    await flushPromises()
+    const cancel = wrapper.find('[role="dialog"] footer button')
+    await cancel.trigger('click')
+    await flushPromises()
+    expect(OpenCodeSetEnabled).not.toHaveBeenCalled()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+  })
+
+  it('kegagalan backend ditampilkan sebagai error dan status tetap', async () => {
+    vi.mocked(OpenCodeSetEnabled).mockRejectedValueOnce(
+      JSON.stringify({ code: 'MF-APP-500', message: 'Gagal menyimpan flag.' }),
+    )
+    const { wrapper } = await mountPanel()
+    await wrapper.find('[data-action="opencode-toggle"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-action="opencode-confirm"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Gagal menyimpan flag.')
+    expect(wrapper.find('[data-opencode-status]').text()).toBe(id.settings.agent.openCodeDisabled)
   })
 })

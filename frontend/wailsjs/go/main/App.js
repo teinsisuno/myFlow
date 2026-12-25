@@ -478,6 +478,74 @@ export function KnowledgeSearch(arg1, arg2, arg3) {
   return window['go']['main']['App']['KnowledgeSearch'](arg1, arg2, arg3);
 }
 
+export function LocalApiDisable() {
+  return window['go']['main']['App']['LocalApiDisable']();
+}
+
+export function LocalApiEnable(arg1) {
+  return window['go']['main']['App']['LocalApiEnable'](arg1);
+}
+
+export function LocalApiSetPort(arg1) {
+  return window['go']['main']['App']['LocalApiSetPort'](arg1);
+}
+
+export function LocalApiStatus() {
+  return window['go']['main']['App']['LocalApiStatus']();
+}
+
+export function LocalApiTokenGenerate(arg1) {
+  return window['go']['main']['App']['LocalApiTokenGenerate'](arg1);
+}
+
+export function LocalApiTokenRevoke(arg1) {
+  return window['go']['main']['App']['LocalApiTokenRevoke'](arg1);
+}
+
+export function LocalApiTokensList() {
+  return window['go']['main']['App']['LocalApiTokensList']();
+}
+
+export function McpDisable() {
+  return window['go']['main']['App']['McpDisable']();
+}
+
+export function McpEnable(arg1) {
+  return window['go']['main']['App']['McpEnable'](arg1);
+}
+
+export function McpPermissionsList() {
+  return window['go']['main']['App']['McpPermissionsList']();
+}
+
+export function McpPermissionsSet(arg1) {
+  return window['go']['main']['App']['McpPermissionsSet'](arg1);
+}
+
+export function McpSetPort(arg1) {
+  return window['go']['main']['App']['McpSetPort'](arg1);
+}
+
+export function McpStatus() {
+  return window['go']['main']['App']['McpStatus']();
+}
+
+export function McpTokenGenerate(arg1) {
+  return window['go']['main']['App']['McpTokenGenerate'](arg1);
+}
+
+export function McpTokenRevoke(arg1) {
+  return window['go']['main']['App']['McpTokenRevoke'](arg1);
+}
+
+export function OpenCodeSetEnabled(arg1) {
+  return window['go']['main']['App']['OpenCodeSetEnabled'](arg1);
+}
+
+export function OpenCodeStatus() {
+  return window['go']['main']['App']['OpenCodeStatus']();
+}
+
 export function ProjectAllowlistGet(arg1) {
   return window['go']['main']['App']['ProjectAllowlistGet'](arg1);
 }

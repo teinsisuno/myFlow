@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,6 +28,8 @@ import (
 	"myflow/internal/debugx"
 	"myflow/internal/design"
 	"myflow/internal/idea"
+	"myflow/internal/localapi"
+	"myflow/internal/mcp"
 	"myflow/internal/projects"
 	"myflow/internal/uiux"
 )
@@ -2115,13 +2118,33 @@ func TestAgentBindingsFlow(t *testing.T) {
 		t.Fatalf("AIProjectDefaultModelSet: %v", err)
 	}
 	engines, err := app.AgentEnginesList()
-	if err != nil || len(engines) != 1 || engines[0].EngineID != "native" || !engines[0].Available {
+	if err != nil || len(engines) != 2 {
 		t.Fatalf("AgentEnginesList = %+v, %v", engines, err)
 	}
-	if _, err := app.AgentTaskStart(pID, agent.AgentTaskInput{Instruction: "x", EngineID: "opencode"}); err == nil {
+	var nativeCaps, openCodeCaps *agent.Capabilities
+	for i := range engines {
+		switch engines[i].EngineID {
+		case "native":
+			nativeCaps = &engines[i]
+		case "opencode":
+			openCodeCaps = &engines[i]
+		}
+	}
+	if nativeCaps == nil || !nativeCaps.Available {
+		t.Fatalf("native harus tersedia: %+v", engines)
+	}
+	if openCodeCaps == nil || openCodeCaps.Available || openCodeCaps.UnavailableReason == "" {
+		t.Fatalf("opencode harus tidak tersedia secara jujur saat feature flag off: %+v", engines)
+	}
+	if _, err := app.AgentTaskStart(pID, agent.AgentTaskInput{Instruction: "x", EngineID: "unknown-engine"}); err == nil {
 		t.Fatal("engine tidak terdaftar harus ditolak")
 	} else {
 		requireCode(t, err, apperr.CodeAIUnsupported)
+	}
+	if _, err := app.AgentTaskStart(pID, agent.AgentTaskInput{Instruction: "x", EngineID: "opencode"}); err == nil {
+		t.Fatal("opencode nonaktif harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodeAgentUnavailable)
 	}
 
 	wsPath := proj.Project.Folder.Path
@@ -2180,5 +2203,207 @@ func TestAgentBindingsFlow(t *testing.T) {
 	tail, err := app.AgentTaskEvents(pID, task.ID, events[len(events)-1].Seq)
 	if err != nil || len(tail) != 0 {
 		t.Fatalf("events tail = %+v, %v", tail, err)
+	}
+}
+
+func freeLoopbackPortTest(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+	return port
+}
+
+func TestMCPLocalAPIOpenCodeBindingsFlow(t *testing.T) {
+	app := newTestApp(t)
+
+	// Seluruh binding baru wajib auth sebelum login.
+	if _, err := app.McpStatus(); err == nil {
+		t.Fatal("McpStatus harus ditolak sebelum login")
+	} else {
+		requireCode(t, err, apperr.CodeAuthUnauthorized)
+	}
+	if _, err := app.LocalApiStatus(); err == nil {
+		t.Fatal("LocalApiStatus harus ditolak sebelum login")
+	} else {
+		requireCode(t, err, apperr.CodeAuthUnauthorized)
+	}
+	if _, err := app.OpenCodeStatus(); err == nil {
+		t.Fatal("OpenCodeStatus harus ditolak sebelum login")
+	} else {
+		requireCode(t, err, apperr.CodeAuthUnauthorized)
+	}
+	if _, err := app.McpTokenGenerate(mcp.TokenInput{Label: "x"}); err == nil {
+		t.Fatal("McpTokenGenerate harus ditolak sebelum login")
+	} else {
+		requireCode(t, err, apperr.CodeAuthUnauthorized)
+	}
+
+	if _, err := app.AuthSetup("tengku", "rahasia-kuat-123"); err != nil {
+		t.Fatalf("AuthSetup: %v", err)
+	}
+
+	// --- MCP: nonaktif by default ---
+	st, err := app.McpStatus()
+	if err != nil {
+		t.Fatalf("McpStatus: %v", err)
+	}
+	if st.Enabled || st.Running || st.Port != 34115 || st.URL != "http://127.0.0.1:34115/mcp" || st.RateLimitPerMinute != 60 {
+		t.Fatalf("McpStatus default = %+v", st)
+	}
+	if _, err := app.McpSetPort(80); err == nil {
+		t.Fatal("port < 1024 harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodeValInvalid)
+	}
+	st, err = app.McpSetPort(34123)
+	if err != nil || st.Port != 34123 {
+		t.Fatalf("McpSetPort = %+v, %v", st, err)
+	}
+
+	proj, err := app.ProjectCreate(projects.ProjectInput{Name: "Proyek Integrasi"})
+	if err != nil {
+		t.Fatalf("ProjectCreate: %v", err)
+	}
+	pID := proj.Project.ID
+
+	gen, err := app.McpTokenGenerate(mcp.TokenInput{Label: "Agent eksternal", Scopes: "read", ProjectID: pID})
+	if err != nil {
+		t.Fatalf("McpTokenGenerate: %v", err)
+	}
+	if !strings.HasPrefix(gen.Token, "mfmcp_") || len(gen.Token) < 40 {
+		t.Fatalf("token MCP tidak valid: %q", gen.Token)
+	}
+	if gen.Permission.TokenMask != "mfmcp_••••••••" || gen.Permission.Scopes != "read" || gen.Permission.ProjectID != pID {
+		t.Fatalf("permission = %+v", gen.Permission)
+	}
+	list, err := app.McpPermissionsList()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("McpPermissionsList = %+v, %v", list, err)
+	}
+	if list[0].ID != gen.Permission.ID || list[0].TokenMask != "mfmcp_••••••••" {
+		t.Fatalf("list = %+v", list[0])
+	}
+	rawList, _ := json.Marshal(list)
+	if strings.Contains(string(rawList), gen.Token) {
+		t.Fatal("daftar permission tidak boleh memuat token asli")
+	}
+	updated, err := app.McpPermissionsSet(mcp.PermissionUpdate{ID: gen.Permission.ID, Label: "Agent", Scopes: "read_write", ProjectID: ""})
+	if err != nil || updated.Scopes != "read_write" || updated.ProjectID != "" {
+		t.Fatalf("McpPermissionsSet = %+v, %v", updated, err)
+	}
+
+	port := freeLoopbackPortTest(t)
+	st, err = app.McpEnable(port)
+	if err != nil {
+		t.Fatalf("McpEnable: %v", err)
+	}
+	if !st.Enabled || !st.Running || st.Port != port || st.URL != fmt.Sprintf("http://127.0.0.1:%d/mcp", port) {
+		t.Fatalf("McpEnable status = %+v", st)
+	}
+	if _, err := app.McpSetPort(34124); err == nil {
+		t.Fatal("McpSetPort saat aktif harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodeMCPInvalid)
+	}
+	// Audit mcp.enable tercatat.
+	var auditCount int
+	if err := app.database.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM audit_logs WHERE action = 'mcp.enable'`).Scan(&auditCount); err != nil || auditCount == 0 {
+		t.Fatalf("audit mcp.enable = %d, %v", auditCount, err)
+	}
+	if err := app.McpTokenRevoke(gen.Permission.ID); err != nil {
+		t.Fatalf("McpTokenRevoke: %v", err)
+	}
+	list, _ = app.McpPermissionsList()
+	if len(list) != 1 || list[0].RevokedAt == "" {
+		t.Fatalf("token tidak tercabut: %+v", list)
+	}
+	mcpURL := st.URL
+	st, err = app.McpDisable()
+	if err != nil || st.Enabled || st.Running {
+		t.Fatalf("McpDisable = %+v, %v", st, err)
+	}
+
+	// --- Local API: nonaktif by default ---
+	la, err := app.LocalApiStatus()
+	if err != nil {
+		t.Fatalf("LocalApiStatus: %v", err)
+	}
+	if la.Enabled || la.Running || la.Host != "127.0.0.1" {
+		t.Fatalf("LocalApiStatus default = %+v", la)
+	}
+	laPort := freeLoopbackPortTest(t)
+	la, err = app.LocalApiEnable(laPort)
+	if err != nil || !la.Enabled || !la.Running || la.BaseURL != fmt.Sprintf("http://127.0.0.1:%d", laPort) {
+		t.Fatalf("LocalApiEnable = %+v, %v", la, err)
+	}
+	laGen, err := app.LocalApiTokenGenerate(localapi.TokenInput{Label: "CLI", Scopes: "read", ProjectID: pID})
+	if err != nil || !strings.HasPrefix(laGen.Token, "mflapi_") {
+		t.Fatalf("LocalApiTokenGenerate = %+v, %v", laGen, err)
+	}
+	laTok, err := app.LocalApiTokensList()
+	if err != nil || len(laTok) != 1 || laTok[0].ID != laGen.ID {
+		t.Fatalf("LocalApiTokensList = %+v, %v", laTok, err)
+	}
+	if err := app.LocalApiTokenRevoke(laGen.ID); err != nil {
+		t.Fatalf("LocalApiTokenRevoke: %v", err)
+	}
+	la, err = app.LocalApiDisable()
+	if err != nil || la.Enabled || la.Running {
+		t.Fatalf("LocalApiDisable = %+v, %v", la, err)
+	}
+
+	// --- OpenCode: flag default false → tidak tersedia secara jujur ---
+	oc, err := app.OpenCodeStatus()
+	if err != nil {
+		t.Fatalf("OpenCodeStatus: %v", err)
+	}
+	if oc.Enabled || oc.Available || oc.UnavailableReason == "" || oc.VerifiedAgainst != "v2.0.16" {
+		t.Fatalf("OpenCodeStatus default = %+v", oc)
+	}
+	oc, err = app.OpenCodeSetEnabled(true)
+	if err != nil || !oc.Enabled {
+		t.Fatalf("OpenCodeSetEnabled(true) = %+v, %v", oc, err)
+	}
+	if oc.Available {
+		if !strings.HasPrefix(oc.Version, "v2.") || oc.BinaryPath == "" {
+			t.Fatalf("OpenCode available tetapi versi tidak terverifikasi: %+v", oc)
+		}
+	} else if oc.UnavailableReason == "" {
+		t.Fatalf("OpenCode tidak tersedia harus punya alasan: %+v", oc)
+	}
+	// AgentEnginesList mencerminkan ketersediaan OpenCode.
+	engines, err := app.AgentEnginesList()
+	if err != nil {
+		t.Fatalf("AgentEnginesList: %v", err)
+	}
+	okOpenCode := false
+	for _, e := range engines {
+		if e.EngineID == "opencode" {
+			okOpenCode = true
+			if e.Available != oc.Available {
+				t.Fatalf("capabilities opencode %v != status %v", e.Available, oc.Available)
+			}
+		}
+	}
+	if !okOpenCode {
+		t.Fatalf("opencode tidak terdaftar di registry: %+v", engines)
+	}
+	oc, err = app.OpenCodeSetEnabled(false)
+	if err != nil || oc.Enabled || oc.Available {
+		t.Fatalf("OpenCodeSetEnabled(false) = %+v, %v", oc, err)
+	}
+
+	// Graceful shutdown menutup listener MCP.
+	app.shutdown(context.Background())
+	client := &http.Client{Timeout: 500 * time.Millisecond}
+	resp, err := client.Post(mcpURL, "application/json", strings.NewReader(`{}`))
+	if err == nil {
+		resp.Body.Close()
+		t.Fatal("listener MCP masih hidup setelah shutdown")
 	}
 }

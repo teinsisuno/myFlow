@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"os"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -12,6 +13,12 @@ import (
 var assets embed.FS
 
 func main() {
+	// Mode MCP stdio (`myflow.exe mcp --stdio --project <id>`) berjalan tanpa
+	// GUI & tanpa single-instance lock.
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		os.Exit(runMCPCLI(os.Args[2:]))
+	}
+
 	release, alreadyRunning := acquireSingleInstance(singleInstanceMutexName)
 	if alreadyRunning {
 		showAlreadyRunningMessage()

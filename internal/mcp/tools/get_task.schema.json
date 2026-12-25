@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "myflow.get_task",
+  "scope": "read",
+  "description": "Membaca detail task AI beserta event aktivitas dan approval terkait.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["task_id"],
+    "properties": {
+      "project_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+      "task_id": { "type": "string", "minLength": 1, "maxLength": 100 }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "required": ["project_id", "task", "events", "approvals"],
+    "properties": {
+      "project_id": { "type": "string" },
+      "task": {
+        "type": "object",
+        "required": ["id", "status"],
+        "properties": {
+          "id": { "type": "string" },
+          "status": { "type": "string" }
+        }
+      },
+      "events": { "type": "array", "items": { "type": "object" } },
+      "approvals": { "type": "array", "items": { "type": "object" } }
+    }
+  }
+}

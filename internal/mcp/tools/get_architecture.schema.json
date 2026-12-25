@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "myflow.get_architecture",
+  "scope": "read",
+  "description": "Membaca keputusan arsitektur (termasuk yang locked), modul, dan diagram proyek.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "project_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+      "status": { "type": "string", "enum": ["draft", "approved", "locked", "superseded"] }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "required": ["project_id", "decisions", "modules", "diagrams"],
+    "properties": {
+      "project_id": { "type": "string" },
+      "decisions": { "type": "array", "items": { "type": "object" } },
+      "modules": { "type": "array", "items": { "type": "object" } },
+      "diagrams": { "type": "array", "items": { "type": "object" } }
+    }
+  }
+}

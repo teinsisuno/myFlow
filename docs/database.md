@@ -1,6 +1,6 @@
 # Database MyFlow
 
-Sumber kebenaran skema lengkap: `docs/petunjuk3.md` §11. Dokumen ini menjelaskan implementasi dan aturan operasionalnya (diperbarui sesi 08).
+Sumber kebenaran skema lengkap: `docs/petunjuk3.md` §11. Dokumen ini menjelaskan implementasi dan aturan operasionalnya (diperbarui sesi 17).
 
 ## 1. Lokasi & Koneksi
 
@@ -151,3 +151,14 @@ Catatan: data yang pernah ada masih tersimpan di file backup sampai backup dihap
 - Tidak ada migrasi baru: task agent memakai `ai_tasks` (`engine=native`, `task_type=agent_task`, `permission_level` 1–3, `changed_files_json`, `command_history_json`, `test_results_json`, `final_summary`, `error_json`, `context_hash`, `context_json`), `ai_task_events` (tipe `task.status`, `task.context`, `task.log`, `tool.activity`, `file.change`, `approval.request`, `test.result`, `usage`), `approvals` (aksi L4 `fs.delete`, `terminal.exec` di luar allowlist, `git.commit` dengan `require_approval`), dan `ai_usage_records` (usage/cost planner).
 - `test_runs(kind=unit, target=<perintah>, status=passed|failed|error, started_at, finished_at, duration_ms, summary_json)` dan `test_results(run_id, name=<perintah>, status, message=<tail output>, duration_ms, details_json)` ditulis oleh tool `test.run` agent (task_id merujuk `ai_tasks`).
 - Setiap pemanggilan tool agent dicatat di `audit_logs` dengan action `agent.tool` (entity `ai_task`, details: task_id, tool, target, level, approved, status, command?, error_code?).
+
+## 13. MCP Server, Local API & OpenCode Adapter (sesi 17)
+
+- Tidak ada migrasi baru. Tabel `mcp_servers` dan `mcp_permissions` (0013) dipakai untuk konfigurasi & token MCP; `external_integrations` belum dipakai.
+- `mcp_servers` memiliki satu baris `name='local'` (`transport=http`, `host=127.0.0.1`, `port` default 34115, `enabled` default 0) yang dibuat idempoten oleh `internal/mcp.NewService`. `app_settings` mencerminkan `mcp.enabled` (`"true"`/`"false"`) dan `mcp.port`.
+- Token MCP: string acak 32 byte (`crypto/rand`, prefix `mfmcp_`, base64url). DB hanya menyimpan `mcp_permissions.token_hash` (SHA-256 hex); token terenkripsi DPAPI disimpan di `config/mcp_tokens/<id>.bin` (tidak pernah plaintext di SQLite/audit/log). `scopes` ∈ `read|write|read_write`; `project_id` NULL = semua proyek; `revoked_at` mencabut token (file DPAPI dihapus); `last_used_at` diperbarui saat autentikasi berhasil. Daftar token tidak pernah mengembalikan token asli (`tokenMask` statis `mfmcp_••••••••`).
+- Local API (opt-in) tidak punya tabel: status & token disimpan di `app_settings` (`localapi.enabled`, `localapi.port` default 34116, `localapi.tokens` = string JSON array record `{id,label,tokenHash,scopes,projectId,revokedAt,lastUsedAt,createdAt}`). Token plaintext hanya di `config/localapi_tokens/<id>.bin` terenkripsi DPAPI; prefix token `mflapi_`; terpisah dari token MCP.
+- Feature flag OpenCode: `app_settings.experimental.opencode.enabled` (`"true"`/`"false"`, default false) diubah lewat `OpenCodeSetEnabled` (audit `agent.opencode.set`).
+- Task integrasi eksternal (MCP write tools): `ai_tasks.task_type = 'external_agent'`, `engine = 'opencode'` (CHECK constraint DB hanya mengizinkan `native|opencode|assistant`). Dibuat oleh `tasks.CreateExternalTask`. Transisi status dari luar dibatasi: `queued→running|cancelled`, `running→waiting_approval|completed|failed|cancelled`, `waiting_approval→running|failed|cancelled`. Status `completed` wajib sudah ada event `change_report` (selain itu `MF-MCP-REPORT_REQUIRED`); task non-`external_agent` ditolak `MF-MCP-FORBIDDEN` untuk `myflow.update_task_status` dan `myflow.submit_change_report`.
+- `myflow.submit_change_report` memperbarui `ai_tasks.changed_files_json`, `test_results_json`, `final_summary` lalu menyisipkan `ai_task_events.type = 'change_report'` dengan payload `{summary, changed_files, test_results}`.
+- Audit sesi 17: `mcp.enable`, `mcp.disable`, `mcp.port.set`, `mcp.token.generate`, `mcp.token.revoke`, `mcp.permissions.set`, `mcp.tool.call` (Actor `mcp:<token_id>`, details tool/token_id/project_id/ok/duration_ms/error_code), `localapi.enable`, `localapi.disable`, `localapi.port.set`, `localapi.token.generate`, `localapi.token.revoke`, `localapi.request` (method/path/token_id/project_id/status/duration_ms/error_code), `ai.task.status` (source `external`), `agent.opencode.set`. Tidak ada token/rahasia di details.

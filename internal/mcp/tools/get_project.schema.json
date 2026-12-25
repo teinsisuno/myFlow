@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "myflow.get_project",
+  "scope": "read",
+  "description": "Membaca metadata proyek MyFlow (nama, deskripsi, status, template, folder workspace, ringkasan).",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "description": "ID proyek. Opsional bila token terikat satu proyek."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "required": ["project"],
+    "properties": {
+      "project": {
+        "type": "object",
+        "required": ["id", "name", "status"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "status": { "type": "string" }
+        }
+      }
+    }
+  }
+}

@@ -636,6 +636,16 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       expiresAt: string
     }
 
+    interface MockTokenRow {
+      id: string
+      label: string
+      scopes: string
+      projectId: string
+      revokedAt: string
+      lastUsedAt: string
+      createdAt: string
+    }
+
     interface PersistedState {
       projects: MockProject[]
       domain: Record<string, MockDomain>
@@ -649,6 +659,13 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       approvals?: MockApproval[]
       agentPolicies?: Record<string, number>
       terminalAllowlists?: Record<string, string[]>
+      mcpEnabled?: boolean
+      mcpPort?: number
+      mcpTokens?: MockTokenRow[]
+      localApiEnabled?: boolean
+      localApiPort?: number
+      localApiTokens?: MockTokenRow[]
+      openCodeEnabled?: boolean
     }
 
     const STORAGE_KEY = 'myflow-e2e-mock-state'
@@ -675,6 +692,13 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
     let approvalRows: MockApproval[] = []
     let agentPolicies: Record<string, number> = {}
     let terminalAllowlists: Record<string, string[]> = {}
+    let mcpEnabled = false
+    let mcpPort = 34115
+    let mcpTokens: MockTokenRow[] = []
+    let localApiEnabled = false
+    let localApiPort = 34116
+    let localApiTokens: MockTokenRow[] = []
+    let openCodeEnabled = false
     let seq = 0
     const nextId = (prefix: string) => `${prefix}-${++seq}`
 
@@ -733,6 +757,13 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
           approvals: approvalRows,
           agentPolicies,
           terminalAllowlists,
+          mcpEnabled,
+          mcpPort,
+          mcpTokens,
+          localApiEnabled,
+          localApiPort,
+          localApiTokens,
+          openCodeEnabled,
         }
         sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state))
       } catch {
@@ -757,6 +788,13 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         approvalRows = state.approvals ?? []
         agentPolicies = state.agentPolicies ?? {}
         terminalAllowlists = state.terminalAllowlists ?? {}
+        mcpEnabled = state.mcpEnabled ?? false
+        mcpPort = state.mcpPort ?? 34115
+        mcpTokens = state.mcpTokens ?? []
+        localApiEnabled = state.localApiEnabled ?? false
+        localApiPort = state.localApiPort ?? 34116
+        localApiTokens = state.localApiTokens ?? []
+        openCodeEnabled = state.openCodeEnabled ?? false
         restored = true
       }
     } catch {
@@ -2785,6 +2823,50 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
       const found = g.snapshots.find((s) => s.id === id)
       if (!found) fail('MF-DB-404', 'Snapshot tidak ditemukan.')
       return found!
+    }
+
+    const mcpStatusPayload = () => ({
+      enabled: mcpEnabled,
+      running: mcpEnabled,
+      host: '127.0.0.1',
+      port: mcpPort,
+      url: `http://127.0.0.1:${mcpPort}/mcp`,
+      rateLimitPerMinute: 60,
+      activeTokens: mcpTokens.filter((t) => !t.revokedAt).length,
+    })
+    const localStatusPayload = () => ({
+      enabled: localApiEnabled,
+      running: localApiEnabled,
+      host: '127.0.0.1',
+      port: localApiPort,
+      baseUrl: `http://127.0.0.1:${localApiPort}`,
+      rateLimitPerMinute: 60,
+      activeTokens: localApiTokens.filter((t) => !t.revokedAt).length,
+    })
+    const tokenRowView = (t: MockTokenRow, mask: string) => ({
+      id: t.id,
+      label: t.label,
+      scopes: t.scopes,
+      projectId: t.projectId,
+      projectName: t.projectId ? (projects.find((p) => p.id === t.projectId)?.name ?? '') : '',
+      revokedAt: t.revokedAt,
+      lastUsedAt: t.lastUsedAt,
+      createdAt: t.createdAt,
+      tokenMask: mask,
+    })
+    const openCodeStatusPayload = () => ({
+      enabled: openCodeEnabled,
+      available: openCodeEnabled,
+      version: openCodeEnabled ? 'v2.0.16' : '',
+      verifiedAgainst: 'v2.0.16',
+      binaryPath: openCodeEnabled ? 'C:/npm/opencode.cmd' : '',
+      contract: 'HTTP API v2 `opencode serve` (127.0.0.1, Basic auth) — terverifikasi terhadap opencode v2.0.16',
+      unavailableReason: openCodeEnabled ? '' : 'Fitur eksperimental OpenCode dinonaktifkan (Settings → Agent).',
+    })
+    const validatePort = (port: number, label: string) => {
+      const p = Number(port)
+      if (!Number.isInteger(p) || p < 1024 || p > 65535) fail('MF-VAL-400', `${label} harus antara 1024 dan 65535.`, { field: 'port' })
+      return p
     }
 
     const api = {
@@ -5703,10 +5785,109 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
           restoredAt: nowIso(),
         }
       },
+      McpStatus: async () => mcpStatusPayload(),
+      McpSetPort: async (port: number) => {
+        if (mcpEnabled) fail('MF-MCP-INVALID_REQUEST', 'Nonaktifkan server MCP sebelum mengubah port.', { field: 'port' })
+        mcpPort = validatePort(port, 'Port MCP')
+        persist()
+        return mcpStatusPayload()
+      },
+      McpEnable: async (port: number) => {
+        const p = Number(port) > 0 ? Number(port) : mcpPort
+        mcpPort = validatePort(p, 'Port MCP')
+        mcpEnabled = true
+        persist()
+        return mcpStatusPayload()
+      },
+      McpDisable: async () => {
+        mcpEnabled = false
+        persist()
+        return mcpStatusPayload()
+      },
+      McpTokenGenerate: async (input: { label?: string; scopes?: string; projectId?: string }) => {
+        const label = trimText(input?.label) || 'Token MCP'
+        const scopes = trimText(input?.scopes) || 'read'
+        if (!['read', 'write', 'read_write'].includes(scopes)) fail('MF-VAL-400', 'Scope token harus read, write, atau read_write.', { field: 'scopes' })
+        const projectId = trimText(input?.projectId)
+        if (projectId) findProject(projectId)
+        const row: MockTokenRow = { id: nextId('mcptok'), label, scopes, projectId, revokedAt: '', lastUsedAt: '', createdAt: nowIso() }
+        mcpTokens.unshift(row)
+        persist()
+        return { token: `mfmcp_mock_${row.id}_rahasia-sekali`, ...tokenRowView(row, 'mfmcp_••••••••') }
+      },
+      McpPermissionsList: async () => mcpTokens.map((t) => tokenRowView(t, 'mfmcp_••••••••')),
+      McpPermissionsSet: async (upd: { id: string; label?: string; scopes?: string; projectId?: string }) => {
+        const row = mcpTokens.find((t) => t.id === upd.id)
+        if (!row) fail('MF-DB-404', 'Token MCP tidak ditemukan.')
+        const scopes = trimText(upd.scopes)
+        if (scopes && !['read', 'write', 'read_write'].includes(scopes)) fail('MF-VAL-400', 'Scope token harus read, write, atau read_write.', { field: 'scopes' })
+        if (trimText(upd.label)) row!.label = trimText(upd.label)
+        if (scopes) row!.scopes = scopes
+        const projectId = trimText(upd.projectId)
+        if (projectId) findProject(projectId)
+        row!.projectId = projectId
+        persist()
+        return tokenRowView(row!, 'mfmcp_••••••••')
+      },
+      McpTokenRevoke: async (id: string) => {
+        const row = mcpTokens.find((t) => t.id === id)
+        if (!row) fail('MF-DB-404', 'Token MCP tidak ditemukan.')
+        if (!row!.revokedAt) row!.revokedAt = nowIso()
+        persist()
+      },
+      LocalApiStatus: async () => localStatusPayload(),
+      LocalApiSetPort: async (port: number) => {
+        if (localApiEnabled) fail('MF-MCP-INVALID_REQUEST', 'Nonaktifkan Local API sebelum mengubah port.', { field: 'port' })
+        localApiPort = validatePort(port, 'Port Local API')
+        persist()
+        return localStatusPayload()
+      },
+      LocalApiEnable: async (port: number) => {
+        const p = Number(port) > 0 ? Number(port) : localApiPort
+        localApiPort = validatePort(p, 'Port Local API')
+        localApiEnabled = true
+        persist()
+        return localStatusPayload()
+      },
+      LocalApiDisable: async () => {
+        localApiEnabled = false
+        persist()
+        return localStatusPayload()
+      },
+      LocalApiTokenGenerate: async (input: { label?: string; scopes?: string; projectId?: string }) => {
+        const label = trimText(input?.label) || 'Token Local API'
+        const scopes = trimText(input?.scopes) || 'read'
+        if (!['read', 'write', 'read_write'].includes(scopes)) fail('MF-VAL-400', 'Scope token harus read, write, atau read_write.', { field: 'scopes' })
+        const projectId = trimText(input?.projectId)
+        if (projectId) findProject(projectId)
+        const row: MockTokenRow = { id: nextId('latok'), label, scopes, projectId, revokedAt: '', lastUsedAt: '', createdAt: nowIso() }
+        localApiTokens.unshift(row)
+        persist()
+        return { token: `mflapi_mock_${row.id}_rahasia-sekali`, ...tokenRowView(row, 'mflapi_••••••••') }
+      },
+      LocalApiTokensList: async () => localApiTokens.map((t) => tokenRowView(t, 'mflapi_••••••••')),
+      LocalApiTokenRevoke: async (id: string) => {
+        const row = localApiTokens.find((t) => t.id === id)
+        if (!row) fail('MF-DB-404', 'Token Local API tidak ditemukan.')
+        if (!row!.revokedAt) row!.revokedAt = nowIso()
+        persist()
+      },
+      OpenCodeStatus: async () => openCodeStatusPayload(),
+      OpenCodeSetEnabled: async (enabled: boolean) => {
+        openCodeEnabled = Boolean(enabled)
+        persist()
+        return openCodeStatusPayload()
+      },
       AgentEnginesList: async () => [
         {
           engineId: 'native', displayName: 'Native Agent', streaming: false,
           toolEvents: true, fileChanges: true, terminal: true, git: true, available: true,
+        },
+        {
+          engineId: 'opencode', displayName: 'OpenCode', streaming: true,
+          toolEvents: true, fileChanges: true, terminal: true, git: true,
+          available: openCodeEnabled,
+          unavailableReason: openCodeEnabled ? '' : 'Fitur eksperimental OpenCode dinonaktifkan (Settings → Agent).',
         },
       ],
       AgentTaskStart: async (projectId: string, input: Record<string, unknown>) => {

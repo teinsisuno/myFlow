@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "myflow.get_selected_node",
+  "scope": "read",
+  "description": "Membaca konteks lengkap satu node UI berdasarkan node_key stabil (definisi, halaman, state, interaksi, relasi, binding backend).",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["node_key"],
+    "properties": {
+      "project_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+      "node_key": { "type": "string", "minLength": 1, "maxLength": 64 }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "required": ["project_id", "node_key", "node", "page", "states", "interactions", "relations", "bindings"],
+    "properties": {
+      "project_id": { "type": "string" },
+      "node_key": { "type": "string" },
+      "node": { "type": "object" },
+      "page": { "type": "object" },
+      "states": { "type": "array", "items": { "type": "object" } },
+      "interactions": { "type": "array", "items": { "type": "object" } },
+      "relations": { "type": "array", "items": { "type": "object" } },
+      "bindings": { "type": "array", "items": { "type": "object" } }
+    }
+  }
+}

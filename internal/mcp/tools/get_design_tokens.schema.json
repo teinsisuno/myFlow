@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "myflow.get_design_tokens",
+  "scope": "read",
+  "description": "Membaca design token proyek (color, typography, spacing, radius, shadow, breakpoint, layout).",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "project_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+      "category": {
+        "type": "string",
+        "enum": ["color", "typography", "spacing", "radius", "shadow", "breakpoint", "layout"]
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "required": ["project_id", "tokens"],
+    "properties": {
+      "project_id": { "type": "string" },
+      "tokens": { "type": "array", "items": { "type": "object" } }
+    }
+  }
+}

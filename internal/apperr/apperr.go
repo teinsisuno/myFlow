@@ -63,6 +63,14 @@ const (
 	CodeAgentPath        = "MF-AI-AGENT_PATH"
 	CodeAgentTool        = "MF-AI-AGENT_TOOL"
 
+	// Kode domain MCP & Local API (sesi 17).
+	CodeMCPForbidden      = "MF-MCP-FORBIDDEN"
+	CodeMCPUnauthorized   = "MF-MCP-UNAUTHORIZED"
+	CodeMCPRateLimited    = "MF-MCP-RATE_LIMITED"
+	CodeMCPInvalid        = "MF-MCP-INVALID_REQUEST"
+	CodeMCPToolNotFound   = "MF-MCP-TOOL_NOT_FOUND"
+	CodeMCPReportRequired = "MF-MCP-REPORT_REQUIRED"
+
 	// Kode domain Git & versioning (sesi 15).
 	CodeGitNotInstalled    = "MF-GIT-NOT_INSTALLED"
 	CodeGitNoWorkspace     = "MF-GIT-NO_WORKSPACE"

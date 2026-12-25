@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"path/filepath"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -13,6 +14,7 @@ import (
 
 	"myflow/internal/agent"
 	"myflow/internal/agent/native"
+	"myflow/internal/agent/opencode"
 	"myflow/internal/ai"
 	aicontext "myflow/internal/ai/context"
 	"myflow/internal/ai/features"
@@ -30,9 +32,12 @@ import (
 	"myflow/internal/gitx"
 	"myflow/internal/idea"
 	"myflow/internal/knowledge"
+	"myflow/internal/localapi"
 	"myflow/internal/logging"
+	"myflow/internal/mcp"
 	"myflow/internal/projects"
 	"myflow/internal/uiux"
+	"myflow/internal/version"
 	"myflow/internal/versioning"
 )
 
@@ -64,6 +69,9 @@ type App struct {
 	git          *gitx.Service
 	versioning   *versioning.Service
 	agents       *agent.Coordinator
+	mcp          *mcp.Service
+	localapi     *localapi.Service
+	opencode     *opencode.Engine
 }
 
 // NewApp membuat App baru (belum diinisialisasi).
@@ -85,14 +93,31 @@ func (a *App) startup(ctx context.Context) {
 func (a *App) shutdown(_ context.Context) {
 	a.mu.Lock()
 	tasksSvc := a.tasks
+	mcpSvc := a.mcp
+	localapiSvc := a.localapi
 	database := a.database
 	logClose := a.logClose
 	a.tasks = nil
 	a.perms = nil
+	a.mcp = nil
+	a.localapi = nil
+	a.opencode = nil
 	a.database = nil
 	a.logClose = nil
 	a.mu.Unlock()
 
+	// Hentikan server HTTP MCP & Local API lebih dulu agar tidak ada request
+	// baru yang menyentuh DB yang akan ditutup (graceful shutdown).
+	if mcpSvc != nil || localapiSvc != nil {
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if mcpSvc != nil {
+			mcpSvc.Shutdown(sctx)
+		}
+		if localapiSvc != nil {
+			localapiSvc.Shutdown(sctx)
+		}
+		cancel()
+	}
 	if tasksSvc != nil {
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		_ = tasksSvc.Shutdown(sctx)
@@ -198,9 +223,40 @@ func (a *App) init() error {
 	versioningSvc.SetPermissions(permsSvc)
 	versioningSvc.SetIndexer(knowledgeSvc)
 	nativeEngine := native.New(database, logger, aiSvc, permsSvc, gitSvc)
+	opencodeEngine := opencode.New(database, logger, permsSvc)
 	agentRegistry := agent.NewRegistry()
 	agentRegistry.Register(nativeEngine)
+	agentRegistry.Register(opencodeEngine)
 	coordinatorSvc := agent.NewCoordinator(database, logger, tasksSvc, compilerSvc, agentRegistry, projSvc, aiSvc, gitSvc)
+	// MCP server & Local API: nonaktif by default; bila enabled di DB, jalankan
+	// listener 127.0.0.1 saat startup (kegagalan bind dicatat, tidak fatal).
+	mcpSvc, mcpErr := mcp.NewService(mcp.Deps{
+		DB: database, Logger: logger, Projects: projSvc, Idea: ideaSvc,
+		Architecture: archSvc, Design: designSvc, UIUX: uiuxSvc, Backend: backendSvc,
+		Compiler: compilerSvc, Tasks: tasksSvc,
+		TokenDir: filepath.Join(cfg.ConfigDir, "mcp_tokens"),
+		Version:  version.Version,
+	})
+	if mcpErr != nil {
+		_ = database.Close()
+		_ = closer.Close()
+		return mcpErr
+	}
+	localapiSvc, localErr := localapi.NewService(localapi.Deps{
+		DB: database, Logger: logger, MCP: mcpSvc, Version: version.Version,
+		TokenDir: filepath.Join(cfg.ConfigDir, "localapi_tokens"),
+	})
+	if localErr != nil {
+		_ = database.Close()
+		_ = closer.Close()
+		return localErr
+	}
+	if serr := mcpSvc.Start(ctx); serr != nil {
+		logger.Warn("server MCP gagal dijalankan otomatis", "error", serr.Error())
+	}
+	if serr := localapiSvc.Start(ctx); serr != nil {
+		logger.Warn("Local API gagal dijalankan otomatis", "error", serr.Error())
+	}
 	if n, rerr := tasksSvc.RecoverInterrupted(ctx); rerr != nil {
 		logger.Warn("gagal memulihkan task interrupted", "error", rerr.Error())
 	} else if n > 0 {
@@ -232,6 +288,9 @@ func (a *App) init() error {
 	a.git = gitSvc
 	a.versioning = versioningSvc
 	a.agents = coordinatorSvc
+	a.mcp = mcpSvc
+	a.localapi = localapiSvc
+	a.opencode = opencodeEngine
 	a.initErr = nil
 	a.mu.Unlock()
 
@@ -258,6 +317,9 @@ type services struct {
 	git          *gitx.Service
 	versioning   *versioning.Service
 	agents       *agent.Coordinator
+	mcp          *mcp.Service
+	localapi     *localapi.Service
+	opencode     *opencode.Engine
 	logger       *slog.Logger
 }
 
@@ -271,14 +333,16 @@ func (a *App) appServices() (*services, error) {
 	if a.meta == nil || a.auth == nil || a.projects == nil || a.idea == nil ||
 		a.knowledge == nil || a.architecture == nil || a.design == nil || a.uiux == nil ||
 		a.debugx == nil || a.backend == nil || a.ai == nil || a.perms == nil || a.tasks == nil || a.features == nil ||
-		a.git == nil || a.versioning == nil || a.agents == nil {
+		a.git == nil || a.versioning == nil || a.agents == nil ||
+		a.mcp == nil || a.localapi == nil || a.opencode == nil {
 		return nil, apperr.New(apperr.CodeAppInternal, "aplikasi belum diinisialisasi")
 	}
 	return &services{
 		meta: a.meta, auth: a.auth, projects: a.projects, idea: a.idea,
 		knowledge: a.knowledge, architecture: a.architecture, design: a.design, uiux: a.uiux,
 		debugx: a.debugx, backend: a.backend, ai: a.ai, perms: a.perms, tasks: a.tasks,
-		features: a.features, git: a.git, versioning: a.versioning, agents: a.agents, logger: a.logger,
+		features: a.features, git: a.git, versioning: a.versioning, agents: a.agents,
+		mcp: a.mcp, localapi: a.localapi, opencode: a.opencode, logger: a.logger,
 	}, nil
 }
 
@@ -408,6 +472,27 @@ func (a *App) protectedVersioning(op string, fn func(ctx context.Context, svc *v
 func (a *App) protectedAgent(op string, fn func(ctx context.Context, svc *agent.Coordinator) error) error {
 	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
 		return fn(ctx, s.agents)
+	})
+}
+
+// protectedMCP menjalankan binding MCP server dengan auth guard.
+func (a *App) protectedMCP(op string, fn func(ctx context.Context, svc *mcp.Service) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.mcp)
+	})
+}
+
+// protectedLocalAPI menjalankan binding Local API dengan auth guard.
+func (a *App) protectedLocalAPI(op string, fn func(ctx context.Context, svc *localapi.Service) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.localapi)
+	})
+}
+
+// protectedOpenCode menjalankan binding OpenCode Adapter dengan auth guard.
+func (a *App) protectedOpenCode(op string, fn func(ctx context.Context, svc *opencode.Engine) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.opencode)
 	})
 }
 
@@ -2275,6 +2360,174 @@ func (a *App) GitTaskBranchCreate(projectID, taskID string) (res gitx.Branch, er
 	err = a.protectedGit("GitTaskBranchCreate", func(ctx context.Context, svc *gitx.Service) error {
 		var e error
 		res, e = svc.CreateTaskBranch(ctx, projectID, taskID)
+		return e
+	})
+	return res, err
+}
+
+// --- Binding MCP Server, Local API & OpenCode Adapter (sesi 17) ---
+
+// McpStatus mengembalikan status server MCP (opt-in, 127.0.0.1:port).
+func (a *App) McpStatus() (res mcp.Status, err error) {
+	err = a.protectedMCP("McpStatus", func(ctx context.Context, svc *mcp.Service) error {
+		var e error
+		res, e = svc.Status(ctx)
+		return e
+	})
+	return res, err
+}
+
+// McpEnable mengaktifkan MCP server (protected action: konfirmasi UI + audit).
+// port <= 0 memakai port terkonfigurasi.
+func (a *App) McpEnable(port int) (res mcp.Status, err error) {
+	err = a.protectedMCP("McpEnable", func(ctx context.Context, svc *mcp.Service) error {
+		var e error
+		res, e = svc.Enable(ctx, port)
+		return e
+	})
+	return res, err
+}
+
+// McpDisable menonaktifkan MCP server.
+func (a *App) McpDisable() (res mcp.Status, err error) {
+	err = a.protectedMCP("McpDisable", func(ctx context.Context, svc *mcp.Service) error {
+		var e error
+		res, e = svc.Disable(ctx)
+		return e
+	})
+	return res, err
+}
+
+// McpSetPort mengubah port MCP (saat server nonaktif).
+func (a *App) McpSetPort(port int) (res mcp.Status, err error) {
+	err = a.protectedMCP("McpSetPort", func(ctx context.Context, svc *mcp.Service) error {
+		var e error
+		res, e = svc.SetPort(ctx, port)
+		return e
+	})
+	return res, err
+}
+
+// McpTokenGenerate membuat token MCP acak 32 byte; token asli dikembalikan
+// SATU KALI lalu hanya tersimpan sebagai hash DB + DPAPI.
+func (a *App) McpTokenGenerate(input mcp.TokenInput) (res mcp.TokenGenerated, err error) {
+	err = a.protectedMCP("McpTokenGenerate", func(ctx context.Context, svc *mcp.Service) error {
+		var e error
+		res, e = svc.GenerateToken(ctx, input)
+		return e
+	})
+	return res, err
+}
+
+// McpPermissionsList mengembalikan daftar token/scope MCP (tanpa rahasia).
+func (a *App) McpPermissionsList() (res []mcp.PermissionView, err error) {
+	err = a.protectedMCP("McpPermissionsList", func(ctx context.Context, svc *mcp.Service) error {
+		var e error
+		res, e = svc.ListPermissions(ctx)
+		return e
+	})
+	return res, err
+}
+
+// McpPermissionsSet mengubah label, scope, dan project scope token MCP.
+func (a *App) McpPermissionsSet(input mcp.PermissionUpdate) (res mcp.PermissionView, err error) {
+	err = a.protectedMCP("McpPermissionsSet", func(ctx context.Context, svc *mcp.Service) error {
+		var e error
+		res, e = svc.SetPermission(ctx, input)
+		return e
+	})
+	return res, err
+}
+
+// McpTokenRevoke mencabut token MCP.
+func (a *App) McpTokenRevoke(id string) (err error) {
+	return a.protectedMCP("McpTokenRevoke", func(ctx context.Context, svc *mcp.Service) error {
+		return svc.RevokeToken(ctx, id)
+	})
+}
+
+// LocalApiStatus mengembalikan status Local API (opt-in, 127.0.0.1).
+func (a *App) LocalApiStatus() (res localapi.Status, err error) {
+	err = a.protectedLocalAPI("LocalApiStatus", func(ctx context.Context, svc *localapi.Service) error {
+		var e error
+		res, e = svc.Status(ctx)
+		return e
+	})
+	return res, err
+}
+
+// LocalApiEnable mengaktifkan Local API (protected action: konfirmasi UI + audit).
+func (a *App) LocalApiEnable(port int) (res localapi.Status, err error) {
+	err = a.protectedLocalAPI("LocalApiEnable", func(ctx context.Context, svc *localapi.Service) error {
+		var e error
+		res, e = svc.Enable(ctx, port)
+		return e
+	})
+	return res, err
+}
+
+// LocalApiDisable menonaktifkan Local API.
+func (a *App) LocalApiDisable() (res localapi.Status, err error) {
+	err = a.protectedLocalAPI("LocalApiDisable", func(ctx context.Context, svc *localapi.Service) error {
+		var e error
+		res, e = svc.Disable(ctx)
+		return e
+	})
+	return res, err
+}
+
+// LocalApiSetPort mengubah port Local API (saat nonaktif).
+func (a *App) LocalApiSetPort(port int) (res localapi.Status, err error) {
+	err = a.protectedLocalAPI("LocalApiSetPort", func(ctx context.Context, svc *localapi.Service) error {
+		var e error
+		res, e = svc.SetPort(ctx, port)
+		return e
+	})
+	return res, err
+}
+
+// LocalApiTokenGenerate membuat token Local API (ditampilkan sekali).
+func (a *App) LocalApiTokenGenerate(input localapi.TokenInput) (res localapi.TokenGenerated, err error) {
+	err = a.protectedLocalAPI("LocalApiTokenGenerate", func(ctx context.Context, svc *localapi.Service) error {
+		var e error
+		res, e = svc.GenerateToken(ctx, input)
+		return e
+	})
+	return res, err
+}
+
+// LocalApiTokensList mengembalikan daftar token Local API (tanpa rahasia).
+func (a *App) LocalApiTokensList() (res []localapi.TokenView, err error) {
+	err = a.protectedLocalAPI("LocalApiTokensList", func(ctx context.Context, svc *localapi.Service) error {
+		var e error
+		res, e = svc.ListTokens(ctx)
+		return e
+	})
+	return res, err
+}
+
+// LocalApiTokenRevoke mencabut token Local API.
+func (a *App) LocalApiTokenRevoke(id string) (err error) {
+	return a.protectedLocalAPI("LocalApiTokenRevoke", func(ctx context.Context, svc *localapi.Service) error {
+		return svc.RevokeToken(ctx, id)
+	})
+}
+
+// OpenCodeStatus mengembalikan status ketersediaan OpenCode Adapter secara jujur.
+func (a *App) OpenCodeStatus() (res opencode.Status, err error) {
+	err = a.protectedOpenCode("OpenCodeStatus", func(ctx context.Context, svc *opencode.Engine) error {
+		var e error
+		res, e = svc.Status(ctx)
+		return e
+	})
+	return res, err
+}
+
+// OpenCodeSetEnabled mengubah feature flag experimental.opencode.enabled.
+func (a *App) OpenCodeSetEnabled(enabled bool) (res opencode.Status, err error) {
+	err = a.protectedOpenCode("OpenCodeSetEnabled", func(ctx context.Context, svc *opencode.Engine) error {
+		var e error
+		res, e = svc.SetEnabled(ctx, enabled)
 		return e
 	})
 	return res, err

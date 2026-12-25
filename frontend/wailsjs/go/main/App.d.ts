@@ -15,6 +15,9 @@ import {design} from '../models';
 import {appmeta} from '../models';
 import {gitx} from '../models';
 import {knowledge} from '../models';
+import {localapi} from '../models';
+import {mcp} from '../models';
+import {opencode} from '../models';
 import {versioning} from '../models';
 import {uiux} from '../models';
 
@@ -255,6 +258,40 @@ export function KnowledgeOverview(arg1:string):Promise<knowledge.Overview>;
 export function KnowledgeReindex(arg1:string):Promise<knowledge.ReindexResult>;
 
 export function KnowledgeSearch(arg1:string,arg2:string,arg3:number):Promise<Array<knowledge.SearchHit>>;
+
+export function LocalApiDisable():Promise<localapi.Status>;
+
+export function LocalApiEnable(arg1:number):Promise<localapi.Status>;
+
+export function LocalApiSetPort(arg1:number):Promise<localapi.Status>;
+
+export function LocalApiStatus():Promise<localapi.Status>;
+
+export function LocalApiTokenGenerate(arg1:localapi.TokenInput):Promise<localapi.TokenGenerated>;
+
+export function LocalApiTokenRevoke(arg1:string):Promise<void>;
+
+export function LocalApiTokensList():Promise<Array<localapi.TokenView>>;
+
+export function McpDisable():Promise<mcp.Status>;
+
+export function McpEnable(arg1:number):Promise<mcp.Status>;
+
+export function McpPermissionsList():Promise<Array<mcp.PermissionView>>;
+
+export function McpPermissionsSet(arg1:mcp.PermissionUpdate):Promise<mcp.PermissionView>;
+
+export function McpSetPort(arg1:number):Promise<mcp.Status>;
+
+export function McpStatus():Promise<mcp.Status>;
+
+export function McpTokenGenerate(arg1:mcp.TokenInput):Promise<mcp.TokenGenerated>;
+
+export function McpTokenRevoke(arg1:string):Promise<void>;
+
+export function OpenCodeSetEnabled(arg1:boolean):Promise<opencode.Status>;
+
+export function OpenCodeStatus():Promise<opencode.Status>;
 
 export function ProjectAllowlistGet(arg1:string):Promise<Array<string>>;
 

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "myflow.get_project_context",
+  "scope": "read",
+  "description": "Menyusun project context kanonik ber-hash melalui Context Compiler (prioritas P0–P4, budget token, multi-pack).",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "project_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+      "instruction": { "type": "string", "maxLength": 10000 },
+      "task_type": { "type": "string", "minLength": 1, "maxLength": 100 },
+      "node_key": { "type": "string", "minLength": 1, "maxLength": 64 },
+      "page_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+      "max_tokens": { "type": "integer", "minimum": 256, "maximum": 200000 },
+      "language": { "type": "string", "minLength": 2, "maxLength": 16 }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "required": ["project_id", "context_hash", "context", "packs"],
+    "properties": {
+      "project_id": { "type": "string" },
+      "context_hash": { "type": "string" },
+      "context": { "type": "object" },
+      "packs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["index", "pack_id", "context_hash", "tokens"],
+          "properties": {
+            "index": { "type": "integer" },
+            "pack_id": { "type": "string" },
+            "context_hash": { "type": "string" },
+            "tokens": { "type": "integer" }
+          }
+        }
+      }
+    }
+  }
+}

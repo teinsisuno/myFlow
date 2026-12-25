@@ -1,11 +1,36 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import { useTasksStore } from '../../stores/tasks'
 import { useProjectStore } from '../../stores/project'
+import { useMcpStore } from '../../stores/mcp'
+import ModalDialog from '../common/ModalDialog.vue'
 
 const store = useTasksStore()
 const projectStore = useProjectStore()
+const mcpStore = useMcpStore()
+
+// --- OpenCode Adapter (feature flag experimental.opencode.enabled) ---
+const openCodeConfirm = ref<'enable' | 'disable' | null>(null)
+const openCodeBusy = ref(false)
+
+onMounted(() => {
+  void mcpStore.loadOpenCode()
+})
+
+function askOpenCodeToggle() {
+  if (!mcpStore.openCodeStatus || mcpStore.openCodeSaving) return
+  openCodeConfirm.value = mcpStore.openCodeStatus.enabled ? 'disable' : 'enable'
+}
+
+async function runOpenCodeConfirm() {
+  const action = openCodeConfirm.value
+  if (!action || openCodeBusy.value) return
+  openCodeBusy.value = true
+  await mcpStore.setOpenCodeEnabled(action === 'enable')
+  openCodeBusy.value = false
+  openCodeConfirm.value = null
+}
 
 const activeProjectId = computed(() => projectStore.activeProject?.id ?? null)
 const newEntry = ref('')
@@ -192,5 +217,131 @@ async function removeEntry(entry: string) {
         </div>
       </section>
     </template>
+
+    <!-- OpenCode Adapter: feature flag experimental + status ketersediaan jujur -->
+    <section class="rounded-lg border border-mf-border bg-mf-surface p-4" data-opencode-section>
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h4 class="text-[14px] font-semibold text-mf-text">{{ t('settings.agent.openCodeTitle') }}</h4>
+          <p class="mt-0.5 text-[13px] text-mf-muted">{{ t('settings.agent.openCodeDesc') }}</p>
+        </div>
+        <span
+          v-if="mcpStore.openCodeStatus"
+          data-opencode-status
+          class="rounded-md px-2 py-0.5 text-[11px] font-medium"
+          :class="
+            mcpStore.openCodeStatus.available
+              ? 'bg-mf-success/15 text-mf-success'
+              : mcpStore.openCodeStatus.enabled
+                ? 'bg-mf-inspect/15 text-mf-inspect'
+                : 'bg-mf-app text-mf-muted'
+          "
+        >
+          {{
+            mcpStore.openCodeStatus.available
+              ? t('settings.agent.openCodeAvailable')
+              : mcpStore.openCodeStatus.enabled
+                ? t('settings.agent.openCodeUnavailable')
+                : t('settings.agent.openCodeDisabled')
+          }}
+        </span>
+      </div>
+
+      <p v-if="mcpStore.openCodeLoading && !mcpStore.openCodeStatus" role="status" class="mt-3 flex items-center gap-2 text-[13px] text-mf-muted">
+        <i class="bx bx-loader-alt bx-spin text-base" aria-hidden="true"></i>
+        {{ t('common.loading') }}
+      </p>
+      <div v-else-if="mcpStore.openCodeError && !mcpStore.openCodeStatus" class="mt-3">
+        <p role="alert" class="text-[13px] text-mf-danger">{{ t('settings.agent.openCodeLoadError') }} {{ mcpStore.openCodeError }}</p>
+        <button
+          type="button"
+          class="mt-2 inline-flex items-center gap-1.5 rounded-md border border-mf-border px-3 py-1.5 text-[13px] font-medium text-mf-text hover:bg-mf-app"
+          @click="mcpStore.loadOpenCode(true)"
+        >
+          <i class="bx bx-refresh" aria-hidden="true"></i>
+          {{ t('common.retry') }}
+        </button>
+      </div>
+      <div v-else-if="mcpStore.openCodeStatus" class="mt-3 flex flex-col gap-3">
+        <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-[13px] sm:grid-cols-[170px_1fr]">
+          <dt class="text-[11px] font-medium text-mf-muted">{{ t('settings.agent.openCodeFeatureLabel') }}</dt>
+          <dd class="text-mf-text" data-opencode-enabled>
+            {{ mcpStore.openCodeStatus.enabled ? t('settings.agent.openCodeEnabled') : t('settings.agent.openCodeDisabled') }}
+          </dd>
+          <dt class="text-[11px] font-medium text-mf-muted">{{ t('settings.agent.openCodeVersionLabel') }}</dt>
+          <dd class="font-mono text-mf-text" data-opencode-version>{{ mcpStore.openCodeStatus.version || '—' }}</dd>
+          <dt class="text-[11px] font-medium text-mf-muted">{{ t('settings.agent.openCodeVerifiedLabel') }}</dt>
+          <dd class="font-mono text-mf-text">{{ mcpStore.openCodeStatus.verifiedAgainst }}</dd>
+          <dt class="text-[11px] font-medium text-mf-muted">{{ t('settings.agent.openCodeBinaryLabel') }}</dt>
+          <dd class="break-all font-mono text-[12px] text-mf-text">{{ mcpStore.openCodeStatus.binaryPath || '—' }}</dd>
+          <dt class="text-[11px] font-medium text-mf-muted">{{ t('settings.agent.openCodeReasonLabel') }}</dt>
+          <dd class="text-mf-text" data-opencode-reason>
+            {{ mcpStore.openCodeStatus.available ? t('settings.agent.openCodeAvailable') : mcpStore.openCodeStatus.unavailableReason || '—' }}
+          </dd>
+        </dl>
+        <p class="text-[11px] text-mf-muted">{{ mcpStore.openCodeStatus.contract }}</p>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-action="opencode-toggle"
+            class="rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors disabled:opacity-60"
+            :class="
+              mcpStore.openCodeStatus.enabled
+                ? 'border border-mf-danger/40 text-mf-danger hover:bg-mf-danger/10'
+                : 'bg-mf-primary text-white hover:opacity-90'
+            "
+            :disabled="mcpStore.openCodeSaving"
+            @click="askOpenCodeToggle"
+          >
+            <i class="bx" :class="mcpStore.openCodeStatus.enabled ? 'bx-stop' : 'bx-play'" aria-hidden="true"></i>
+            {{
+              mcpStore.openCodeSaving
+                ? t('settings.agent.openCodeWorking')
+                : mcpStore.openCodeStatus.enabled
+                  ? t('settings.agent.openCodeDisable')
+                  : t('settings.agent.openCodeEnable')
+            }}
+          </button>
+          <span v-if="mcpStore.openCodeActionError" role="alert" class="text-[12px] text-mf-danger">
+            {{ mcpStore.openCodeActionError }}
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <ModalDialog
+      v-if="openCodeConfirm"
+      :title="openCodeConfirm === 'enable' ? t('settings.agent.openCodeEnableTitle') : t('settings.agent.openCodeDisableTitle')"
+      @close="openCodeConfirm = null"
+    >
+      <p class="text-[13px] text-mf-text">
+        {{ openCodeConfirm === 'enable' ? t('settings.agent.openCodeEnableConfirm') : t('settings.agent.openCodeDisableConfirm') }}
+      </p>
+      <template #footer>
+        <button
+          type="button"
+          class="rounded-md border border-mf-border px-3 py-1.5 text-[13px] font-medium text-mf-text hover:bg-mf-app"
+          :disabled="openCodeBusy"
+          @click="openCodeConfirm = null"
+        >
+          {{ t('common.cancel') }}
+        </button>
+        <button
+          type="button"
+          data-action="opencode-confirm"
+          class="rounded-md px-3 py-1.5 text-[13px] font-medium text-white disabled:opacity-60"
+          :class="openCodeConfirm === 'enable' ? 'bg-mf-primary' : 'bg-mf-danger'"
+          :disabled="openCodeBusy"
+          @click="runOpenCodeConfirm"
+        >
+          {{
+            openCodeConfirm === 'enable'
+              ? t('settings.agent.openCodeEnableConfirmButton')
+              : t('settings.agent.openCodeDisableConfirmButton')
+          }}
+        </button>
+      </template>
+    </ModalDialog>
   </div>
 </template>

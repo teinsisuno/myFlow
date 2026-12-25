@@ -2,7 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { GetAppInfo, SetSetting } from '../../wailsjs/go/main/App'
+import {
+  GetAppInfo,
+  LocalApiStatus,
+  LocalApiTokensList,
+  McpPermissionsList,
+  McpStatus,
+  OpenCodeStatus,
+  SetSetting,
+} from '../../wailsjs/go/main/App'
 import type { appmeta } from '../../wailsjs/go/models'
 import SettingsView from './SettingsView.vue'
 import { useUiStore } from '../stores/ui'
@@ -31,6 +39,23 @@ vi.mock('../../wailsjs/go/main/App', () => ({
   TerminalAllowlistSet: vi.fn(),
   GetAppInfo: vi.fn(),
   GetSetting: vi.fn(),
+  McpStatus: vi.fn(),
+  McpPermissionsList: vi.fn(),
+  McpSetPort: vi.fn(),
+  McpEnable: vi.fn(),
+  McpDisable: vi.fn(),
+  McpTokenGenerate: vi.fn(),
+  McpPermissionsSet: vi.fn(),
+  McpTokenRevoke: vi.fn(),
+  LocalApiStatus: vi.fn(),
+  LocalApiTokensList: vi.fn(),
+  LocalApiSetPort: vi.fn(),
+  LocalApiEnable: vi.fn(),
+  LocalApiDisable: vi.fn(),
+  LocalApiTokenGenerate: vi.fn(),
+  LocalApiTokenRevoke: vi.fn(),
+  OpenCodeStatus: vi.fn(),
+  OpenCodeSetEnabled: vi.fn(),
   SetSetting: vi.fn(),
   DashboardSummary: vi.fn(),
   ProjectArchive: vi.fn(),
@@ -88,6 +113,20 @@ describe('SettingsView', () => {
     document.documentElement.dataset.theme = 'dark'
     mockedGetAppInfo.mockReset().mockResolvedValue(appInfo)
     mockedSetSetting.mockReset().mockResolvedValue(undefined)
+    vi.mocked(McpStatus).mockReset().mockResolvedValue({
+      enabled: false, running: false, host: '127.0.0.1', port: 34115,
+      url: 'http://127.0.0.1:34115/mcp', rateLimitPerMinute: 60, activeTokens: 0,
+    } as never)
+    vi.mocked(McpPermissionsList).mockReset().mockResolvedValue([])
+    vi.mocked(LocalApiStatus).mockReset().mockResolvedValue({
+      enabled: false, running: false, host: '127.0.0.1', port: 34116,
+      baseUrl: 'http://127.0.0.1:34116', rateLimitPerMinute: 60, activeTokens: 0,
+    } as never)
+    vi.mocked(LocalApiTokensList).mockReset().mockResolvedValue([])
+    vi.mocked(OpenCodeStatus).mockReset().mockResolvedValue({
+      enabled: false, available: false, version: '', verifiedAgainst: 'v2.0.16',
+      binaryPath: '', contract: 'OpenCode v2 HTTP API', unavailableReason: 'Feature flag nonaktif.',
+    } as never)
   })
 
   it('default menampilkan tab Umum dengan 7 tab dan pilihan bahasa/tema', async () => {
@@ -121,7 +160,7 @@ describe('SettingsView', () => {
     expect(text).toContain('13')
   })
 
-  it.each(['mcp', 'backup', 'io'] as const)(
+  it.each(['backup', 'io'] as const)(
     '?tab=%s menampilkan panel info belum tersedia tanpa kontrol',
     async (tab) => {
       const { wrapper } = await mountAt(`/settings?tab=${tab}`)
@@ -142,6 +181,17 @@ describe('SettingsView', () => {
     expect(text).toContain(id.settings.ai.providersTitle)
     expect(text).toContain(id.settings.ai.emptyTitle)
     expect(wrapper.find('[data-action="ai-add-provider"]').exists()).toBe(true)
+    expect(text).not.toContain(id.settings.unavailable.title)
+  })
+
+  it('?tab=mcp menampilkan panel MCP & Local API dengan kontrol nyata', async () => {
+    const { wrapper } = await mountAt('/settings?tab=mcp')
+    await flushPromises()
+    const text = wrapper.text()
+    expect(text).toContain(id.settings.mcp.title)
+    expect(text).toContain(id.settings.mcp.serverTitle)
+    expect(wrapper.find('[data-mcp-section]').exists()).toBe(true)
+    expect(wrapper.find('[data-local-section]').exists()).toBe(true)
     expect(text).not.toContain(id.settings.unavailable.title)
   })
 

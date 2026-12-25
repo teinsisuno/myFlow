@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "myflow.get_backend_bindings",
+  "scope": "read",
+  "description": "Membaca binding backend proyek: node UI, endpoint API, request/response schema, database mapping, dan aturan validasi.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "project_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+      "node_id": { "type": "string", "minLength": 1, "maxLength": 100 }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "required": ["project_id", "bindings"],
+    "properties": {
+      "project_id": { "type": "string" },
+      "bindings": { "type": "array", "items": { "type": "object" } }
+    }
+  }
+}

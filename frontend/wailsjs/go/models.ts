@@ -2409,6 +2409,265 @@ export namespace knowledge {
 
 }
 
+export namespace localapi {
+	
+	export class Status {
+	    enabled: boolean;
+	    running: boolean;
+	    host: string;
+	    port: number;
+	    baseUrl: string;
+	    rateLimitPerMinute: number;
+	    activeTokens: number;
+	    lastError?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Status(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.running = source["running"];
+	        this.host = source["host"];
+	        this.port = source["port"];
+	        this.baseUrl = source["baseUrl"];
+	        this.rateLimitPerMinute = source["rateLimitPerMinute"];
+	        this.activeTokens = source["activeTokens"];
+	        this.lastError = source["lastError"];
+	    }
+	}
+	export class TokenGenerated {
+	    token: string;
+	    id: string;
+	    label: string;
+	    scopes: string;
+	    projectId: string;
+	    projectName?: string;
+	    revokedAt: string;
+	    lastUsedAt: string;
+	    createdAt: string;
+	    tokenMask: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TokenGenerated(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.token = source["token"];
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.scopes = source["scopes"];
+	        this.projectId = source["projectId"];
+	        this.projectName = source["projectName"];
+	        this.revokedAt = source["revokedAt"];
+	        this.lastUsedAt = source["lastUsedAt"];
+	        this.createdAt = source["createdAt"];
+	        this.tokenMask = source["tokenMask"];
+	    }
+	}
+	export class TokenInput {
+	    label: string;
+	    scopes: string;
+	    projectId: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TokenInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.label = source["label"];
+	        this.scopes = source["scopes"];
+	        this.projectId = source["projectId"];
+	    }
+	}
+	export class TokenView {
+	    id: string;
+	    label: string;
+	    scopes: string;
+	    projectId: string;
+	    projectName?: string;
+	    revokedAt: string;
+	    lastUsedAt: string;
+	    createdAt: string;
+	    tokenMask: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TokenView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.scopes = source["scopes"];
+	        this.projectId = source["projectId"];
+	        this.projectName = source["projectName"];
+	        this.revokedAt = source["revokedAt"];
+	        this.lastUsedAt = source["lastUsedAt"];
+	        this.createdAt = source["createdAt"];
+	        this.tokenMask = source["tokenMask"];
+	    }
+	}
+
+}
+
+export namespace mcp {
+	
+	export class PermissionUpdate {
+	    id: string;
+	    label: string;
+	    scopes: string;
+	    projectId: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PermissionUpdate(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.scopes = source["scopes"];
+	        this.projectId = source["projectId"];
+	    }
+	}
+	export class PermissionView {
+	    id: string;
+	    label: string;
+	    scopes: string;
+	    projectId: string;
+	    projectName?: string;
+	    revokedAt: string;
+	    lastUsedAt: string;
+	    createdAt: string;
+	    tokenMask: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PermissionView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.scopes = source["scopes"];
+	        this.projectId = source["projectId"];
+	        this.projectName = source["projectName"];
+	        this.revokedAt = source["revokedAt"];
+	        this.lastUsedAt = source["lastUsedAt"];
+	        this.createdAt = source["createdAt"];
+	        this.tokenMask = source["tokenMask"];
+	    }
+	}
+	export class Status {
+	    enabled: boolean;
+	    running: boolean;
+	    host: string;
+	    port: number;
+	    url: string;
+	    rateLimitPerMinute: number;
+	    activeTokens: number;
+	    lastError?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Status(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.running = source["running"];
+	        this.host = source["host"];
+	        this.port = source["port"];
+	        this.url = source["url"];
+	        this.rateLimitPerMinute = source["rateLimitPerMinute"];
+	        this.activeTokens = source["activeTokens"];
+	        this.lastError = source["lastError"];
+	    }
+	}
+	export class TokenGenerated {
+	    token: string;
+	    permission: PermissionView;
+	
+	    static createFrom(source: any = {}) {
+	        return new TokenGenerated(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.token = source["token"];
+	        this.permission = this.convertValues(source["permission"], PermissionView);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class TokenInput {
+	    label: string;
+	    scopes: string;
+	    projectId: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TokenInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.label = source["label"];
+	        this.scopes = source["scopes"];
+	        this.projectId = source["projectId"];
+	    }
+	}
+
+}
+
+export namespace opencode {
+	
+	export class Status {
+	    enabled: boolean;
+	    available: boolean;
+	    version: string;
+	    verifiedAgainst: string;
+	    binaryPath: string;
+	    contract: string;
+	    unavailableReason?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Status(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.available = source["available"];
+	        this.version = source["version"];
+	        this.verifiedAgainst = source["verifiedAgainst"];
+	        this.binaryPath = source["binaryPath"];
+	        this.contract = source["contract"];
+	        this.unavailableReason = source["unavailableReason"];
+	    }
+	}
+
+}
+
 export namespace permissions {
 	
 	export class Action {
