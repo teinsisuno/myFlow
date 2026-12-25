@@ -9,6 +9,7 @@ import DesignSystemView from '../views/DesignSystemView.vue'
 import UiUxView from '../views/UiUxView.vue'
 import BackendWiringView from '../views/BackendWiringView.vue'
 import SettingsView from '../views/SettingsView.vue'
+import AgentView from '../views/AgentView.vue'
 import { installAuthGuard } from './guard'
 
 declare module 'vue-router' {
@@ -57,6 +58,12 @@ export const routes: RouteRecordRaw[] = [
         name: 'settings',
         component: SettingsView,
         meta: { titleKey: 'pages.settings.title' },
+      },
+      {
+        path: 'agent',
+        name: 'agent',
+        component: AgentView,
+        meta: { titleKey: 'pages.agent.title' },
       },
     ],
   },

@@ -746,3 +746,40 @@ func TestCommandMismatchExcludePendingAndExpiredDecideEvent(t *testing.T) {
 		t.Errorf("status ap-expired = %q, want expired", status)
 	}
 }
+
+func TestRequireApprovalParamForcesL4(t *testing.T) {
+	e, _, projectID := newTestEngine(t)
+	ctx := context.Background()
+	if _, err := e.SetPolicy(ctx, projectID, Policy{MaxAutoLevel: L3_EXECUTE}); err != nil {
+		t.Fatalf("SetPolicy: %v", err)
+	}
+	act := Action{
+		Type: "git.commit", ProjectID: projectID, Target: "pesan",
+		Params: map[string]any{"message": "pesan", "require_approval": true},
+	}
+	cls, err := e.Classify(ctx, act)
+	if err != nil || cls.Level != L4_PROTECTED {
+		t.Fatalf("Classify = %+v, %v; want L4", cls, err)
+	}
+	done := make(chan Decision, 1)
+	go func() { done <- e.Authorize(ctx, act) }()
+	var pending []Approval
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		pending, err = e.PendingApprovals(ctx, projectID)
+		if err == nil && len(pending) == 1 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(pending) != 1 || pending[0].ActionType != "git.commit" || pending[0].Level != "L4_PROTECTED" {
+		t.Fatalf("pending = %+v", pending)
+	}
+	if _, err := e.DecideInProject(ctx, projectID, pending[0].ID, true, "ok"); err != nil {
+		t.Fatalf("DecideInProject: %v", err)
+	}
+	dec := <-done
+	if !dec.Allowed || dec.ApprovalID != pending[0].ID {
+		t.Fatalf("decision = %+v", dec)
+	}
+}

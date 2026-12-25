@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"myflow/internal/agent"
 	"myflow/internal/ai"
 	"myflow/internal/ai/features"
 	"myflow/internal/ai/permissions"
@@ -2071,5 +2072,113 @@ func TestGitVersioningBindingsFlow(t *testing.T) {
 	list, _ = app.SnapshotsList(pID, 10)
 	if len(list) != 3 {
 		t.Fatalf("snapshot setelah restore = %d, want 3 (termasuk pre-restore)", len(list))
+	}
+}
+
+func TestAgentBindingsFlow(t *testing.T) {
+	app := newTestApp(t)
+	if _, err := app.AgentEnginesList(); err == nil {
+		t.Fatal("AgentEnginesList harus ditolak sebelum login")
+	} else {
+		requireCode(t, err, apperr.CodeAuthUnauthorized)
+	}
+	if _, err := app.AuthSetup("tengku", "rahasia-kuat-123"); err != nil {
+		t.Fatalf("AuthSetup: %v", err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		content := `{"goal":"hapus file","steps":[{"id":"1","title":"Hapus","tool":"fs.delete","args":{"path":"hapus.txt"},"rationale":"uji","expected_result":"ok","risk":"low"}]}`
+		escaped, _ := json.Marshal(content)
+		fmt.Fprintf(w, "data: {\"model\":\"m\",\"choices\":[{\"delta\":{\"content\":%s},\"finish_reason\":\"stop\"}]}\n\n", escaped)
+		fmt.Fprint(w, "data: {\"model\":\"m\",\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":50,\"total_tokens\":150}}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	prov, err := app.AIProviderCreate(ai.ProviderInput{Kind: "openai_compatible", Name: "Mock Agent", BaseURL: srv.URL})
+	if err != nil {
+		t.Fatalf("AIProviderCreate: %v", err)
+	}
+	model, err := app.AIModelCreate(ai.ModelInput{
+		ProviderID: prov.ID, ModelID: "m-agent", SupportsJSONSchema: true, ContextBudget: 8000, MaxOutputTokens: 2048,
+	})
+	if err != nil {
+		t.Fatalf("AIModelCreate: %v", err)
+	}
+	ws := filepath.Join(t.TempDir(), "workspace")
+	proj, err := app.ProjectCreate(projects.ProjectInput{Name: "Proyek Agent Binding", FolderMode: "create", FolderPath: ws})
+	if err != nil {
+		t.Fatalf("ProjectCreate: %v", err)
+	}
+	pID := proj.Project.ID
+	if err := app.AIProjectDefaultModelSet(pID, model.ID); err != nil {
+		t.Fatalf("AIProjectDefaultModelSet: %v", err)
+	}
+	engines, err := app.AgentEnginesList()
+	if err != nil || len(engines) != 1 || engines[0].EngineID != "native" || !engines[0].Available {
+		t.Fatalf("AgentEnginesList = %+v, %v", engines, err)
+	}
+	if _, err := app.AgentTaskStart(pID, agent.AgentTaskInput{Instruction: "x", EngineID: "opencode"}); err == nil {
+		t.Fatal("engine tidak terdaftar harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodeAIUnsupported)
+	}
+
+	wsPath := proj.Project.Folder.Path
+	if err := os.WriteFile(filepath.Join(wsPath, "hapus.txt"), []byte("hapus\n"), 0o644); err != nil {
+		t.Fatalf("tulis file: %v", err)
+	}
+	task, err := app.AgentTaskStart(pID, agent.AgentTaskInput{Instruction: "hapus hapus.txt", PermissionLevel: 2})
+	if err != nil {
+		t.Fatalf("AgentTaskStart: %v", err)
+	}
+	// Approval muncul lewat binding; Setujui; task selesai.
+	var pending []permissions.Approval
+	deadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
+		pending, err = app.ApprovalsPendingList(pID)
+		if err == nil && len(pending) == 1 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if len(pending) != 1 || pending[0].ActionType != "fs.delete" || pending[0].TaskID != task.ID {
+		t.Fatalf("approval pending = %+v, %v", pending, err)
+	}
+	if _, err := app.ApprovalDecide(pID, pending[0].ID, true, "boleh hapus"); err != nil {
+		t.Fatalf("ApprovalDecide: %v", err)
+	}
+	var detail tasks.TaskDetail
+	deadline = time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		detail, err = app.TaskGet(pID, task.ID)
+		if err == nil && tasks.IsTerminal(detail.Task.Status) {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if detail.Task.Status != tasks.StatusCompleted {
+		t.Fatalf("task status = %s error=%+v", detail.Task.Status, detail.Task.Error)
+	}
+	if _, err := os.Stat(filepath.Join(wsPath, "hapus.txt")); !os.IsNotExist(err) {
+		t.Fatal("file tidak terhapus setelah approval")
+	}
+	events, err := app.AgentTaskEvents(pID, task.ID, 0)
+	if err != nil || len(events) == 0 {
+		t.Fatalf("AgentTaskEvents = %d, %v", len(events), err)
+	}
+	foundTool := false
+	for _, ev := range events {
+		if ev.Type == "tool.activity" {
+			foundTool = true
+		}
+	}
+	if !foundTool {
+		t.Fatal("event tool.activity tidak dikembalikan AgentTaskEvents")
+	}
+	// Event setelah seq terakhir kosong.
+	tail, err := app.AgentTaskEvents(pID, task.ID, events[len(events)-1].Seq)
+	if err != nil || len(tail) != 0 {
+		t.Fatalf("events tail = %+v, %v", tail, err)
 	}
 }

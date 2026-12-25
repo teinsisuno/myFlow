@@ -395,3 +395,79 @@ func (h *taskHooks) AppendCommand(ctx context.Context, entry map[string]any) err
 	_, err = h.m.appendEvent(ctx, h.projectID, h.taskID, "tool.activity", entry)
 	return err
 }
+
+// UpdateChangedFiles memperbarui daftar file berubah task tanpa event tambahan
+// (dipakai koordinator agent yang mengirim event file.change kaya diff).
+func (h *taskHooks) UpdateChangedFiles(ctx context.Context, files []string) error {
+	if files == nil {
+		files = []string{}
+	}
+	raw, err := json.Marshal(files)
+	if err != nil {
+		return apperr.Wrap(apperr.CodeAppInternal, "Daftar file tidak dapat di-encode.", err)
+	}
+	res, err := h.m.db.ExecContext(ctx, `
+		UPDATE ai_tasks SET changed_files_json = ?, updated_at = ? WHERE id = ? AND project_id = ?`,
+		string(raw), db.NowUTC(), h.taskID, h.projectID)
+	if err != nil {
+		return db.MapError(err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return apperr.New(apperr.CodeAITaskNotFound, "Task AI tidak ditemukan.")
+	}
+	return nil
+}
+
+// SetTestResults menyimpan hasil test task dan menambah event test.result.
+func (h *taskHooks) SetTestResults(ctx context.Context, results []map[string]any) error {
+	if results == nil {
+		results = []map[string]any{}
+	}
+	raw, err := json.Marshal(results)
+	if err != nil {
+		return apperr.Wrap(apperr.CodeAppInternal, "Hasil test tidak dapat di-encode.", err)
+	}
+	res, err := h.m.db.ExecContext(ctx, `
+		UPDATE ai_tasks SET test_results_json = ?, updated_at = ? WHERE id = ? AND project_id = ?`,
+		string(raw), db.NowUTC(), h.taskID, h.projectID)
+	if err != nil {
+		return db.MapError(err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return apperr.New(apperr.CodeAITaskNotFound, "Task AI tidak ditemukan.")
+	}
+	_, err = h.m.appendEvent(ctx, h.projectID, h.taskID, "test.result", map[string]any{"results": results})
+	return err
+}
+
+// setStatusIfNeeded bertransisi ke status target bila belum berada di sana.
+func (h *taskHooks) setStatusIfNeeded(ctx context.Context, target, reason string) error {
+	var status string
+	err := h.m.db.QueryRowContext(ctx,
+		`SELECT status FROM ai_tasks WHERE id = ? AND project_id = ?`, h.taskID, h.projectID).Scan(&status)
+	if err != nil {
+		return db.MapError(err)
+	}
+	if status == target {
+		return nil
+	}
+	if IsTerminal(status) {
+		return apperr.Newf(apperr.CodeAITaskState, "Task sudah berstatus %s.", status).WithDetail("status", status)
+	}
+	_, err = h.m.transition(ctx, h.projectID, h.taskID, target, transitionOpts{
+		Details: map[string]any{"reason": reason},
+	})
+	return err
+}
+
+// SetWaitingApproval menandai task menunggu approval pengguna
+// (running → waiting_approval).
+func (h *taskHooks) SetWaitingApproval(ctx context.Context) error {
+	return h.setStatusIfNeeded(ctx, StatusWaitingApproval, "approval")
+}
+
+// SetRunning melanjutkan task setelah approval selesai
+// (waiting_approval → running).
+func (h *taskHooks) SetRunning(ctx context.Context) error {
+	return h.setStatusIfNeeded(ctx, StatusRunning, "approval_resolved")
+}

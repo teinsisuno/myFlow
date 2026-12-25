@@ -219,5 +219,12 @@ func classifyAction(action Action, allowlist []string) Classification {
 			cls.Level = L4_PROTECTED
 		}
 	}
+	// Pemanggil dapat memaksa approval eksplisit (mis. agent commit Git) lewat
+	// Params["require_approval"]=true meskipun level statisnya L2/L3.
+	if action.Params != nil {
+		if v, ok := action.Params["require_approval"].(bool); ok && v {
+			cls.Level = L4_PROTECTED
+		}
+	}
 	return cls
 }

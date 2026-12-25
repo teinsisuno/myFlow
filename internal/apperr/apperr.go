@@ -56,6 +56,13 @@ const (
 	CodePermApprovalExpired = "MF-PERM-APPROVAL_EXPIRED"
 	CodePermApprovalInvalid = "MF-PERM-APPROVAL_INVALID"
 
+	// Kode domain Native Agent (sesi 16).
+	CodeAgentNoWorkspace = "MF-AI-AGENT_NO_WORKSPACE"
+	CodeAgentUnavailable = "MF-AI-AGENT_UNAVAILABLE"
+	CodeAgentLimit       = "MF-AI-AGENT_LIMIT"
+	CodeAgentPath        = "MF-AI-AGENT_PATH"
+	CodeAgentTool        = "MF-AI-AGENT_TOOL"
+
 	// Kode domain Git & versioning (sesi 15).
 	CodeGitNotInstalled    = "MF-GIT-NOT_INSTALLED"
 	CodeGitNoWorkspace     = "MF-GIT-NO_WORKSPACE"

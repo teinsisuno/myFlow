@@ -70,12 +70,24 @@ export function AcceptanceCriteriaUpdate(arg1, arg2, arg3) {
   return window['go']['main']['App']['AcceptanceCriteriaUpdate'](arg1, arg2, arg3);
 }
 
+export function AgentEnginesList() {
+  return window['go']['main']['App']['AgentEnginesList']();
+}
+
 export function AgentPolicyGet(arg1) {
   return window['go']['main']['App']['AgentPolicyGet'](arg1);
 }
 
 export function AgentPolicySet(arg1, arg2) {
   return window['go']['main']['App']['AgentPolicySet'](arg1, arg2);
+}
+
+export function AgentTaskEvents(arg1, arg2, arg3) {
+  return window['go']['main']['App']['AgentTaskEvents'](arg1, arg2, arg3);
+}
+
+export function AgentTaskStart(arg1, arg2) {
+  return window['go']['main']['App']['AgentTaskStart'](arg1, arg2);
 }
 
 export function AiFeaturesStatus(arg1) {
@@ -428,6 +440,10 @@ export function GitStatus(arg1) {
 
 export function GitTagCreate(arg1, arg2, arg3) {
   return window['go']['main']['App']['GitTagCreate'](arg1, arg2, arg3);
+}
+
+export function GitTaskBranchCreate(arg1, arg2) {
+  return window['go']['main']['App']['GitTaskBranchCreate'](arg1, arg2);
 }
 
 export function GitUnstage(arg1, arg2) {

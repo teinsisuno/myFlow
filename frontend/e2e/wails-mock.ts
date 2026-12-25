@@ -616,6 +616,7 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       startedAt: string
       finishedAt: string
       updatedAt: string
+      agentEvents?: Array<{ seq: number; type: string; payload: Record<string, unknown> }>
     }
 
     interface MockApproval {
@@ -4931,17 +4932,27 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
         const t = taskRows.find((x) => x.id === taskId && x.projectId === p.id)
         if (!t) fail('MF-AI-TASK_NOT_FOUND', 'Task AI tidak ditemukan.')
         const approvals = approvalRows.filter((a) => a.projectId === p.id && a.taskId === taskId)
-        const events = [
-          {
-            id: 'evt-mock-' + t.id,
-            projectId: p.id,
-            taskId: t.id,
-            seq: 1,
-            type: 'task.status',
-            payload: { from: '', to: t.status },
-            createdAt: t.createdAt,
-          },
-        ]
+        const events = t.agentEvents && t.agentEvents.length > 0
+          ? t.agentEvents.map((ev) => ({
+              id: 'evt-mock-' + t.id + '-' + ev.seq,
+              projectId: p.id,
+              taskId: t.id,
+              seq: ev.seq,
+              type: ev.type,
+              payload: clone(ev.payload),
+              createdAt: t.updatedAt,
+            }))
+          : [
+              {
+                id: 'evt-mock-' + t.id,
+                projectId: p.id,
+                taskId: t.id,
+                seq: 1,
+                type: 'task.status',
+                payload: { from: '', to: t.status },
+                createdAt: t.createdAt,
+              },
+            ]
         return { task: clone(t), events: clone(events), approvals: clone(approvals) }
       },
       TaskCancel: async (projectId: string, taskId: string) => {
@@ -4957,6 +4968,10 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
         t.updatedAt = now
         t.finalSummary = 'Task dibatalkan oleh pengguna.'
         t.error = { code: 'MF-AI-TASK_CANCELLED', message: 'Task dibatalkan oleh pengguna.' }
+        if (t.agentEvents) {
+          const seq = (t.agentEvents[t.agentEvents.length - 1]?.seq ?? 0) + 1
+          t.agentEvents.push({ seq, type: 'task.status', payload: { from: 'running', to: 'cancelled', reason: 'cancel' } })
+        }
         addActivity(p.id, 'ai.task.cancel')
         persist()
         return clone(t)
@@ -5000,6 +5015,34 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
         a.decidedAt = now
         a.decidedNote = trimText(note ?? '')
         addActivity(a.projectId, approve ? 'approval.approve' : 'approval.deny')
+        const linkedTask = taskRows.find((x) => x.id === a.taskId && x.projectId === p.id && x.taskType === 'agent_task' && x.status === 'waiting_approval')
+        if (linkedTask && Array.isArray(linkedTask.agentEvents)) {
+          const push = (type: string, payload: Record<string, unknown>) => {
+            const seq = (linkedTask.agentEvents![linkedTask.agentEvents!.length - 1]?.seq ?? 0) + 1
+            linkedTask.agentEvents!.push({ seq, type, payload })
+          }
+          if (approve) {
+            push('task.status', { from: 'waiting_approval', to: 'running' })
+            push('tool.activity', { tool: 'terminal.exec', title: 'Jalankan test', target: 'npm test', command: 'npm test', level: 'L4_PROTECTED', approved: true, status: 'ok', exitCode: 0, durationMs: 120, output: 'ok' })
+            push('file.change', { path: 'src/app.ts', change: 'updated', added: 1, removed: 1, diff: '--- a/src/app.ts\n+++ b/src/app.ts\n-old\n+new' })
+            push('test.result', { results: [{ name: 'npm test', status: 'passed', message: 'ok', durationMs: 120 }] })
+            push('task.status', { from: 'running', to: 'completed' })
+            linkedTask.status = 'completed'
+            linkedTask.finishedAt = now
+            linkedTask.updatedAt = now
+            linkedTask.finalSummary = 'Agent menyelesaikan 2 langkah. File berubah: src/app.ts.'
+            linkedTask.changedFiles = ['src/app.ts']
+            linkedTask.testResults = [{ name: 'npm test', status: 'passed', durationMs: 120 }]
+            linkedTask.commandHistory = [{ command: 'npm test', exitCode: 0, durationMs: 120, status: 'ok' }]
+          } else {
+            push('task.status', { from: 'waiting_approval', to: 'failed', reason: 'error' })
+            linkedTask.status = 'failed'
+            linkedTask.finishedAt = now
+            linkedTask.updatedAt = now
+            linkedTask.finalSummary = 'Task agent gagal setelah 1 langkah: Aksi ditolak oleh pengguna.'
+            linkedTask.error = { code: 'MF-PERM-DENIED', message: 'Aksi ditolak oleh pengguna.' }
+          }
+        }
         persist()
         return clone(a)
       },
@@ -5659,6 +5702,90 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
           counts: clone(target.counts),
           restoredAt: nowIso(),
         }
+      },
+      AgentEnginesList: async () => [
+        {
+          engineId: 'native', displayName: 'Native Agent', streaming: false,
+          toolEvents: true, fileChanges: true, terminal: true, git: true, available: true,
+        },
+      ],
+      AgentTaskStart: async (projectId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const instruction = trimText(input?.instruction)
+        if (!instruction) fail('MF-VAL-400', 'Instruksi wajib diisi.', { field: 'instruction' })
+        const engineId = trimText(input?.engineId) || 'native'
+        if (engineId !== 'native') fail('MF-AI-UNSUPPORTED', 'Engine agent tidak tersedia: ' + engineId, { field: 'engineId' })
+        const level = Number(input?.permissionLevel ?? 2)
+        if (![1, 2, 3].includes(level)) fail('MF-VAL-400', 'Level izin agent harus L1, L2, atau L3.', { field: 'permissionLevel' })
+        const taskId = nextId('aitask')
+        if (input?.prepareBranch === true) {
+          const g = gitFor(d)
+          if (!g.initialized) fail('MF-GIT-NOT_REPO', 'Folder workspace belum merupakan repositori Git.')
+          const clean = g.staged.length === 0 && g.unstaged.length === 0 && g.untracked.length === 0 && g.conflicts.length === 0
+          if (!clean) fail('MF-GIT-DIRTY', 'Working tree memiliki perubahan pengguna yang belum di-commit.', { field: 'workspace' })
+          const branchName = 'myflow/task-' + taskId
+          if (g.branches.some((b) => b.name === branchName)) fail('MF-GIT-EXISTS', 'Branch task sudah ada: ' + branchName)
+          for (const b of g.branches) b.current = false
+          g.branches.push({ name: branchName, current: true, commit: g.commits[0]?.hash ?? '' })
+          g.branch = branchName
+          addActivity(p.id, 'git.task_branch')
+        }
+        const now = nowIso()
+        const approvalId = nextId('appr')
+        const task: MockTask = {
+          id: taskId, projectId: p.id, agentId: 'native', engine: 'native', taskType: 'agent_task',
+          permissionLevel: level, status: 'waiting_approval', instruction, contextHash: 'sha256:mock',
+          contextJson: '{}', inputSummary: instruction.slice(0, 500), changedFiles: [], commandHistory: [],
+          testResults: [], finalSummary: '', createdAt: now, startedAt: now, finishedAt: '', updatedAt: now,
+          agentEvents: [
+            { seq: 1, type: 'task.status', payload: { from: 'queued', to: 'running' } },
+            { seq: 2, type: 'task.context', payload: { context_hash: 'sha256:mock', input_summary: instruction.slice(0, 200) } },
+            { seq: 3, type: 'task.log', payload: { message: 'Menyusun rencana agent…' } },
+            { seq: 4, type: 'tool.activity', payload: { tool: 'fs.read', title: 'Baca file', target: 'src/app.ts', level: 'L1_READ', approved: false, status: 'ok', output: '1\tisi lama' } },
+            { seq: 5, type: 'task.status', payload: { from: 'running', to: 'waiting_approval' } },
+            { seq: 6, type: 'approval.request', payload: { approvalId, actionType: 'terminal.exec', target: 'npm test', level: 'L4_PROTECTED', risk: 'high' } },
+          ],
+        }
+        taskRows.unshift(task)
+        approvalRows.push({
+          id: approvalId, projectId: p.id, taskId, actionType: 'terminal.exec', actionHash: 'sha256:mock',
+          action: { type: 'terminal.exec', projectId: p.id, taskId, target: 'npm test', params: { command: 'npm test' } },
+          target: 'npm test', level: 'L4_PROTECTED', risk: 'high', status: 'pending',
+          requestedAt: now, decidedAt: '', decidedNote: '', expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+        })
+        addActivity(p.id, 'ai.task.create')
+        persist()
+        return clone({ ...task, contextJson: '' })
+      },
+      AgentTaskEvents: async (projectId: string, taskId: string, afterSeq: number) => {
+        const p = findProject(projectId)
+        const t = taskRows.find((x) => x.id === taskId && x.projectId === p.id)
+        if (!t) fail('MF-AI-TASK_NOT_FOUND', 'Task AI tidak ditemukan.')
+        const list = (t!.agentEvents ?? []).filter((ev) => ev.seq > (afterSeq ?? 0)).map((ev) => ({
+          id: 'evt-mock-' + t!.id + '-' + ev.seq, projectId: p.id, taskId: t!.id, seq: ev.seq,
+          type: ev.type, payload: clone(ev.payload), createdAt: t!.updatedAt,
+        }))
+        return clone(list)
+      },
+      GitTaskBranchCreate: async (projectId: string, taskId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const g = gitFor(d)
+        if (!g.initialized) fail('MF-GIT-NOT_REPO', 'Folder workspace belum merupakan repositori Git.')
+        const id = trimText(taskId)
+        if (!id || !/^[A-Za-z0-9._-]{1,80}$/.test(id)) fail('MF-VAL-400', 'Task ID tidak valid untuk nama branch.', { field: 'taskId' })
+        const clean = g.staged.length === 0 && g.unstaged.length === 0 && g.untracked.length === 0 && g.conflicts.length === 0
+        if (!clean) fail('MF-GIT-DIRTY', 'Working tree memiliki perubahan pengguna yang belum di-commit.', { field: 'workspace' })
+        const name = 'myflow/task-' + id
+        if (g.branches.some((b) => b.name === name)) fail('MF-GIT-EXISTS', 'Branch task sudah ada: ' + name, { field: 'taskId' })
+        for (const b of g.branches) b.current = false
+        const br = { name, current: true, commit: g.commits[0]?.hash ?? '' }
+        g.branches.push(br)
+        g.branch = name
+        addActivity(p.id, 'git.task_branch')
+        persist()
+        return clone(br)
       },
     }
 

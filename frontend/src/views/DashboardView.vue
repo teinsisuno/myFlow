@@ -123,6 +123,7 @@ const ACTIVITY_LABELS: Record<string, string> = {
   'git.task_branch': 'dashboard.actions.gitTaskBranch',
   'versioning.snapshot.create': 'dashboard.actions.versioningSnapshotCreate',
   'versioning.snapshot.restore': 'dashboard.actions.versioningSnapshotRestore',
+  'agent.tool': 'dashboard.actions.agentTool',
 }
 
 const store = useProjectStore()
@@ -439,6 +440,15 @@ function formatTime(iso: string): string {
             </div>
             <p class="mt-2 font-mono text-xl font-semibold text-mf-text">{{ widget.main }}</p>
             <p class="mt-1 text-[11px] text-mf-muted">{{ widget.sub }}</p>
+            <RouterLink
+              v-if="widget.key === 'ai'"
+              to="/agent"
+              data-action="open-agent-console"
+              class="mt-2 inline-flex items-center gap-1.5 rounded-md border border-mf-border px-2 py-1 text-[11px] font-medium text-mf-text transition-colors hover:bg-mf-app"
+            >
+              <i class="bx bx-bot" aria-hidden="true"></i>
+              {{ t('agent.headerButton') }}
+            </RouterLink>
             <button
               v-if="widget.key === 'git'"
               type="button"

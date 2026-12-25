@@ -94,6 +94,9 @@ type TaskFilter struct {
 
 // CreateInput adalah input pembuatan task queued.
 type CreateInput struct {
+	// ID opsional (dipakai koordinator agent agar nama branch task dapat dibuat
+	// sebelum task diantrikan); kosong = dibuat otomatis.
+	ID              string `json:"id,omitempty"`
 	ProjectID       string `json:"projectId"`
 	AgentID         string `json:"agentId"`
 	Engine          string `json:"engine"`

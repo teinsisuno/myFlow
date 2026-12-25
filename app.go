@@ -11,6 +11,8 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"myflow/internal/agent"
+	"myflow/internal/agent/native"
 	"myflow/internal/ai"
 	aicontext "myflow/internal/ai/context"
 	"myflow/internal/ai/features"
@@ -61,6 +63,7 @@ type App struct {
 	features     *features.Service
 	git          *gitx.Service
 	versioning   *versioning.Service
+	agents       *agent.Coordinator
 }
 
 // NewApp membuat App baru (belum diinisialisasi).
@@ -194,6 +197,10 @@ func (a *App) init() error {
 	versioningSvc := versioning.New(database, logger)
 	versioningSvc.SetPermissions(permsSvc)
 	versioningSvc.SetIndexer(knowledgeSvc)
+	nativeEngine := native.New(database, logger, aiSvc, permsSvc, gitSvc)
+	agentRegistry := agent.NewRegistry()
+	agentRegistry.Register(nativeEngine)
+	coordinatorSvc := agent.NewCoordinator(database, logger, tasksSvc, compilerSvc, agentRegistry, projSvc, aiSvc, gitSvc)
 	if n, rerr := tasksSvc.RecoverInterrupted(ctx); rerr != nil {
 		logger.Warn("gagal memulihkan task interrupted", "error", rerr.Error())
 	} else if n > 0 {
@@ -224,6 +231,7 @@ func (a *App) init() error {
 	a.features = featuresSvc
 	a.git = gitSvc
 	a.versioning = versioningSvc
+	a.agents = coordinatorSvc
 	a.initErr = nil
 	a.mu.Unlock()
 
@@ -249,6 +257,7 @@ type services struct {
 	features     *features.Service
 	git          *gitx.Service
 	versioning   *versioning.Service
+	agents       *agent.Coordinator
 	logger       *slog.Logger
 }
 
@@ -262,14 +271,14 @@ func (a *App) appServices() (*services, error) {
 	if a.meta == nil || a.auth == nil || a.projects == nil || a.idea == nil ||
 		a.knowledge == nil || a.architecture == nil || a.design == nil || a.uiux == nil ||
 		a.debugx == nil || a.backend == nil || a.ai == nil || a.perms == nil || a.tasks == nil || a.features == nil ||
-		a.git == nil || a.versioning == nil {
+		a.git == nil || a.versioning == nil || a.agents == nil {
 		return nil, apperr.New(apperr.CodeAppInternal, "aplikasi belum diinisialisasi")
 	}
 	return &services{
 		meta: a.meta, auth: a.auth, projects: a.projects, idea: a.idea,
 		knowledge: a.knowledge, architecture: a.architecture, design: a.design, uiux: a.uiux,
 		debugx: a.debugx, backend: a.backend, ai: a.ai, perms: a.perms, tasks: a.tasks,
-		features: a.features, git: a.git, versioning: a.versioning, logger: a.logger,
+		features: a.features, git: a.git, versioning: a.versioning, agents: a.agents, logger: a.logger,
 	}, nil
 }
 
@@ -392,6 +401,13 @@ func (a *App) protectedGit(op string, fn func(ctx context.Context, svc *gitx.Ser
 func (a *App) protectedVersioning(op string, fn func(ctx context.Context, svc *versioning.Service) error) error {
 	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
 		return fn(ctx, s.versioning)
+	})
+}
+
+// protectedAgent menjalankan binding Task Coordinator / Coding Agent dengan auth guard.
+func (a *App) protectedAgent(op string, fn func(ctx context.Context, svc *agent.Coordinator) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.agents)
 	})
 }
 
@@ -2218,6 +2234,47 @@ func (a *App) SnapshotRestore(projectID, id string) (res versioning.RestoreResul
 	err = a.protectedVersioning("SnapshotRestore", func(ctx context.Context, svc *versioning.Service) error {
 		var e error
 		res, e = svc.RestoreSnapshot(ctx, projectID, id)
+		return e
+	})
+	return res, err
+}
+
+// --- Binding Native Agent & Task Coordinator (sesi 16) ---
+
+// AgentEnginesList mengembalikan engine agent terdaftar beserta capabilities jujur.
+func (a *App) AgentEnginesList() (res []agent.Capabilities, err error) {
+	err = a.protectedAgent("AgentEnginesList", func(ctx context.Context, svc *agent.Coordinator) error {
+		res = svc.Engines()
+		return nil
+	})
+	return res, err
+}
+
+// AgentTaskStart membuat task agent queued dan menjalankannya secara asynchronous.
+func (a *App) AgentTaskStart(projectID string, input agent.AgentTaskInput) (res tasks.Task, err error) {
+	err = a.protectedAgent("AgentTaskStart", func(ctx context.Context, svc *agent.Coordinator) error {
+		var e error
+		res, e = svc.StartAgentTask(ctx, projectID, input)
+		return e
+	})
+	return res, err
+}
+
+// AgentTaskEvents mengembalikan event task agent dengan seq > afterSeq.
+func (a *App) AgentTaskEvents(projectID, taskID string, afterSeq int) (res []tasks.TaskEvent, err error) {
+	err = a.protectedAgent("AgentTaskEvents", func(ctx context.Context, svc *agent.Coordinator) error {
+		var e error
+		res, e = svc.TaskEvents(ctx, projectID, taskID, afterSeq)
+		return e
+	})
+	return res, err
+}
+
+// GitTaskBranchCreate membuat & berpindah ke branch myflow/task-{taskID} dari working tree bersih.
+func (a *App) GitTaskBranchCreate(projectID, taskID string) (res gitx.Branch, err error) {
+	err = a.protectedGit("GitTaskBranchCreate", func(ctx context.Context, svc *gitx.Service) error {
+		var e error
+		res, e = svc.CreateTaskBranch(ctx, projectID, taskID)
 		return e
 	})
 	return res, err

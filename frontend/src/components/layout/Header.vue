@@ -70,6 +70,18 @@ async function onLogout() {
     <h1 class="min-w-0 truncate text-[15px] font-semibold text-mf-text">{{ pageTitle }}</h1>
 
     <div class="ml-auto flex items-center gap-1">
+      <RouterLink
+        v-if="hasProject"
+        to="/agent"
+        data-action="open-agent-console-header"
+        class="inline-flex h-8 w-8 items-center justify-center rounded-md text-mf-muted transition-colors hover:bg-mf-app hover:text-mf-text"
+        :class="route.name === 'agent' ? 'bg-mf-app text-mf-text' : ''"
+        :aria-label="t('agent.headerButton')"
+        :title="t('agent.headerButton')"
+      >
+        <i class="bx bx-bot text-lg" aria-hidden="true"></i>
+      </RouterLink>
+
       <button
         v-if="hasProject"
         type="button"

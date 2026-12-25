@@ -1,3 +1,60 @@
+export namespace agent {
+	
+	export class AgentTaskInput {
+	    instruction: string;
+	    permissionLevel: number;
+	    engineId: string;
+	    providerId: string;
+	    modelId: string;
+	    prepareBranch?: boolean;
+	    maxIterations?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AgentTaskInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.instruction = source["instruction"];
+	        this.permissionLevel = source["permissionLevel"];
+	        this.engineId = source["engineId"];
+	        this.providerId = source["providerId"];
+	        this.modelId = source["modelId"];
+	        this.prepareBranch = source["prepareBranch"];
+	        this.maxIterations = source["maxIterations"];
+	    }
+	}
+	export class Capabilities {
+	    engineId: string;
+	    displayName: string;
+	    streaming: boolean;
+	    toolEvents: boolean;
+	    fileChanges: boolean;
+	    terminal: boolean;
+	    git: boolean;
+	    available: boolean;
+	    unavailableReason?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Capabilities(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.engineId = source["engineId"];
+	        this.displayName = source["displayName"];
+	        this.streaming = source["streaming"];
+	        this.toolEvents = source["toolEvents"];
+	        this.fileChanges = source["fileChanges"];
+	        this.terminal = source["terminal"];
+	        this.git = source["git"];
+	        this.available = source["available"];
+	        this.unavailableReason = source["unavailableReason"];
+	    }
+	}
+
+}
+
 export namespace ai {
 	
 	export class Health {

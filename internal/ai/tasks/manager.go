@@ -138,6 +138,10 @@ func truncateRunes(s string, max int) string {
 
 func normalizeCreateInput(input CreateInput) (CreateInput, error) {
 	out := input
+	out.ID = strings.TrimSpace(input.ID)
+	if out.ID != "" && !validTaskIDChars(out.ID) {
+		return CreateInput{}, errInvalid("id", "ID task tidak valid.")
+	}
 	out.ProjectID = strings.TrimSpace(input.ProjectID)
 	out.Engine = strings.ToLower(strings.TrimSpace(input.Engine))
 	if out.Engine == "" {
@@ -401,7 +405,10 @@ func (m *Manager) createTask(ctx context.Context, input CreateInput) (Task, erro
 		return Task{}, err
 	}
 	now := db.NowUTC()
-	id := db.NewID()
+	id := clean.ID
+	if id == "" {
+		id = db.NewID()
+	}
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, db.MapError(err)
