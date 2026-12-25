@@ -29,6 +29,7 @@ type job struct {
 	doneOnce     sync.Once
 	mu           sync.Mutex
 	cancelled    bool
+	started      bool
 	shuttingDown bool
 	cancel       context.CancelFunc
 	resultErr    error
@@ -39,13 +40,21 @@ func (j *job) finish() {
 }
 
 func (j *job) markCancelled() {
-	j.mu.Lock()
-	j.cancelled = true
-	cancel := j.cancel
-	j.mu.Unlock()
+	_, cancel := j.beginCancel()
 	if cancel != nil {
 		cancel()
 	}
+}
+
+// beginCancel menandai job dibatalkan dan melaporkan apakah worker sudah
+// memulai eksekusi (started) beserta cancel func bila ada.
+func (j *job) beginCancel() (started bool, cancel context.CancelFunc) {
+	j.mu.Lock()
+	j.cancelled = true
+	started = j.started
+	cancel = j.cancel
+	j.mu.Unlock()
+	return started, cancel
 }
 
 func (j *job) isCancelled() bool {
@@ -61,6 +70,7 @@ func (j *job) setCancel(cancel context.CancelFunc) bool {
 		return false
 	}
 	j.cancel = cancel
+	j.started = true
 	return true
 }
 
@@ -87,24 +97,36 @@ func (m *Manager) submit(ctx context.Context, input CreateInput, runner jobRunne
 		return nil, Task{}, err
 	}
 	j := &job{task: task, runner: runner, done: make(chan struct{})}
+
+	// Seluruh keputusan mulai-worker + wg.Add berada di bawah m.mu yang sama
+	// dengan Shutdown, sehingga tidak ada Add yang berbarengan dengan Wait.
 	m.mu.Lock()
 	if m.shuttingDown.Load() {
 		m.mu.Unlock()
+		summary := "Task dibatalkan karena aplikasi ditutup."
+		errPayload := map[string]any{"code": apperr.CodeAITaskCancelled, "message": summary}
+		_, _ = m.transition(context.Background(), task.ProjectID, task.ID, StatusCancelled,
+			transitionOpts{Details: map[string]any{"reason": "shutdown"}, FinalSummary: &summary, ErrorPayload: errPayload})
+		j.setResultErr(apperr.New(apperr.CodeAITaskCancelled, summary))
+		j.finish()
 		return nil, Task{}, apperr.New(apperr.CodeAITaskState, "Aplikasi sedang ditutup.")
 	}
+	q, ok := m.queues[task.ProjectID]
+	if !ok {
+		q = &projectQueue{}
+		m.queues[task.ProjectID] = q
+	}
 	m.jobs[task.ID] = j
-	m.mu.Unlock()
-
-	q := m.queueFor(task.ProjectID)
 	q.mu.Lock()
 	q.pending = append(q.pending, j)
 	start := !q.running
 	if start {
 		q.running = true
+		m.wg.Add(1)
 	}
 	q.mu.Unlock()
+	m.mu.Unlock()
 	if start {
-		m.wg.Add(1)
 		go m.worker(task.ProjectID, q)
 	}
 	return j, task, nil

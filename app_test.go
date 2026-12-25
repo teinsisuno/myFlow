@@ -1681,7 +1681,7 @@ func TestTaskPermissionBindingsRequireAuth(t *testing.T) {
 		{"TaskGet", func() error { _, err := app.TaskGet("p", "id"); return err }},
 		{"TaskCancel", func() error { _, err := app.TaskCancel("p", "id"); return err }},
 		{"ApprovalsPendingList", func() error { _, err := app.ApprovalsPendingList("p"); return err }},
-		{"ApprovalDecide", func() error { _, err := app.ApprovalDecide("id", true, ""); return err }},
+		{"ApprovalDecide", func() error { _, err := app.ApprovalDecide("p", "id", true, ""); return err }},
 		{"ApprovalsHistoryList", func() error { _, err := app.ApprovalsHistoryList("p", permissions.ApprovalFilter{}); return err }},
 		{"AgentPolicyGet", func() error { _, err := app.AgentPolicyGet("p"); return err }},
 		{"AgentPolicySet", func() error {
@@ -1756,7 +1756,7 @@ func TestTaskPermissionBindingsFlow(t *testing.T) {
 	if len(pending) != 1 {
 		t.Fatalf("ApprovalsPendingList = %+v, %v", pending, err)
 	}
-	decided, err := app.ApprovalDecide(pending[0].ID, true, "disetujui uji")
+	decided, err := app.ApprovalDecide(pID, pending[0].ID, true, "disetujui uji")
 	if err != nil || decided.Status != permissions.StatusApproved || decided.DecidedNote != "disetujui uji" {
 		t.Fatalf("ApprovalDecide = %+v, %v", decided, err)
 	}
@@ -1764,7 +1764,7 @@ func TestTaskPermissionBindingsFlow(t *testing.T) {
 	if !dec.Allowed || dec.ApprovalID != pending[0].ID {
 		t.Errorf("Authorize setelah approve = %+v", dec)
 	}
-	if _, err := app.ApprovalDecide(pending[0].ID, false, ""); err == nil {
+	if _, err := app.ApprovalDecide(pID, pending[0].ID, false, ""); err == nil {
 		t.Fatal("ApprovalDecide ulang harus ditolak")
 	} else {
 		requireCode(t, err, apperr.CodePermApprovalInvalid)

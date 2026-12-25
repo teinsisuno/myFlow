@@ -144,16 +144,24 @@ func matchAllowlist(command string, entries []string) bool {
 }
 
 // actionCommand mengambil perintah terminal dari Target atau Params["command"].
-func actionCommand(action Action) string {
-	if v := strings.TrimSpace(action.Target); v != "" {
-		return v
-	}
+// Bila keduanya terisi tetapi berbeda, konsistensi=false (diperlakukan tidak
+// aman/allowlisted) agar eksekutor tidak dapat memakai field yang tidak dicek.
+func actionCommand(action Action) (command string, consistent bool) {
+	target := strings.TrimSpace(action.Target)
+	var param string
 	if action.Params != nil {
 		if s, ok := action.Params["command"].(string); ok {
-			return strings.TrimSpace(s)
+			param = strings.TrimSpace(s)
 		}
 	}
-	return ""
+	switch {
+	case target != "" && param != "" && target != param:
+		return target, false
+	case target != "":
+		return target, true
+	default:
+		return param, true
+	}
 }
 
 // Classification adalah hasil klasifikasi satu Action sebelum policy.
@@ -201,9 +209,9 @@ func classifyAction(action Action, allowlist []string) Classification {
 		return cls
 	}
 	if requiresAllowlist {
-		cmd := actionCommand(action)
+		cmd, consistent := actionCommand(action)
 		cls.Command = cmd
-		cls.SafeCommand = isSafeCommand(cmd)
+		cls.SafeCommand = consistent && isSafeCommand(cmd)
 		cls.Allowlisted = cls.SafeCommand && matchAllowlist(cmd, allowlist)
 		if cls.Allowlisted {
 			cls.Level = L3_EXECUTE

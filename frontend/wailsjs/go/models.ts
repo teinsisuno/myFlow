@@ -1919,6 +1919,7 @@ export namespace permissions {
 	export class ApprovalFilter {
 	    status: string;
 	    limit: number;
+	    excludePending?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ApprovalFilter(source);
@@ -1928,6 +1929,7 @@ export namespace permissions {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.status = source["status"];
 	        this.limit = source["limit"];
+	        this.excludePending = source["excludePending"];
 	    }
 	}
 	export class Policy {

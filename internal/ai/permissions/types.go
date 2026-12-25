@@ -80,6 +80,7 @@ type Approval struct {
 
 // ApprovalFilter membatasi daftar approval riwayat.
 type ApprovalFilter struct {
-	Status string `json:"status"`
-	Limit  int    `json:"limit"`
+	Status         string `json:"status"`
+	Limit          int    `json:"limit"`
+	ExcludePending bool   `json:"excludePending,omitempty"`
 }

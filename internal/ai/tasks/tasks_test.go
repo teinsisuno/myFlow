@@ -951,3 +951,146 @@ func TestShutdownMarksRunningInterrupted(t *testing.T) {
 		t.Errorf("status setelah Shutdown = %s, want interrupted", detail.Task.Status)
 	}
 }
+
+func TestRunAssistantTaskQueuedCancelReturnsCancelled(t *testing.T) {
+	mgr, _, projectID, _, _ := newTestManager(t)
+	ctx := context.Background()
+	blockStarted := make(chan struct{}, 1)
+	_, _, err := mgr.submit(ctx, createInput(projectID, "blocker", "blocker"), func(runCtx context.Context, task Task, hooks *taskHooks) (string, error) {
+		blockStarted <- struct{}{}
+		<-runCtx.Done()
+		return "", runCtx.Err()
+	})
+	if err != nil {
+		t.Fatalf("submit blocker: %v", err)
+	}
+	<-blockStarted
+
+	resultCh := make(chan struct {
+		res *AssistantResult
+		err error
+	}, 1)
+	go func() {
+		res, err := mgr.RunAssistantTask(ctx, TaskSpec{
+			ProjectID: projectID, Type: "queued_task", Instruction: "Menunggu di antrian",
+		})
+		resultCh <- struct {
+			res *AssistantResult
+			err error
+		}{res, err}
+	}()
+	var queuedID string
+	for i := 0; i < 100; i++ {
+		list, _ := mgr.ListTasks(ctx, projectID, TaskFilter{Status: StatusQueued})
+		if len(list) == 1 {
+			queuedID = list[0].ID
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if queuedID == "" {
+		t.Fatal("task assistant tidak masuk antrian queued")
+	}
+	// Batalkan task queued dari luar; RunAssistantTask harus menerima error cancelled
+	// (bukan 'selesai tanpa hasil' / error provider).
+	// Hentikan blocker lebih dulu agar test bisa selesai setelah cancel.
+	if _, err := mgr.CancelTask(ctx, projectID, queuedID); err != nil {
+		t.Fatalf("CancelTask queued: %v", err)
+	}
+	out := <-resultCh
+	if out.err == nil {
+		t.Fatalf("RunAssistantTask queued cancel harus error, dapat res=%+v", out.res)
+	}
+	requireCode(t, out.err, apperr.CodeAITaskCancelled)
+
+	// Bersihkan blocker.
+	if running, _ := mgr.ListTasks(ctx, projectID, TaskFilter{Status: StatusRunning}); len(running) == 1 {
+		_, _ = mgr.CancelTask(ctx, projectID, running[0].ID)
+	}
+}
+
+func TestRunAssistantTaskRunningCancelReturnsCancelled(t *testing.T) {
+	mgr, d, projectID, _, aiSvc := newTestManager(t)
+	ctx := context.Background()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		if flusher != nil {
+			flusher.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	prov, model := setupAssistantProvider(t, d, aiSvc, projectID, srv.URL)
+
+	type outcome struct {
+		res *AssistantResult
+		err error
+	}
+	ch := make(chan outcome, 1)
+	go func() {
+		res, err := mgr.RunAssistantTask(ctx, TaskSpec{
+			ProjectID: projectID, Type: "slow_task", Instruction: "Lambat",
+			ProviderID: prov.ID, ModelID: model.ID, SchemaName: "requirement_draft",
+		})
+		ch <- outcome{res, err}
+	}()
+	var runningID string
+	for i := 0; i < 200; i++ {
+		list, _ := mgr.ListTasks(ctx, projectID, TaskFilter{Status: StatusRunning})
+		if len(list) == 1 {
+			runningID = list[0].ID
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if runningID == "" {
+		t.Fatal("task assistant tidak masuk running")
+	}
+	if _, err := mgr.CancelTask(ctx, projectID, runningID); err != nil {
+		t.Fatalf("CancelTask running: %v", err)
+	}
+	select {
+	case out := <-ch:
+		if out.err == nil {
+			t.Fatalf("running cancel harus error cancelled, dapat res=%+v", out.res)
+		}
+		requireCode(t, out.err, apperr.CodeAITaskCancelled)
+	case <-time.After(3 * time.Second):
+		t.Fatal("RunAssistantTask tidak kembali setelah cancel")
+	}
+}
+
+func TestShutdownCancelsQueuedJobsInDB(t *testing.T) {
+	mgr, _, projectID, _, _ := newTestManager(t)
+	ctx := context.Background()
+	started := make(chan struct{}, 1)
+	_, _, err := mgr.submit(ctx, createInput(projectID, "long", "long"), func(runCtx context.Context, task Task, hooks *taskHooks) (string, error) {
+		started <- struct{}{}
+		<-runCtx.Done()
+		return "", runCtx.Err()
+	})
+	if err != nil {
+		t.Fatalf("submit long: %v", err)
+	}
+	<-started
+	_, queued, err := mgr.submit(ctx, createInput(projectID, "queued", "queued"), func(runCtx context.Context, task Task, hooks *taskHooks) (string, error) {
+		t.Error("queued job tidak boleh dijalankan saat shutdown")
+		return "x", nil
+	})
+	if err != nil {
+		t.Fatalf("submit queued: %v", err)
+	}
+	sctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := mgr.Shutdown(sctx); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	detail, err := mgr.GetTask(ctx, projectID, queued.ID)
+	if err != nil {
+		t.Fatalf("GetTask queued: %v", err)
+	}
+	if detail.Task.Status != StatusCancelled {
+		t.Errorf("queued saat shutdown = %s, want cancelled", detail.Task.Status)
+	}
+}

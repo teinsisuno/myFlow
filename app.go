@@ -1735,11 +1735,12 @@ func (a *App) ApprovalsPendingList(projectID string) (res []permissions.Approval
 	return res, err
 }
 
-// ApprovalDecide menyetujui/menolak approval pending (sekali pakai, tercatat di audit).
-func (a *App) ApprovalDecide(approvalID string, approve bool, note string) (res permissions.Approval, err error) {
+// ApprovalDecide menyetujui/menolak approval pending milik proyek (sekali pakai,
+// tercatat di audit). Approval proyek lain ditolak MF-DB-404.
+func (a *App) ApprovalDecide(projectID, approvalID string, approve bool, note string) (res permissions.Approval, err error) {
 	err = a.protectedPermissions("ApprovalDecide", func(ctx context.Context, svc *permissions.Engine) error {
 		var e error
-		res, e = svc.Decide(ctx, approvalID, approve, note)
+		res, e = svc.DecideInProject(ctx, projectID, approvalID, approve, note)
 		return e
 	})
 	return res, err

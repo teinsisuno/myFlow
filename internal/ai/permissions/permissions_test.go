@@ -632,3 +632,117 @@ func TestWaitersCleanedAndEmitterPanicSafe(t *testing.T) {
 		t.Errorf("waiters tersisa %d, want 0", waiters)
 	}
 }
+
+func TestDecideInProjectScoping(t *testing.T) {
+	e, d, projectID := newTestEngine(t)
+	ctx := context.Background()
+	now := db.NowUTC()
+	if _, err := d.ExecContext(ctx, `INSERT INTO projects(id, name, description, status, created_at, updated_at) VALUES ('proj-2', 'P2', '', 'active', ?, ?)`, now, now); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().UTC().Add(10 * time.Minute).Format(time.RFC3339)
+	if _, err := d.ExecContext(ctx, `
+		INSERT INTO approvals(id, project_id, action_type, action_hash, payload_json, risk, status, requested_at, expires_at)
+		VALUES ('ap-p1', ?, 'fs.delete', 'h', '{}', 'high', 'pending', ?, ?)`,
+		projectID, now, future); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.DecideInProject(ctx, "proj-2", "ap-p1", true, ""); err == nil {
+		t.Fatal("approval proyek lain tidak boleh diputuskan dari proyek berbeda")
+	} else {
+		requireCode(t, err, apperr.CodeDBNotFound)
+	}
+	if _, err := e.DecideInProject(ctx, "", "ap-p1", true, ""); err == nil {
+		t.Fatal("projectID kosong harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodeDBNotFound)
+	}
+	if _, err := e.DecideInProject(ctx, projectID, "tidak-ada", true, ""); err == nil {
+		t.Fatal("approval tidak ada harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodeDBNotFound)
+	}
+	got, err := e.DecideInProject(ctx, projectID, "ap-p1", true, "ok")
+	if err != nil || got.Status != StatusApproved {
+		t.Fatalf("DecideInProject proyek benar = %+v, %v", got, err)
+	}
+}
+
+func TestCommandMismatchExcludePendingAndExpiredDecideEvent(t *testing.T) {
+	e, d, projectID := newTestEngine(t)
+	ctx := context.Background()
+	if _, err := e.SetAllowlist(ctx, projectID, []string{"npm test:*"}); err != nil {
+		t.Fatalf("SetAllowlist: %v", err)
+	}
+	// Target aman tetapi params.command berbeda → tidak boleh allowlisted.
+	cls, err := e.Classify(ctx, Action{
+		Type: "terminal.exec", ProjectID: projectID, Target: "npm test",
+		Params: map[string]any{"command": "rm -rf /"},
+	})
+	if err != nil {
+		t.Fatalf("Classify mismatch: %v", err)
+	}
+	if cls.Level != L4_PROTECTED || cls.Allowlisted || cls.SafeCommand {
+		t.Errorf("command mismatch harus L4 tidak allowlisted: %+v", cls)
+	}
+	// Bila keduanya sama, tetap allowlisted.
+	cls, _ = e.Classify(ctx, Action{
+		Type: "terminal.exec", ProjectID: projectID, Target: "npm test",
+		Params: map[string]any{"command": "npm test"},
+	})
+	if cls.Level != L3_EXECUTE || !cls.Allowlisted {
+		t.Errorf("command sama harus L3 allowlisted: %+v", cls)
+	}
+
+	// ExcludePending tidak memasukkan approval pending.
+	now := time.Now().UTC()
+	future := now.Add(10 * time.Minute).Format(time.RFC3339)
+	past := now.Add(-time.Minute).Format(time.RFC3339)
+	for _, row := range []struct{ id, status, exp string }{
+		{"ap-pending", "pending", future},
+		{"ap-approved", "approved", future},
+		{"ap-expired", "pending", past},
+	} {
+		if _, err := d.ExecContext(ctx, `
+			INSERT INTO approvals(id, project_id, action_type, action_hash, payload_json, risk, status, requested_at, expires_at)
+			VALUES (?, ?, 'fs.delete', 'h', '{}', 'high', ?, ?, ?)`,
+			row.id, projectID, row.status, now.Format(time.RFC3339), row.exp); err != nil {
+			t.Fatalf("seed %s: %v", row.id, err)
+		}
+	}
+	history, err := e.ListApprovals(ctx, projectID, ApprovalFilter{ExcludePending: true, Limit: 50})
+	if err != nil {
+		t.Fatalf("ListApprovals exclude pending: %v", err)
+	}
+	if len(history) != 1 || history[0].ID != "ap-approved" {
+		t.Errorf("history exclude pending = %+v, want hanya ap-approved", history)
+	}
+
+	// Decide pada approval yang kedaluwarsa mengirim event approval:update.
+	events := make(chan string, 8)
+	e.SetEmitter(func(event string, _ ...any) {
+		select {
+		case events <- event:
+		default:
+		}
+	})
+	if _, err := e.Decide(ctx, "ap-expired", true, ""); err == nil {
+		t.Fatal("Decide approval expired harus error")
+	} else {
+		requireCode(t, err, apperr.CodePermApprovalExpired)
+	}
+	seenUpdate := false
+	for len(events) > 0 {
+		if <-events == "approval:update" {
+			seenUpdate = true
+		}
+	}
+	if !seenUpdate {
+		t.Error("Decide approval expired harus memancarkan approval:update")
+	}
+	var status string
+	_ = d.QueryRowContext(ctx, `SELECT status FROM approvals WHERE id = 'ap-expired'`).Scan(&status)
+	if status != StatusExpired {
+		t.Errorf("status ap-expired = %q, want expired", status)
+	}
+}

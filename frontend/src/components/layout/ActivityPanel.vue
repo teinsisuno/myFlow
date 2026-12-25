@@ -165,6 +165,8 @@ function onKeydown(event: KeyboardEvent) {
 watch(
   activeProjectId,
   (id) => {
+    approvalConfirm.value = null
+    approvalNote.value = ''
     if (id !== tasksStore.currentProjectId) void tasksStore.loadProject(id)
   },
   { immediate: true },

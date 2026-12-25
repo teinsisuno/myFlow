@@ -370,6 +370,16 @@ func (e *Engine) requestApproval(ctx context.Context, action Action, cls Classif
 		taskParam = action.TaskID
 	}
 
+	// Daftarkan waiter SEBELUM baris approval di-commit agar keputusan yang
+	// masuk tepat setelah commit tidak hilang (wakeWaiter selalu menemukan ch).
+	ch := e.acquireWaiter(id)
+	committed := false
+	defer func() {
+		if !committed {
+			e.removeWaiter(id, ch)
+		}
+	}()
+
 	tx, err := e.db.BeginTx(ctx, nil)
 	if err != nil {
 		ae := apperr.From(db.MapError(err))
@@ -403,13 +413,13 @@ func (e *Engine) requestApproval(ctx context.Context, action Action, cls Classif
 		ae := apperr.From(db.MapError(err))
 		return Decision{Reason: ae.Message, Error: ae}
 	}
+	committed = true
 
 	row := approvalRow{
 		ID: id, ProjectID: action.ProjectID, TaskID: action.TaskID,
 		ActionType: action.Type, ActionHash: hash, PayloadJSON: string(payload),
 		Risk: risk, Status: StatusPending, RequestedAt: formatTS(now), ExpiresAt: formatTS(expires),
 	}
-	ch := e.acquireWaiter(id)
 	e.emitEvent("approval:new", makeApprovalDTO(row, action, cls.Level))
 
 	timer := time.NewTimer(ttl)
@@ -420,7 +430,7 @@ func (e *Engine) requestApproval(ctx context.Context, action Action, cls Classif
 		return e.evaluateAfterWait(ctx, action, hash, id, false)
 	case <-ctx.Done():
 		e.removeWaiter(id, ch)
-		e.expireIfPending(id)
+		e.expireForCancel(id)
 		return e.evaluateAfterWait(context.Background(), action, hash, id, true)
 	case <-timer.C:
 		e.removeWaiter(id, ch)
@@ -472,6 +482,17 @@ func (e *Engine) evaluateAfterWait(ctx context.Context, action Action, expectedH
 }
 
 func (e *Engine) expireIfPending(id string) {
+	e.expireApproval(id, false, "")
+}
+
+// expireForCancel meng-expire approval yang masih pending ATAU baru saja
+// approved saat pemanggil Authorize dibatalkan, agar tidak ada approval
+// tersisa yang dapat dipakai untuk pemanggil yang sudah dibatalkan.
+func (e *Engine) expireForCancel(id string) {
+	e.expireApproval(id, true, "cancel")
+}
+
+func (e *Engine) expireApproval(id string, includeApproved bool, during string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	now := e.now()
@@ -482,18 +503,26 @@ func (e *Engine) expireIfPending(id string) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	row, err := scanApprovalRow(tx.QueryRowContext(ctx, `SELECT `+approvalColumns+` FROM approvals WHERE id = ?`, id))
-	if err != nil || row.Status != StatusPending {
+	if err != nil {
+		return
+	}
+	allowed := row.Status == StatusPending || (includeApproved && row.Status == StatusApproved)
+	if !allowed {
 		return
 	}
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE approvals SET status = ?, decided_at = ? WHERE id = ? AND status = ?`,
-		StatusExpired, nowStr, id, StatusPending); err != nil {
+		StatusExpired, nowStr, id, row.Status); err != nil {
 		return
+	}
+	details := map[string]any{"action_type": row.ActionType, "previous_status": row.Status}
+	if during != "" {
+		details["during"] = during
 	}
 	if err := audit.Log(ctx, tx, audit.Entry{
 		ProjectID: row.ProjectID, Action: actionApprovalExpire,
 		EntityType: "approval", EntityID: id,
-		Details: map[string]any{"action_type": row.ActionType},
+		Details: details,
 	}); err != nil {
 		return
 	}
@@ -505,6 +534,25 @@ func (e *Engine) expireIfPending(id string) {
 	row.Status = StatusExpired
 	row.DecidedAt = nowStr
 	e.emitEvent("approval:update", e.approvalDTO(row, allow))
+}
+
+// DecideInProject memastikan approval milik proyek yang diminta sebelum
+// memutuskan (mencegah approval proyek lain disetujui dari proyek berbeda).
+func (e *Engine) DecideInProject(ctx context.Context, projectID, approvalID string, approve bool, note string) (Approval, error) {
+	projectID = strings.TrimSpace(projectID)
+	approvalID = strings.TrimSpace(approvalID)
+	if projectID == "" || approvalID == "" {
+		return Approval{}, apperr.New(apperr.CodeDBNotFound, "Approval tidak ditemukan.")
+	}
+	var pid string
+	err := e.db.QueryRowContext(ctx, `SELECT project_id FROM approvals WHERE id = ?`, approvalID).Scan(&pid)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && pid != projectID) {
+		return Approval{}, apperr.New(apperr.CodeDBNotFound, "Approval tidak ditemukan.")
+	}
+	if err != nil {
+		return Approval{}, db.MapError(err)
+	}
+	return e.Decide(ctx, approvalID, approve, note)
 }
 
 // Decide memutuskan approval pending (approve/deny). Hanya berlaku untuk
@@ -542,6 +590,7 @@ func (e *Engine) Decide(ctx context.Context, approvalID string, approve bool, no
 	nowStr := formatTS(now)
 	exp, perr := time.Parse(time.RFC3339, row.ExpiresAt)
 	if perr != nil || !now.Before(exp) {
+		committed := false
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE approvals SET status = ?, decided_at = ? WHERE id = ? AND status = ?`,
 			StatusExpired, nowStr, approvalID, StatusPending); err == nil {
@@ -549,11 +598,17 @@ func (e *Engine) Decide(ctx context.Context, approvalID string, approve bool, no
 				ProjectID: row.ProjectID, Action: actionApprovalExpire,
 				EntityType: "approval", EntityID: approvalID,
 				Details: map[string]any{"action_type": row.ActionType, "during": "decide"},
-			}); aerr == nil {
-				_ = tx.Commit()
+			}); aerr == nil && tx.Commit() == nil {
+				committed = true
 			}
 		}
 		e.wakeWaiter(approvalID)
+		if committed {
+			row.Status = StatusExpired
+			row.DecidedAt = nowStr
+			allow, _ := e.effectiveAllowlist(ctx, row.ProjectID)
+			e.emitEvent("approval:update", e.approvalDTO(row, allow))
+		}
 		return Approval{}, apperr.New(apperr.CodePermApprovalExpired, "Approval sudah kedaluwarsa.")
 	}
 
@@ -947,6 +1002,9 @@ func (e *Engine) ListApprovals(ctx context.Context, projectID string, filter App
 	if status != "" {
 		query += ` AND status = ?`
 		args = append(args, status)
+	} else if filter.ExcludePending {
+		query += ` AND status <> ?`
+		args = append(args, StatusPending)
 	}
 	query += ` ORDER BY requested_at DESC, id DESC LIMIT ?`
 	args = append(args, limit)

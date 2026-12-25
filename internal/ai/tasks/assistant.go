@@ -141,11 +141,11 @@ func (m *Manager) RunAssistantTask(ctx context.Context, spec TaskSpec) (*Assista
 	if capturedResult != nil {
 		return capturedResult, nil
 	}
-	if capturedErr != nil {
-		return nil, capturedErr
-	}
 	if err := j.getResultErr(); err != nil {
 		return nil, err
+	}
+	if capturedErr != nil {
+		return nil, capturedErr
 	}
 	return nil, apperr.New(apperr.CodeAITaskState, "Task AI selesai tanpa hasil.")
 }

@@ -64,7 +64,7 @@ export function ApiEndpointsUnlock(arg1:string,arg2:string):Promise<backend.Endp
 
 export function ApiEndpointsUpdate(arg1:string,arg2:string,arg3:backend.EndpointInput):Promise<backend.Endpoint>;
 
-export function ApprovalDecide(arg1:string,arg2:boolean,arg3:string):Promise<permissions.Approval>;
+export function ApprovalDecide(arg1:string,arg2:string,arg3:boolean,arg4:string):Promise<permissions.Approval>;
 
 export function ApprovalsHistoryList(arg1:string,arg2:permissions.ApprovalFilter):Promise<Array<permissions.Approval>>;
 

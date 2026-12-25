@@ -292,7 +292,7 @@ describe('ActivityPanel data nyata (sesi 13)', () => {
     await dialog.find('[data-action="approval-confirm"]').trigger('click')
     await flushPromises()
 
-    expect(ApprovalDecide).toHaveBeenCalledWith('a1', true, 'hapus boleh')
+    expect(ApprovalDecide).toHaveBeenCalledWith('p1', 'a1', true, 'hapus boleh')
     expect(wrapper.find('[data-approval-id="a1"]').exists()).toBe(false)
     expect(wrapper.find('[data-approval-history-id="a1"]').text()).toContain(id.activity.approvalApproved)
   })
@@ -314,7 +314,7 @@ describe('ActivityPanel data nyata (sesi 13)', () => {
     await dialog.find('[data-action="approval-confirm"]').trigger('click')
     await flushPromises()
 
-    expect(ApprovalDecide).toHaveBeenCalledWith('a1', false, '')
+    expect(ApprovalDecide).toHaveBeenCalledWith('p1', 'a1', false, '')
   })
 
   it('error pemuatan menampilkan pesan jujur dan tombol Coba lagi memuat ulang', async () => {
@@ -328,5 +328,21 @@ describe('ActivityPanel data nyata (sesi 13)', () => {
     await wrapper.find('[data-action="activity-retry"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-task-id="t1"]').text()).toContain('Pulih')
+  })
+
+  it('dialog konfirmasi approval ditutup saat proyek aktif berganti', async () => {
+    vi.mocked(TasksList).mockResolvedValue([makeTask('t1', 'waiting_approval', 'Hapus file')])
+    vi.mocked(ApprovalsPendingList).mockResolvedValue([makeApproval('a1', 'pending')])
+    const { wrapper, projectStore } = await openPanelWithProject()
+    await wrapper.findAll('[role="tab"]')[1].trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-approval-id="a1"] [data-action="approval-approve"]').trigger('click')
+    expect(wrapper.find('[data-action="approval-confirm"]').exists()).toBe(true)
+
+    projectStore.projects = [...projectStore.projects, { ...makeProject(), id: 'p2', name: 'Proyek Lain' } as unknown as projects.Project]
+    projectStore.activeProjectId = 'p2'
+    await flushPromises()
+    expect(wrapper.find('[data-action="approval-confirm"]').exists()).toBe(false)
+    expect(ApprovalDecide).not.toHaveBeenCalled()
   })
 })

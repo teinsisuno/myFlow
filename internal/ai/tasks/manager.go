@@ -710,32 +710,43 @@ func (m *Manager) CancelTask(ctx context.Context, projectID, taskID string) (Tas
 	cancelErrPayload := map[string]any{
 		"code": apperr.CodeAITaskCancelled, "message": "Task dibatalkan oleh pengguna.",
 	}
-	if task.Status == StatusQueued {
-		if j != nil {
-			j.markCancelled()
-		}
-		if _, err := m.transition(ctx, projectID, taskID, StatusCancelled, transitionOpts{
-			Details: map[string]any{"reason": "cancel"}, ErrorPayload: cancelErrPayload,
-		}); err != nil {
-			return Task{}, err
-		}
-		if j != nil {
-			j.finish()
-			m.removeJob(taskID)
-		}
-		m.auditCancel(ctx, projectID, taskID, task.Status)
-		return m.getTaskRow(ctx, projectID, taskID)
-	}
-	if j != nil {
-		j.markCancelled()
+	cancelSummary := "Task dibatalkan oleh pengguna."
+	waitJob := func(j *job) error {
 		select {
 		case <-j.done:
+			return nil
 		case <-ctx.Done():
-			return Task{}, apperr.New(apperr.CodeAITaskCancelled, "Menunggu pembatalan task melewati batas waktu.")
+			return apperr.New(apperr.CodeAITaskCancelled, "Menunggu pembatalan task melewati batas waktu.")
+		}
+	}
+
+	if j != nil {
+		started, cancel := j.beginCancel()
+		if cancel != nil {
+			cancel()
+		}
+		if started {
+			if err := waitJob(j); err != nil {
+				return Task{}, err
+			}
+		} else {
+			// Job belum diambil worker: transisi queued → cancelled langsung.
+			if _, err := m.transition(ctx, projectID, taskID, StatusCancelled, transitionOpts{
+				Details: map[string]any{"reason": "cancel"}, FinalSummary: &cancelSummary, ErrorPayload: cancelErrPayload,
+			}); err != nil {
+				// Jika ternyata worker sudah memulai (race), tunggu worker selesai.
+				if werr := waitJob(j); werr != nil {
+					return Task{}, err
+				}
+			} else {
+				j.setResultErr(apperr.New(apperr.CodeAITaskCancelled, cancelSummary))
+				m.removeJob(taskID)
+				j.finish()
+			}
 		}
 	} else {
 		if _, err := m.transition(ctx, projectID, taskID, StatusCancelled, transitionOpts{
-			Details: map[string]any{"reason": "cancel"}, ErrorPayload: cancelErrPayload,
+			Details: map[string]any{"reason": "cancel"}, FinalSummary: &cancelSummary, ErrorPayload: cancelErrPayload,
 		}); err != nil {
 			return Task{}, err
 		}
@@ -744,11 +755,11 @@ func (m *Manager) CancelTask(ctx context.Context, projectID, taskID string) (Tas
 	if err != nil {
 		return Task{}, err
 	}
-	m.auditCancel(ctx, projectID, taskID, task.Status)
 	if updated.Status != StatusCancelled {
 		return updated, apperr.Newf(apperr.CodeAITaskState,
 			"Task sudah berstatus %s sebelum dibatalkan.", updated.Status).WithDetail("status", updated.Status)
 	}
+	m.auditCancel(ctx, projectID, taskID, task.Status)
 	return updated, nil
 }
 
@@ -784,8 +795,8 @@ func (m *Manager) removeJob(taskID string) {
 // Shutdown menghentikan task aktif (menjadi interrupted) dan menunggu worker
 // selesai sebelum database ditutup.
 func (m *Manager) Shutdown(ctx context.Context) error {
-	m.shuttingDown.Store(true)
 	m.mu.Lock()
+	m.shuttingDown.Store(true)
 	jobs := make([]*job, 0, len(m.jobs))
 	for _, j := range m.jobs {
 		jobs = append(jobs, j)
@@ -794,17 +805,34 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	for _, j := range jobs {
 		j.mu.Lock()
 		j.shuttingDown = true
+		started := j.started || j.cancel != nil
 		cancel := j.cancel
-		started := cancel != nil
 		if !started {
 			j.cancelled = true
 		}
 		j.mu.Unlock()
 		if started {
-			cancel()
-		} else {
-			j.finish()
+			if cancel != nil {
+				cancel()
+			}
+			continue
 		}
+		// Job queued yang belum mulai tidak akan pernah dijalankan setelah
+		// shutdown: tandai cancelled di DB agar tidak menggantung selamanya.
+		summary := "Task dibatalkan karena aplikasi ditutup."
+		errPayload := map[string]any{"code": apperr.CodeAITaskCancelled, "message": summary}
+		bctx, bcancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_, terr := m.transition(bctx, j.task.ProjectID, j.task.ID, StatusCancelled, transitionOpts{
+			Details: map[string]any{"reason": "shutdown"}, FinalSummary: &summary, ErrorPayload: errPayload,
+		})
+		bcancel()
+		if terr != nil {
+			j.setResultErr(terr)
+		} else {
+			j.setResultErr(apperr.New(apperr.CodeAITaskCancelled, summary))
+		}
+		m.removeJob(j.task.ID)
+		j.finish()
 	}
 	done := make(chan struct{})
 	go func() {

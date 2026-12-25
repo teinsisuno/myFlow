@@ -117,7 +117,7 @@ describe('useTasksStore', () => {
     await store.loadProject('p1')
     expect(TasksList).toHaveBeenCalledWith('p1', expect.objectContaining({ limit: 100 }))
     expect(ApprovalsPendingList).toHaveBeenCalledWith('p1')
-    expect(ApprovalsHistoryList).toHaveBeenCalledWith('p1', expect.objectContaining({ limit: 50 }))
+    expect(ApprovalsHistoryList).toHaveBeenCalledWith('p1', expect.objectContaining({ limit: 50, excludePending: true }))
     expect(store.loaded).toBe(true)
     expect(store.tasks).toHaveLength(3)
     expect(store.pendingApprovals).toHaveLength(1)
@@ -206,7 +206,7 @@ describe('useTasksStore', () => {
 
     const ok = await store.decideApproval('a1', true, 'ok')
     expect(ok).toBe(true)
-    expect(ApprovalDecide).toHaveBeenCalledWith('a1', true, 'ok')
+    expect(ApprovalDecide).toHaveBeenCalledWith('p1', 'a1', true, 'ok')
     expect(store.pendingApprovals).toHaveLength(0)
     expect(store.approvalHistory[0].status).toBe('approved')
 
@@ -260,5 +260,84 @@ describe('useTasksStore', () => {
     expect(store.allowlist).toEqual([])
     expect(AgentPolicyGet).not.toHaveBeenCalled()
     expect(TerminalAllowlistGet).not.toHaveBeenCalled()
+  })
+
+  it('loadProject ke proyek lain mengosongkan state proyek lama, termasuk saat gagal', async () => {
+    vi.mocked(TasksList).mockResolvedValueOnce([task('t1', 'running')])
+    vi.mocked(ApprovalsPendingList).mockResolvedValueOnce([approval('a1', 'pending')])
+    const store = useTasksStore()
+    await store.loadProject('p1')
+    expect(store.badgeCount).toBe(2)
+
+    vi.mocked(TasksList).mockImplementationOnce(() => new Promise(() => {}))
+    void store.loadProject('p2')
+    expect(store.tasks).toEqual([])
+    expect(store.pendingApprovals).toEqual([])
+    expect(store.badgeCount).toBe(0)
+
+    // Panggilan lama p1 yang selesai belakangan tidak boleh menimpa p2.
+    store.reset()
+    vi.mocked(TasksList).mockImplementationOnce(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+      return [task('t-old', 'running')]
+    })
+    const first = store.loadProject('p1')
+    vi.mocked(TasksList).mockResolvedValueOnce([task('t-new', 'queued')])
+    await store.loadProject('p2')
+    await first
+    expect(store.currentProjectId).toBe('p2')
+    expect(store.tasks.map((t) => t.id)).toEqual(['t-new'])
+
+    vi.mocked(TasksList).mockRejectedValueOnce(JSON.stringify({ code: 'MF-DB-500', message: 'gagal B' }))
+    await store.loadProject('p3')
+    expect(store.tasks).toEqual([])
+    expect(store.pendingApprovals).toEqual([])
+    expect(store.error).toContain('gagal B')
+  })
+
+  it('cancel/decide yang selesai setelah pindah proyek tidak mengembalikan store ke proyek lama', async () => {
+    vi.mocked(TasksList).mockResolvedValueOnce([task('t1', 'running')])
+    vi.mocked(ApprovalsPendingList).mockResolvedValueOnce([approval('a1', 'pending')])
+    let resolveCancel!: (v: tasks.Task) => void
+    vi.mocked(TaskCancel).mockReturnValue(new Promise((r) => { resolveCancel = r }))
+    const store = useTasksStore()
+    await store.loadProject('p1')
+
+    const pending = store.cancelTask('t1')
+    // Pindah ke proyek B saat request cancel proyek A masih berjalan.
+    vi.mocked(TasksList).mockResolvedValue([task('tb', 'queued', { projectId: 'p2' })])
+    vi.mocked(ApprovalsPendingList).mockResolvedValue([])
+    await store.loadProject('p2')
+    resolveCancel(task('t1', 'cancelled'))
+    await pending
+    expect(store.currentProjectId).toBe('p2')
+    expect(store.tasks.map((t) => t.id)).toEqual(['tb'])
+  })
+
+  it('loadPolicy/allowlist membersihkan data lama saat load gagal dan guard save proyek lama', async () => {
+    vi.mocked(AgentPolicyGet).mockResolvedValueOnce({ maxAutoLevel: 3 } as permissions.Policy)
+    vi.mocked(TerminalAllowlistGet).mockResolvedValueOnce(['go test ./...'])
+    const store = useTasksStore()
+    await store.loadPolicy('p1')
+    await store.loadAllowlist('p1')
+    expect(store.policyLoaded).toBe(true)
+    expect(store.allowlistLoaded).toBe(true)
+
+    vi.mocked(AgentPolicyGet).mockRejectedValueOnce(JSON.stringify({ code: 'MF-DB-500', message: 'policy B gagal' }))
+    vi.mocked(TerminalAllowlistGet).mockRejectedValueOnce(JSON.stringify({ code: 'MF-DB-500', message: 'allowlist B gagal' }))
+    await store.loadPolicy('p2')
+    await store.loadAllowlist('p2')
+    expect(store.agentProjectId).toBe('p2')
+    expect(store.policy).toBeNull()
+    expect(store.policyLoaded).toBe(false)
+    expect(store.allowlist).toEqual([])
+    expect(store.allowlistLoaded).toBe(false)
+    expect(store.allowlistError).toContain('allowlist B gagal')
+
+    // save untuk proyek lama yang tidak lagi aktif ditolak tanpa memanggil binding.
+    expect(await store.savePolicy('p1', 1)).toBe(false)
+    expect(await store.saveAllowlist('p1', ['x'])).toBe(false)
+    expect(AgentPolicySet).not.toHaveBeenCalled()
+    expect(TerminalAllowlistSet).not.toHaveBeenCalled()
   })
 })

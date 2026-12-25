@@ -47,7 +47,7 @@ async function onLevelChange(event: Event) {
 
 async function addEntry() {
   const id = activeProjectId.value
-  if (!id || store.allowlistSaving) return
+  if (!id || store.allowlistSaving || !store.allowlistLoaded || store.agentProjectId !== id) return
   const value = newEntry.value.trim()
   if (!value) {
     addError.value = t('settings.agent.allowlistPlaceholder')
@@ -64,7 +64,7 @@ async function addEntry() {
 
 async function removeEntry(entry: string) {
   const id = activeProjectId.value
-  if (!id || store.allowlistSaving) return
+  if (!id || store.allowlistSaving || !store.allowlistLoaded || store.agentProjectId !== id) return
   addError.value = null
   const ok = await store.saveAllowlist(
     id,
@@ -101,7 +101,7 @@ async function removeEntry(entry: string) {
             id="agent-max-auto-level"
             :value="policyValue"
             class="max-w-sm rounded-md border border-mf-border bg-mf-app px-3 py-1.5 text-[13px] text-mf-text disabled:opacity-60"
-            :disabled="store.policySaving"
+            :disabled="store.policySaving || !store.policyLoaded"
             @change="onLevelChange"
           >
             <option v-for="opt in levelOptions" :key="opt.value" :value="opt.value">
@@ -153,7 +153,7 @@ async function removeEntry(entry: string) {
                 type="button"
                 data-action="agent-allowlist-remove"
                 class="shrink-0 rounded-md border border-mf-danger/40 px-2 py-0.5 text-[11px] font-medium text-mf-danger transition-colors hover:bg-mf-danger/10 disabled:opacity-60"
-                :disabled="store.allowlistSaving"
+                :disabled="store.allowlistSaving || !store.allowlistLoaded || store.agentProjectId !== activeProjectId"
                 :aria-label="t('settings.agent.allowlistRemoveAria', { entry })"
                 @click="removeEntry(entry)"
               >
@@ -174,14 +174,15 @@ async function removeEntry(entry: string) {
                 maxlength="200"
                 autocomplete="off"
                 :placeholder="t('settings.agent.allowlistPlaceholder')"
-                class="w-full rounded-md border border-mf-border bg-mf-app px-3 py-1.5 font-mono text-[13px] text-mf-text"
+                class="w-full rounded-md border border-mf-border bg-mf-app px-3 py-1.5 font-mono text-[13px] text-mf-text disabled:opacity-60"
+                :disabled="!store.allowlistLoaded || store.agentProjectId !== activeProjectId"
               />
             </div>
             <button
               type="submit"
               data-action="agent-allowlist-add"
               class="inline-flex items-center gap-1.5 rounded-md bg-mf-primary px-3 py-1.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60"
-              :disabled="store.allowlistSaving"
+              :disabled="store.allowlistSaving || !store.allowlistLoaded || store.agentProjectId !== activeProjectId"
             >
               <i v-if="store.allowlistSaving" class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>
               {{ store.allowlistSaving ? t('settings.agent.allowlistSaving') : t('settings.agent.allowlistAdd') }}

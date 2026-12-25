@@ -4250,13 +4250,15 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
         const status = trimText(typeof filter?.status === 'string' ? filter.status : '')
         let list = approvalRows.filter((a) => a.projectId === p.id)
         if (status) list = list.filter((a) => a.status === status)
+        else if (filter?.excludePending === true) list = list.filter((a) => a.status !== 'pending')
         list = [...list].sort((a, b) => b.requestedAt.localeCompare(a.requestedAt) || b.id.localeCompare(a.id))
         const limit = typeof filter?.limit === 'number' && filter.limit > 0 ? Math.min(filter.limit, 200) : 50
         return clone(list.slice(0, limit))
       },
-      ApprovalDecide: async (approvalId: string, approve: boolean, note: string) => {
+      ApprovalDecide: async (projectId: string, approvalId: string, approve: boolean, note: string) => {
+        const p = findProject(projectId)
         const id = trimText(approvalId)
-        const a = approvalRows.find((x) => x.id === id)
+        const a = approvalRows.find((x) => x.id === id && x.projectId === p.id)
         if (!a) fail('MF-DB-404', 'Approval tidak ditemukan.')
         if (a.status === 'expired') fail('MF-PERM-APPROVAL_EXPIRED', 'Approval sudah kedaluwarsa.')
         if (a.status !== 'pending') fail('MF-PERM-APPROVAL_INVALID', 'Approval sudah diputuskan sebelumnya.')
