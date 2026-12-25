@@ -246,6 +246,38 @@ export function BackendBindingsUpdate(arg1, arg2, arg3) {
   return window['go']['main']['App']['BackendBindingsUpdate'](arg1, arg2, arg3);
 }
 
+export function BackupCreate() {
+  return window['go']['main']['App']['BackupCreate']();
+}
+
+export function BackupDelete(arg1, arg2) {
+  return window['go']['main']['App']['BackupDelete'](arg1, arg2);
+}
+
+export function BackupPickFile() {
+  return window['go']['main']['App']['BackupPickFile']();
+}
+
+export function BackupRestore(arg1, arg2) {
+  return window['go']['main']['App']['BackupRestore'](arg1, arg2);
+}
+
+export function BackupSettingsGet() {
+  return window['go']['main']['App']['BackupSettingsGet']();
+}
+
+export function BackupSettingsSet(arg1) {
+  return window['go']['main']['App']['BackupSettingsSet'](arg1);
+}
+
+export function BackupValidate(arg1) {
+  return window['go']['main']['App']['BackupValidate'](arg1);
+}
+
+export function BackupsList() {
+  return window['go']['main']['App']['BackupsList']();
+}
+
 export function DashboardSummary(arg1) {
   return window['go']['main']['App']['DashboardSummary'](arg1);
 }
@@ -374,6 +406,10 @@ export function EndpointTest(arg1, arg2) {
   return window['go']['main']['App']['EndpointTest'](arg1, arg2);
 }
 
+export function ExportProject(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ExportProject'](arg1, arg2, arg3);
+}
+
 export function FileIndexRefresh(arg1) {
   return window['go']['main']['App']['FileIndexRefresh'](arg1);
 }
@@ -464,6 +500,14 @@ export function IdeaGet(arg1) {
 
 export function IdeaSave(arg1, arg2) {
   return window['go']['main']['App']['IdeaSave'](arg1, arg2);
+}
+
+export function ImportProject(arg1) {
+  return window['go']['main']['App']['ImportProject'](arg1);
+}
+
+export function ImportProjectPreview(arg1) {
+  return window['go']['main']['App']['ImportProjectPreview'](arg1);
 }
 
 export function KnowledgeOverview(arg1) {

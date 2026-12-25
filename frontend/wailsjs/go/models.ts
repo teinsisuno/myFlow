@@ -1057,6 +1057,149 @@ export namespace backend {
 
 }
 
+export namespace backup {
+	
+	export class Item {
+	    file: string;
+	    kind: string;
+	    createdAt: string;
+	    appVersion: string;
+	    schemaVersion: number;
+	    sha256: string;
+	    sizeBytes: number;
+	    projectCount: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Item(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.file = source["file"];
+	        this.kind = source["kind"];
+	        this.createdAt = source["createdAt"];
+	        this.appVersion = source["appVersion"];
+	        this.schemaVersion = source["schemaVersion"];
+	        this.sha256 = source["sha256"];
+	        this.sizeBytes = source["sizeBytes"];
+	        this.projectCount = source["projectCount"];
+	    }
+	}
+	export class Validation {
+	    path: string;
+	    file: string;
+	    kind: string;
+	    appVersion: string;
+	    schemaVersion: number;
+	    latestSchemaVersion: number;
+	    projectCount: number;
+	    sizeBytes: number;
+	    sha256: string;
+	    createdAt: string;
+	    manifestMatched: boolean;
+	    integrityOk: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Validation(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.file = source["file"];
+	        this.kind = source["kind"];
+	        this.appVersion = source["appVersion"];
+	        this.schemaVersion = source["schemaVersion"];
+	        this.latestSchemaVersion = source["latestSchemaVersion"];
+	        this.projectCount = source["projectCount"];
+	        this.sizeBytes = source["sizeBytes"];
+	        this.sha256 = source["sha256"];
+	        this.createdAt = source["createdAt"];
+	        this.manifestMatched = source["manifestMatched"];
+	        this.integrityOk = source["integrityOk"];
+	    }
+	}
+	export class RestoreResult {
+	    restoredFrom: string;
+	    preRestoreBackup: Item;
+	    validation: Validation;
+	    projectCount: number;
+	    schemaVersion: number;
+	    providersKeyInvalid: string[];
+	    reloginRequired: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new RestoreResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.restoredFrom = source["restoredFrom"];
+	        this.preRestoreBackup = this.convertValues(source["preRestoreBackup"], Item);
+	        this.validation = this.convertValues(source["validation"], Validation);
+	        this.projectCount = source["projectCount"];
+	        this.schemaVersion = source["schemaVersion"];
+	        this.providersKeyInvalid = source["providersKeyInvalid"];
+	        this.reloginRequired = source["reloginRequired"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Settings {
+	    autoEnabled: boolean;
+	    intervalHours: number;
+	    retention: number;
+	    folder: string;
+	    lastAutoAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Settings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.autoEnabled = source["autoEnabled"];
+	        this.intervalHours = source["intervalHours"];
+	        this.retention = source["retention"];
+	        this.folder = source["folder"];
+	        this.lastAutoAt = source["lastAutoAt"];
+	    }
+	}
+	export class SettingsInput {
+	    autoEnabled: boolean;
+	    intervalHours: number;
+	    retention: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SettingsInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.autoEnabled = source["autoEnabled"];
+	        this.intervalHours = source["intervalHours"];
+	        this.retention = source["retention"];
+	    }
+	}
+
+}
+
 export namespace debugx {
 	
 	export class DebugLog {
@@ -1483,6 +1626,123 @@ export namespace design {
 	        this.tokenKey = source["tokenKey"];
 	        this.value = source["value"];
 	        this.notes = source["notes"];
+	    }
+	}
+
+}
+
+export namespace exportx {
+	
+	export class Conflict {
+	    entity: string;
+	    value: string;
+	    reason: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Conflict(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.entity = source["entity"];
+	        this.value = source["value"];
+	        this.reason = source["reason"];
+	    }
+	}
+	export class ProjectMeta {
+	    name: string;
+	    description: string;
+	    template_key?: string;
+	    settings?: Record<string, string>;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProjectMeta(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.template_key = source["template_key"];
+	        this.settings = source["settings"];
+	    }
+	}
+	export class ImportPreview {
+	    sourcePath: string;
+	    fileName: string;
+	    format: string;
+	    formatVersion: number;
+	    appVersion: string;
+	    exportedAt: string;
+	    project: ProjectMeta;
+	    sections: string[];
+	    counts: Record<string, number>;
+	    tableCounts?: Record<string, number>;
+	    warnings: string[];
+	    conflicts: Conflict[];
+	    importable: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ImportPreview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sourcePath = source["sourcePath"];
+	        this.fileName = source["fileName"];
+	        this.format = source["format"];
+	        this.formatVersion = source["formatVersion"];
+	        this.appVersion = source["appVersion"];
+	        this.exportedAt = source["exportedAt"];
+	        this.project = this.convertValues(source["project"], ProjectMeta);
+	        this.sections = source["sections"];
+	        this.counts = source["counts"];
+	        this.tableCounts = source["tableCounts"];
+	        this.warnings = source["warnings"];
+	        this.conflicts = this.convertValues(source["conflicts"], Conflict);
+	        this.importable = source["importable"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ImportResult {
+	    projectId: string;
+	    projectName: string;
+	    status: string;
+	    sections: string[];
+	    counts: Record<string, number>;
+	    warnings: string[];
+	    reindexed: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ImportResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectId = source["projectId"];
+	        this.projectName = source["projectName"];
+	        this.status = source["status"];
+	        this.sections = source["sections"];
+	        this.counts = source["counts"];
+	        this.warnings = source["warnings"];
+	        this.reindexed = source["reindexed"];
 	    }
 	}
 

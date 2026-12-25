@@ -124,6 +124,13 @@ const ACTIVITY_LABELS: Record<string, string> = {
   'versioning.snapshot.create': 'dashboard.actions.versioningSnapshotCreate',
   'versioning.snapshot.restore': 'dashboard.actions.versioningSnapshotRestore',
   'agent.tool': 'dashboard.actions.agentTool',
+  'backup.create': 'dashboard.actions.backupCreate',
+  'backup.delete': 'dashboard.actions.backupDelete',
+  'backup.restore': 'dashboard.actions.backupRestore',
+  'backup.restore.failed': 'dashboard.actions.backupRestoreFailed',
+  'backup.settings.update': 'dashboard.actions.backupSettingsUpdate',
+  'export.project': 'dashboard.actions.exportProject',
+  'project.import': 'dashboard.actions.projectImport',
 }
 
 const store = useProjectStore()

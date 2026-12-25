@@ -1,4 +1,9 @@
 // Package db mengelola koneksi SQLite (modernc.org/sqlite, pure Go) dan migrasi.
+//
+// Koneksi dibungkus *DB yang dapat di-swap secara aman (ReplaceFile) untuk
+// restore backup: seluruh service memegang pointer *DB yang sama sehingga
+// setelah file database diganti dan koneksi dibuka ulang, service tetap memakai
+// handle terbaru tanpa restart aplikasi.
 package db
 
 import (
@@ -11,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -21,9 +27,46 @@ import (
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
 
-// DB membungkus *sql.DB dengan helper MyFlow.
+// DB membungkus koneksi SQLite dengan helper MyFlow.
 type DB struct {
-	*sql.DB
+	mu   sync.RWMutex
+	conn *sql.DB
+	path string
+}
+
+// closedDB dipakai untuk menghasilkan error "database is closed" yang rapi
+// saat DB sudah ditutup/di-swap.
+var closedDB = func() *sql.DB {
+	d, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		return nil
+	}
+	_ = d.Ping()
+	_ = d.Close()
+	return d
+}()
+
+func dsnFor(abs string) string {
+	escaped := strings.ReplaceAll(abs, "?", "%3F")
+	escaped = strings.ReplaceAll(escaped, "#", "%23")
+	return "file:" + escaped +
+		"?_pragma=foreign_keys(1)" +
+		"&_pragma=journal_mode(WAL)" +
+		"&_pragma=busy_timeout(5000)" +
+		"&_pragma=synchronous(NORMAL)"
+}
+
+func openConn(abs string) (*sql.DB, error) {
+	sqlDB, err := sql.Open("sqlite", dsnFor(abs))
+	if err != nil {
+		return nil, apperr.Wrap(apperr.CodeDBError, "gagal membuka database", err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	if err := sqlDB.Ping(); err != nil {
+		_ = sqlDB.Close()
+		return nil, apperr.Wrap(apperr.CodeDBError, "gagal terhubung ke database", err)
+	}
+	return sqlDB, nil
 }
 
 // Open membuka database SQLite di path dengan pragma wajib:
@@ -34,23 +77,186 @@ func Open(path string) (*DB, error) {
 	if err != nil {
 		return nil, apperr.Wrap(apperr.CodeFSIO, "path database tidak valid", err)
 	}
-	dsn := "file:" + filepath.ToSlash(abs) +
-		"?_pragma=foreign_keys(1)" +
-		"&_pragma=journal_mode(WAL)" +
-		"&_pragma=busy_timeout(5000)" +
-		"&_pragma=synchronous(NORMAL)"
-
-	sqlDB, err := sql.Open("sqlite", dsn)
+	sqlDB, err := openConn(filepath.ToSlash(abs))
 	if err != nil {
-		return nil, apperr.Wrap(apperr.CodeDBError, "gagal membuka database", err)
+		return nil, err
+	}
+	return &DB{conn: sqlDB, path: filepath.ToSlash(abs)}, nil
+}
+
+// OpenReadOnly membuka file SQLite secara read-only (dipakai validasi backup).
+// Tidak pernah membuat/mengubah file. immutable=1 memastikan SQLite tidak
+// mencoba menulis sidecar -shm/-wal pada file backup.
+func OpenReadOnly(path string) (*sql.DB, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, apperr.Wrap(apperr.CodeFSInvalidPath, "path database tidak valid", err)
+	}
+	escaped := strings.ReplaceAll(filepath.ToSlash(abs), "?", "%3F")
+	escaped = strings.ReplaceAll(escaped, "#", "%23")
+	sqlDB, err := sql.Open("sqlite", "file:"+escaped+"?mode=ro&immutable=1")
+	if err != nil {
+		return nil, apperr.Wrap(apperr.CodeDBError, "gagal membuka database read-only", err)
 	}
 	sqlDB.SetMaxOpenConns(1)
-
 	if err := sqlDB.Ping(); err != nil {
 		_ = sqlDB.Close()
-		return nil, apperr.Wrap(apperr.CodeDBError, "gagal terhubung ke database", err)
+		return nil, apperr.Wrap(apperr.CodeDBError, "gagal membuka database read-only", err)
 	}
-	return &DB{DB: sqlDB}, nil
+	return sqlDB, nil
+}
+
+// Path mengembalikan path absolut database aktif.
+func (d *DB) Path() string {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.path
+}
+
+func (d *DB) current() *sql.DB {
+	d.mu.RLock()
+	conn := d.conn
+	d.mu.RUnlock()
+	if conn != nil {
+		return conn
+	}
+	return closedDB
+}
+
+// ExecContext menjalankan query tanpa hasil baris.
+func (d *DB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	return d.current().ExecContext(ctx, query, args...)
+}
+
+// QueryContext menjalankan query yang mengembalikan baris.
+func (d *DB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return d.current().QueryContext(ctx, query, args...)
+}
+
+// QueryRowContext menjalankan query satu baris.
+func (d *DB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	return d.current().QueryRowContext(ctx, query, args...)
+}
+
+// BeginTx memulai transaksi.
+func (d *DB) BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error) {
+	return d.current().BeginTx(ctx, opts)
+}
+
+// Begin memulai transaksi dengan opsi default.
+func (d *DB) Begin() (*sql.Tx, error) {
+	return d.current().Begin()
+}
+
+// Ping memeriksa koneksi.
+func (d *DB) Ping() error {
+	return d.current().Ping()
+}
+
+// PingContext memeriksa koneksi dengan context.
+func (d *DB) PingContext(ctx context.Context) error {
+	return d.current().PingContext(ctx)
+}
+
+// Close menutup koneksi aktif.
+func (d *DB) Close() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.conn == nil {
+		return nil
+	}
+	err := d.conn.Close()
+	d.conn = nil
+	return err
+}
+
+// ReplaceFile menutup koneksi DB secara eksklusif, menjalankan swap untuk
+// mengganti file database, lalu membuka + memigrasi + memeriksa integritas
+// koneksi baru. Bila swap, membuka, migrasi, atau integrity_check gagal,
+// rollback dijalankan dan koneksi ke file lama dibuka kembali.
+//
+// Selama proses, operasi DB dari goroutine lain menunggu (RWMutex) sehingga
+// tidak ada query yang melihat file setengah terganti.
+func (d *DB) ReplaceFile(ctx context.Context, swap func() error, rollback func() error) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	old := d.conn
+	d.conn = nil
+	if old != nil {
+		_ = old.Close()
+	}
+
+	fail := func(cause error) error {
+		var rbErr error
+		if rollback != nil {
+			rbErr = rollback()
+		}
+		nc, oerr := openConn(d.path)
+		if oerr == nil {
+			nd := &DB{conn: nc, path: d.path}
+			if _, merr := nd.Migrate(ctx); merr != nil {
+				_ = nc.Close()
+				oerr = merr
+			} else {
+				d.conn = nc
+			}
+		}
+		if oerr != nil {
+			if rbErr != nil {
+				return apperr.Wrap(apperr.CodeDBError, "restore gagal dan database lama gagal dibuka kembali", fmt.Errorf("%v; rollback: %v; reopen: %v", cause, rbErr, oerr))
+			}
+			return apperr.Wrap(apperr.CodeDBError, "restore gagal dan database lama gagal dibuka kembali", fmt.Errorf("%v; reopen: %v", cause, oerr))
+		}
+		return cause
+	}
+
+	if err := swap(); err != nil {
+		return fail(err)
+	}
+	nc, err := openConn(d.path)
+	if err != nil {
+		return fail(err)
+	}
+	nd := &DB{conn: nc, path: d.path}
+	if _, err := nd.Migrate(ctx); err != nil {
+		_ = nc.Close()
+		return fail(err)
+	}
+	if err := nd.IntegrityCheck(ctx); err != nil {
+		_ = nc.Close()
+		return fail(err)
+	}
+	d.conn = nc
+	return nil
+}
+
+// IntegrityCheck menjalankan PRAGMA integrity_check dan gagal bila hasilnya
+// bukan "ok".
+func (d *DB) IntegrityCheck(ctx context.Context) error {
+	rows, err := d.QueryContext(ctx, `PRAGMA integrity_check`)
+	if err != nil {
+		return apperr.Wrap(apperr.CodeDBError, "gagal memeriksa integritas database", err)
+	}
+	defer rows.Close()
+	var results []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			return apperr.Wrap(apperr.CodeDBError, "gagal membaca hasil integrity_check", err)
+		}
+		results = append(results, line)
+	}
+	if err := rows.Err(); err != nil {
+		return apperr.Wrap(apperr.CodeDBError, "gagal membaca hasil integrity_check", err)
+	}
+	if len(results) == 0 || (len(results) == 1 && results[0] == "ok") {
+		if len(results) == 0 {
+			return apperr.New(apperr.CodeDBError, "integrity_check tidak mengembalikan hasil")
+		}
+		return nil
+	}
+	return apperr.New(apperr.CodeDBError, "integrity_check gagal: "+strings.Join(results, "; "))
 }
 
 // migration adalah satu file migrasi bernomor.
@@ -95,6 +301,19 @@ func loadMigrations() ([]migration, error) {
 		migrations = append(migrations, migration{version: v, name: name, sql: string(content)})
 	}
 	return migrations, nil
+}
+
+// LatestSchemaVersion mengembalikan versi migrasi tertinggi yang dikenal
+// binary aplikasi (dipakai validasi backup: versi backup > ini ditolak).
+func LatestSchemaVersion() (int, error) {
+	ms, err := loadMigrations()
+	if err != nil {
+		return 0, err
+	}
+	if len(ms) == 0 {
+		return 0, nil
+	}
+	return ms[len(ms)-1].version, nil
 }
 
 // Migrate menjalankan semua migrasi yang belum diterapkan secara berurutan.

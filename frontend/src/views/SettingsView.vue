@@ -11,6 +11,8 @@ import EmptyState from '../components/common/EmptyState.vue'
 import AiSettingsPanel from '../components/settings/AiSettingsPanel.vue'
 import AgentSettingsPanel from '../components/settings/AgentSettingsPanel.vue'
 import McpSettingsPanel from '../components/settings/McpSettingsPanel.vue'
+import BackupSettingsPanel from '../components/settings/BackupSettingsPanel.vue'
+import ImportExportPanel from '../components/settings/ImportExportPanel.vue'
 
 const TAB_LABEL_KEYS: Record<SettingsTab, string> = {
   umum: 'settings.tabs.umum',
@@ -171,6 +173,12 @@ onMounted(() => {
 
     <!-- MCP & Local API: server opt-in 127.0.0.1, token sekali tampil, revoke (sesi 17). -->
     <McpSettingsPanel v-else-if="activeTab === 'mcp'" />
+
+    <!-- Backup & Restore: backup manual/otomatis, validasi, restore berkonfirmasi (sesi 18). -->
+    <BackupSettingsPanel v-else-if="activeTab === 'backup'" />
+
+    <!-- Import/Export: pilih bagian + format, import tervalidasi (sesi 18). -->
+    <ImportExportPanel v-else-if="activeTab === 'io'" />
 
     <!-- Tentang: informasi aplikasi nyata dari binding GetAppInfo. -->
     <div

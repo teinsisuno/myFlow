@@ -24,6 +24,7 @@ import (
 	"myflow/internal/architecture"
 	"myflow/internal/auth"
 	"myflow/internal/backend"
+	"myflow/internal/backup"
 	"myflow/internal/db"
 	"myflow/internal/debugx"
 	"myflow/internal/design"
@@ -32,6 +33,8 @@ import (
 	"myflow/internal/mcp"
 	"myflow/internal/projects"
 	"myflow/internal/uiux"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 func newTestApp(t *testing.T) *App {
@@ -2406,4 +2409,194 @@ func TestMCPLocalAPIOpenCodeBindingsFlow(t *testing.T) {
 		resp.Body.Close()
 		t.Fatal("listener MCP masih hidup setelah shutdown")
 	}
+}
+
+func TestBackupExportBindingsFlow(t *testing.T) {
+	app := newTestApp(t)
+
+	// Semua binding sesi 18 wajib auth sebelum login.
+	authChecks := []func() error{
+		func() error { _, e := app.BackupsList(); return e },
+		func() error { _, e := app.BackupCreate(); return e },
+		func() error { return app.BackupDelete("myflow-20260101-000000.db", true) },
+		func() error { _, e := app.BackupPickFile(); return e },
+		func() error { _, e := app.BackupValidate("x.db"); return e },
+		func() error { _, e := app.BackupRestore("x.db", "1"); return e },
+		func() error { _, e := app.BackupSettingsGet(); return e },
+		func() error { _, e := app.BackupSettingsSet(backupSettingsInputForTest()); return e },
+		func() error { _, e := app.ExportProject("p", []string{"requirements"}, "json"); return e },
+		func() error { _, e := app.ImportProjectPreview(""); return e },
+		func() error { _, e := app.ImportProject(""); return e },
+	}
+	for i, check := range authChecks {
+		if err := check(); err == nil {
+			t.Fatalf("binding sesi 18 #%d harus ditolak sebelum login", i)
+		} else {
+			requireCode(t, err, apperr.CodeAuthUnauthorized)
+		}
+	}
+
+	if _, err := app.AuthSetup("tengku", "rahasia-kuat-123"); err != nil {
+		t.Fatalf("AuthSetup: %v", err)
+	}
+	proj, err := app.ProjectCreate(projects.ProjectInput{Name: "Proyek Ekspor"})
+	if err != nil {
+		t.Fatalf("ProjectCreate: %v", err)
+	}
+	pID := proj.Project.ID
+	now := db.NowUTC()
+	if _, err := app.database.ExecContext(context.Background(), `
+		INSERT INTO requirements(id, project_id, title, description, kind, status, source, version, created_at, updated_at)
+		VALUES ('req-flow-1', ?, 'Requirement Flow', 'deskripsi', 'functional', 'draft', 'user', 1, ?, ?)`, pID, now, now); err != nil {
+		t.Fatalf("insert requirement: %v", err)
+	}
+
+	// --- Export via dialog hook ---
+	exportPath := filepath.Join(t.TempDir(), "hasil-export.json")
+	var gotDefault string
+	app.saveDialog = func(defaultFilename string, filters []runtime.FileFilter) (string, error) {
+		gotDefault = defaultFilename
+		return exportPath, nil
+	}
+	saved, err := app.ExportProject(pID, []string{"entire"}, "json")
+	if err != nil {
+		t.Fatalf("ExportProject: %v", err)
+	}
+	if saved != exportPath {
+		t.Fatalf("path export = %q, want %q", saved, exportPath)
+	}
+	if !strings.Contains(gotDefault, "proyek-ekspor") || !strings.HasSuffix(gotDefault, ".json") {
+		t.Fatalf("nama file saran = %q", gotDefault)
+	}
+	raw, err := os.ReadFile(exportPath)
+	if err != nil || !strings.Contains(string(raw), "Requirement Flow") {
+		t.Fatalf("isi export = %q, %v", string(raw), err)
+	}
+	// Dialog dibatalkan → path kosong, bukan error.
+	app.saveDialog = func(string, []runtime.FileFilter) (string, error) { return "", nil }
+	if p, err := app.ExportProject(pID, []string{"requirements"}, "markdown"); err != nil || p != "" {
+		t.Fatalf("ExportProject batal = %q, %v", p, err)
+	}
+
+	// --- Backup settings ---
+	st, err := app.BackupSettingsGet()
+	if err != nil {
+		t.Fatalf("BackupSettingsGet: %v", err)
+	}
+	if st.Folder == "" || !st.AutoEnabled {
+		t.Fatalf("settings default = %+v", st)
+	}
+	st, err = app.BackupSettingsSet(backup.SettingsInput{AutoEnabled: false, IntervalHours: 12, Retention: 5})
+	if err != nil {
+		t.Fatalf("BackupSettingsSet: %v", err)
+	}
+	if st.AutoEnabled || st.IntervalHours != 12 || st.Retention != 5 {
+		t.Fatalf("settings tersimpan = %+v", st)
+	}
+
+	// --- Backup manual + list + validate + delete ---
+	item, err := app.BackupCreate()
+	if err != nil {
+		t.Fatalf("BackupCreate: %v", err)
+	}
+	if item.Kind != backup.KindManual || item.File == "" {
+		t.Fatalf("item backup = %+v", item)
+	}
+	list, err := app.BackupsList()
+	if err != nil {
+		t.Fatalf("BackupsList: %v", err)
+	}
+	found := false
+	for _, it := range list {
+		if it.File == item.File {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("backup manual tidak ada di daftar: %+v", list)
+	}
+	backupPath := filepath.Join(st.Folder, item.File)
+	v, err := app.BackupValidate(backupPath)
+	if err != nil {
+		t.Fatalf("BackupValidate: %v", err)
+	}
+	if !v.IntegrityOK || v.ProjectCount != 1 {
+		t.Fatalf("validation = %+v", v)
+	}
+
+	// --- Import preview + import (dialog hook) ---
+	app.openDialog = func(title string, filters []runtime.FileFilter) (string, error) { return exportPath, nil }
+	preview, err := app.ImportProjectPreview("")
+	if err != nil {
+		t.Fatalf("ImportProjectPreview: %v", err)
+	}
+	if !preview.Importable || preview.SourcePath != exportPath || preview.Project.Name != "Proyek Ekspor" {
+		t.Fatalf("preview = %+v", preview)
+	}
+	imported, err := app.ImportProject(preview.SourcePath)
+	if err != nil {
+		t.Fatalf("ImportProject: %v", err)
+	}
+	if imported.ProjectID == "" || imported.ProjectID == pID || imported.Status != "active" || imported.ProjectName != "Proyek Ekspor" {
+		t.Fatalf("hasil import = %+v", imported)
+	}
+	projectsList, err := app.ProjectsList("")
+	if err != nil || len(projectsList) != 2 {
+		t.Fatalf("ProjectsList setelah import = %d, %v", len(projectsList), err)
+	}
+
+	// --- Restore: konfirmasi salah ditolak, benar berhasil + wajib login ulang ---
+	if _, err := app.BackupRestore(backupPath, "999"); err == nil {
+		t.Fatal("BackupRestore dengan konfirmasi salah harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodeBackupConfirm)
+	}
+	if _, err := app.database.ExecContext(context.Background(), `INSERT INTO projects(id, name, description, status, created_at, updated_at) VALUES ('extra', 'Ekstra', '', 'active', ?, ?)`, now, now); err != nil {
+		t.Fatalf("insert extra: %v", err)
+	}
+	restoreRes, err := app.BackupRestore(backupPath, "1")
+	if err != nil {
+		t.Fatalf("BackupRestore: %v", err)
+	}
+	if !restoreRes.ReloginRequired || restoreRes.ProjectCount != 1 || restoreRes.PreRestoreBackup.Kind != backup.KindPreRestore {
+		t.Fatalf("restoreRes = %+v", restoreRes)
+	}
+	// Sesi berakhir → binding protected menolak.
+	if _, err := app.BackupsList(); err == nil {
+		t.Fatal("setelah restore sesi harus berakhir")
+	} else {
+		requireCode(t, err, apperr.CodeAuthUnauthorized)
+	}
+	// Login ulang → data kembali ke kondisi backup (proyek ekstra hilang).
+	if _, err := app.AuthLogin("tengku", "rahasia-kuat-123"); err != nil {
+		t.Fatalf("AuthLogin setelah restore: %v", err)
+	}
+	projectsList, err = app.ProjectsList("")
+	if err != nil || len(projectsList) != 1 || projectsList[0].ID != pID {
+		t.Fatalf("ProjectsList setelah restore = %+v, %v", projectsList, err)
+	}
+
+	// --- Delete backup: tanpa konfirmasi ditolak ---
+	item2, err := app.BackupCreate()
+	if err != nil {
+		t.Fatalf("BackupCreate 2: %v", err)
+	}
+	if err := app.BackupDelete(item2.File, false); err == nil {
+		t.Fatal("BackupDelete tanpa konfirmasi harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodeBackupConfirm)
+	}
+	if err := app.BackupDelete(item2.File, true); err != nil {
+		t.Fatalf("BackupDelete: %v", err)
+	}
+	// Audit tercatat.
+	var auditCount int
+	if err := app.database.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM audit_logs WHERE action IN ('export.project','project.import','backup.create','backup.restore','backup.delete')`).Scan(&auditCount); err != nil || auditCount == 0 {
+		t.Fatalf("audit sesi 18 = %d, %v", auditCount, err)
+	}
+}
+
+func backupSettingsInputForTest() backup.SettingsInput {
+	return backup.SettingsInput{AutoEnabled: false, IntervalHours: 24, Retention: 7}
 }

@@ -9,11 +9,13 @@ import {features} from '../models';
 import {backend} from '../models';
 import {architecture} from '../models';
 import {auth} from '../models';
+import {backup} from '../models';
 import {projects} from '../models';
 import {debugx} from '../models';
 import {design} from '../models';
 import {appmeta} from '../models';
 import {gitx} from '../models';
+import {exportx} from '../models';
 import {knowledge} from '../models';
 import {localapi} from '../models';
 import {mcp} from '../models';
@@ -143,6 +145,22 @@ export function BackendBindingsUnlock(arg1:string,arg2:string):Promise<backend.B
 
 export function BackendBindingsUpdate(arg1:string,arg2:string,arg3:backend.BindingInput):Promise<backend.Binding>;
 
+export function BackupCreate():Promise<backup.Item>;
+
+export function BackupDelete(arg1:string,arg2:boolean):Promise<void>;
+
+export function BackupPickFile():Promise<string>;
+
+export function BackupRestore(arg1:string,arg2:string):Promise<backup.RestoreResult>;
+
+export function BackupSettingsGet():Promise<backup.Settings>;
+
+export function BackupSettingsSet(arg1:backup.SettingsInput):Promise<backup.Settings>;
+
+export function BackupValidate(arg1:string):Promise<backup.Validation>;
+
+export function BackupsList():Promise<Array<backup.Item>>;
+
 export function DashboardSummary(arg1:string):Promise<projects.DashboardSummary>;
 
 export function DatabaseSchemaDelete(arg1:string,arg2:string):Promise<void>;
@@ -207,6 +225,8 @@ export function EndpointMockOutcome(arg1:string,arg2:string):Promise<backend.Tes
 
 export function EndpointTest(arg1:string,arg2:backend.TestRequest):Promise<backend.TestResult>;
 
+export function ExportProject(arg1:string,arg2:Array<string>,arg3:string):Promise<string>;
+
 export function FileIndexRefresh(arg1:string):Promise<projects.ScanResult>;
 
 export function GetAppInfo():Promise<appmeta.AppInfo>;
@@ -252,6 +272,10 @@ export function IdeaAiGenerate(arg1:string,arg2:features.IdeaAiRequest):Promise<
 export function IdeaGet(arg1:string):Promise<idea.Idea>;
 
 export function IdeaSave(arg1:string,arg2:idea.IdeaInput):Promise<idea.Idea>;
+
+export function ImportProject(arg1:string):Promise<exportx.ImportResult>;
+
+export function ImportProjectPreview(arg1:string):Promise<exportx.ImportPreview>;
 
 export function KnowledgeOverview(arg1:string):Promise<knowledge.Overview>;
 

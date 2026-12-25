@@ -71,6 +71,19 @@ const (
 	CodeMCPToolNotFound   = "MF-MCP-TOOL_NOT_FOUND"
 	CodeMCPReportRequired = "MF-MCP-REPORT_REQUIRED"
 
+	// Kode domain Backup & Restore (sesi 18).
+	CodeBackupInvalid  = "MF-BKP-INVALID"
+	CodeBackupVersion  = "MF-BKP-VERSION"
+	CodeBackupConfirm  = "MF-BKP-CONFIRM"
+	CodeBackupRestore  = "MF-BKP-RESTORE"
+	CodeBackupNotFound = "MF-BKP-NOT_FOUND"
+
+	// Kode domain Import & Export (sesi 18).
+	CodeExportInvalid  = "MF-EXP-INVALID"
+	CodeExportVersion  = "MF-EXP-VERSION"
+	CodeExportConflict = "MF-EXP-CONFLICT"
+	CodeExportGit      = "MF-EXP-GIT"
+
 	// Kode domain Git & versioning (sesi 15).
 	CodeGitNotInstalled    = "MF-GIT-NOT_INSTALLED"
 	CodeGitNoWorkspace     = "MF-GIT-NO_WORKSPACE"

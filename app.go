@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,10 +26,12 @@ import (
 	"myflow/internal/architecture"
 	"myflow/internal/auth"
 	"myflow/internal/backend"
+	"myflow/internal/backup"
 	"myflow/internal/config"
 	"myflow/internal/db"
 	"myflow/internal/debugx"
 	"myflow/internal/design"
+	"myflow/internal/exportx"
 	"myflow/internal/gitx"
 	"myflow/internal/idea"
 	"myflow/internal/knowledge"
@@ -72,6 +75,12 @@ type App struct {
 	mcp          *mcp.Service
 	localapi     *localapi.Service
 	opencode     *opencode.Engine
+	backup       *backup.Service
+	exportx      *exportx.Service
+
+	// Hook dialog file (dapat diganti di test; default runtime Wails).
+	saveDialog func(defaultFilename string, filters []runtime.FileFilter) (string, error)
+	openDialog func(title string, filters []runtime.FileFilter) (string, error)
 }
 
 // NewApp membuat App baru (belum diinisialisasi).
@@ -95,6 +104,7 @@ func (a *App) shutdown(_ context.Context) {
 	tasksSvc := a.tasks
 	mcpSvc := a.mcp
 	localapiSvc := a.localapi
+	backupSvc := a.backup
 	database := a.database
 	logClose := a.logClose
 	a.tasks = nil
@@ -102,9 +112,17 @@ func (a *App) shutdown(_ context.Context) {
 	a.mcp = nil
 	a.localapi = nil
 	a.opencode = nil
+	a.backup = nil
+	a.exportx = nil
 	a.database = nil
 	a.logClose = nil
 	a.mu.Unlock()
+
+	// Hentikan scheduler backup lebih dulu agar tidak ada VACUUM INTO yang
+	// berjalan saat DB/komponen lain ditutup.
+	if backupSvc != nil {
+		backupSvc.Stop()
+	}
 
 	// Hentikan server HTTP MCP & Local API lebih dulu agar tidak ada request
 	// baru yang menyentuh DB yang akan ditutup (graceful shutdown).
@@ -222,6 +240,12 @@ func (a *App) init() error {
 	versioningSvc := versioning.New(database, logger)
 	versioningSvc.SetPermissions(permsSvc)
 	versioningSvc.SetIndexer(knowledgeSvc)
+	backupSvc := backup.New(backup.Deps{
+		DB: database, Paths: cfg, Logger: logger, Auth: authSvc, AppVersion: version.Version,
+	})
+	exportSvc := exportx.New(exportx.Deps{
+		DB: database, Logger: logger, Compiler: compilerSvc, Indexer: knowledgeSvc, AppVersion: version.Version,
+	})
 	nativeEngine := native.New(database, logger, aiSvc, permsSvc, gitSvc)
 	opencodeEngine := opencode.New(database, logger, permsSvc)
 	agentRegistry := agent.NewRegistry()
@@ -265,6 +289,9 @@ func (a *App) init() error {
 	if _, eerr := permsSvc.ExpireStale(ctx); eerr != nil {
 		logger.Warn("gagal meng-expire approval kedaluwarsa", "error", eerr.Error())
 	}
+	// Scheduler auto backup: membersihkan temp tak lengkap, backup saat startup
+	// bila auto terakhir > interval, lalu periodik selama aplikasi berjalan.
+	backupSvc.Start(ctx)
 
 	a.mu.Lock()
 	a.cfg = cfg
@@ -291,6 +318,8 @@ func (a *App) init() error {
 	a.mcp = mcpSvc
 	a.localapi = localapiSvc
 	a.opencode = opencodeEngine
+	a.backup = backupSvc
+	a.exportx = exportSvc
 	a.initErr = nil
 	a.mu.Unlock()
 
@@ -320,6 +349,8 @@ type services struct {
 	mcp          *mcp.Service
 	localapi     *localapi.Service
 	opencode     *opencode.Engine
+	backup       *backup.Service
+	exportx      *exportx.Service
 	logger       *slog.Logger
 }
 
@@ -334,7 +365,8 @@ func (a *App) appServices() (*services, error) {
 		a.knowledge == nil || a.architecture == nil || a.design == nil || a.uiux == nil ||
 		a.debugx == nil || a.backend == nil || a.ai == nil || a.perms == nil || a.tasks == nil || a.features == nil ||
 		a.git == nil || a.versioning == nil || a.agents == nil ||
-		a.mcp == nil || a.localapi == nil || a.opencode == nil {
+		a.mcp == nil || a.localapi == nil || a.opencode == nil ||
+		a.backup == nil || a.exportx == nil {
 		return nil, apperr.New(apperr.CodeAppInternal, "aplikasi belum diinisialisasi")
 	}
 	return &services{
@@ -342,7 +374,8 @@ func (a *App) appServices() (*services, error) {
 		knowledge: a.knowledge, architecture: a.architecture, design: a.design, uiux: a.uiux,
 		debugx: a.debugx, backend: a.backend, ai: a.ai, perms: a.perms, tasks: a.tasks,
 		features: a.features, git: a.git, versioning: a.versioning, agents: a.agents,
-		mcp: a.mcp, localapi: a.localapi, opencode: a.opencode, logger: a.logger,
+		mcp: a.mcp, localapi: a.localapi, opencode: a.opencode, backup: a.backup,
+		exportx: a.exportx, logger: a.logger,
 	}, nil
 }
 
@@ -493,6 +526,20 @@ func (a *App) protectedLocalAPI(op string, fn func(ctx context.Context, svc *loc
 func (a *App) protectedOpenCode(op string, fn func(ctx context.Context, svc *opencode.Engine) error) error {
 	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
 		return fn(ctx, s.opencode)
+	})
+}
+
+// protectedBackup menjalankan binding backup & restore dengan auth guard.
+func (a *App) protectedBackup(op string, fn func(ctx context.Context, svc *backup.Service) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.backup)
+	})
+}
+
+// protectedExport menjalankan binding import/export dengan auth guard.
+func (a *App) protectedExport(op string, fn func(ctx context.Context, svc *exportx.Service) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.exportx)
 	})
 }
 
@@ -2529,6 +2576,226 @@ func (a *App) OpenCodeSetEnabled(enabled bool) (res opencode.Status, err error) 
 		var e error
 		res, e = svc.SetEnabled(ctx, enabled)
 		return e
+	})
+	return res, err
+}
+
+// --- Binding Backup & Restore (sesi 18) ---
+
+// saveFileDialog membuka dialog simpan file (dapat diganti hook test).
+func (a *App) saveFileDialog(title, defaultFilename string, filters []runtime.FileFilter) (string, error) {
+	if a.saveDialog != nil {
+		return a.saveDialog(defaultFilename, filters)
+	}
+	a.mu.Lock()
+	ctx := a.ctx
+	a.mu.Unlock()
+	if ctx == nil || ctx.Value("events") == nil {
+		return "", apperr.New(apperr.CodeAppInternal, "Dialog file hanya tersedia pada aplikasi desktop.")
+	}
+	return runtime.SaveFileDialog(ctx, runtime.SaveDialogOptions{
+		Title:                title,
+		DefaultFilename:      defaultFilename,
+		Filters:              filters,
+		CanCreateDirectories: true,
+	})
+}
+
+// openFileDialog membuka dialog pilih file (dapat diganti hook test).
+func (a *App) openFileDialog(title string, filters []runtime.FileFilter) (string, error) {
+	if a.openDialog != nil {
+		return a.openDialog(title, filters)
+	}
+	a.mu.Lock()
+	ctx := a.ctx
+	a.mu.Unlock()
+	if ctx == nil || ctx.Value("events") == nil {
+		return "", apperr.New(apperr.CodeAppInternal, "Dialog file hanya tersedia pada aplikasi desktop.")
+	}
+	return runtime.OpenFileDialog(ctx, runtime.OpenDialogOptions{
+		Title:   title,
+		Filters: filters,
+	})
+}
+
+var dbFileFilters = []runtime.FileFilter{{DisplayName: "Database MyFlow (*.db)", Pattern: "*.db"}}
+var importFileFilters = []runtime.FileFilter{{DisplayName: "Export MyFlow (*.json, *.zip)", Pattern: "*.json;*.zip"}}
+
+// ExportProject mengekspor bagian proyek ke format terpilih, meminta lokasi
+// simpan melalui dialog, lalu menulis file. Mengembalikan path hasil ("" bila
+// pengguna membatalkan dialog).
+func (a *App) ExportProject(projectID string, sections []string, format string) (res string, err error) {
+	err = a.protectedExport("ExportProject", func(ctx context.Context, svc *exportx.Service) error {
+		built, e := svc.Build(ctx, exportx.ExportRequest{ProjectID: projectID, Sections: sections, Format: format})
+		if e != nil {
+			return e
+		}
+		ext := filepath.Ext(built.FileName)
+		filters := []runtime.FileFilter{{DisplayName: "Export", Pattern: "*" + ext}}
+		target, e := a.saveFileDialog("Simpan Export Proyek", built.FileName, filters)
+		if e != nil {
+			return e
+		}
+		if strings.TrimSpace(target) == "" {
+			res = ""
+			return nil
+		}
+		p, e := svc.WriteExport(ctx, projectID, built, target)
+		if e != nil {
+			return e
+		}
+		res = p
+		return nil
+	})
+	return res, err
+}
+
+// ImportProjectPreview memvalidasi file export (JSON/ZIP) tanpa mengubah DB.
+// Bila sourcePath kosong, dialog pilih file dibuka lebih dulu.
+func (a *App) ImportProjectPreview(sourcePath string) (res exportx.ImportPreview, err error) {
+	err = a.protectedExport("ImportProjectPreview", func(ctx context.Context, svc *exportx.Service) error {
+		path := strings.TrimSpace(sourcePath)
+		if path == "" {
+			picked, e := a.openFileDialog("Pilih File Export untuk Diimpor", importFileFilters)
+			if e != nil {
+				return e
+			}
+			if strings.TrimSpace(picked) == "" {
+				return nil // dibatalkan
+			}
+			path = picked
+		}
+		p, e := svc.PreviewImport(ctx, path)
+		if e != nil {
+			return e
+		}
+		res = p
+		return nil
+	})
+	return res, err
+}
+
+// ImportProject mengimpor file export menjadi proyek baru aktif dalam satu
+// transaksi (rollback bila gagal). Bila sourcePath kosong, dialog dibuka.
+func (a *App) ImportProject(sourcePath string) (res exportx.ImportResult, err error) {
+	err = a.protectedExport("ImportProject", func(ctx context.Context, svc *exportx.Service) error {
+		path := strings.TrimSpace(sourcePath)
+		if path == "" {
+			picked, e := a.openFileDialog("Pilih File Export untuk Diimpor", importFileFilters)
+			if e != nil {
+				return e
+			}
+			if strings.TrimSpace(picked) == "" {
+				return nil
+			}
+			path = picked
+		}
+		r, e := svc.Import(ctx, path)
+		if e != nil {
+			return e
+		}
+		res = r
+		return nil
+	})
+	return res, err
+}
+
+// BackupsList mengembalikan daftar backup dari manifest (terbaru lebih dulu).
+func (a *App) BackupsList() (res []backup.Item, err error) {
+	err = a.protectedBackup("BackupsList", func(ctx context.Context, svc *backup.Service) error {
+		list, e := svc.ListBackups(ctx)
+		if e != nil {
+			return e
+		}
+		res = list
+		return nil
+	})
+	return res, err
+}
+
+// BackupCreate membuat backup manual sekarang.
+func (a *App) BackupCreate() (res backup.Item, err error) {
+	err = a.protectedBackup("BackupCreate", func(ctx context.Context, svc *backup.Service) error {
+		item, e := svc.CreateBackup(ctx, backup.KindManual)
+		if e != nil {
+			return e
+		}
+		res = item
+		return nil
+	})
+	return res, err
+}
+
+// BackupDelete menghapus satu file backup (wajib confirm=true).
+func (a *App) BackupDelete(fileName string, confirm bool) (err error) {
+	return a.protectedBackup("BackupDelete", func(ctx context.Context, svc *backup.Service) error {
+		return svc.DeleteBackup(ctx, fileName, confirm)
+	})
+}
+
+// BackupPickFile membuka dialog pilih file backup (.db) untuk divalidasi/direstore.
+func (a *App) BackupPickFile() (res string, err error) {
+	err = a.protectedBackup("BackupPickFile", func(ctx context.Context, _ *backup.Service) error {
+		picked, e := a.openFileDialog("Pilih File Backup", dbFileFilters)
+		if e != nil {
+			return e
+		}
+		res = picked
+		return nil
+	})
+	return res, err
+}
+
+// BackupValidate memvalidasi file backup read-only (integrity_check, versi
+// schema, ringkasan proyek) tanpa mengubah apa pun.
+func (a *App) BackupValidate(path string) (res backup.Validation, err error) {
+	err = a.protectedBackup("BackupValidate", func(ctx context.Context, svc *backup.Service) error {
+		v, e := svc.ValidateBackup(ctx, path)
+		if e != nil {
+			return e
+		}
+		res = v
+		return nil
+	})
+	return res, err
+}
+
+// BackupRestore memulihkan database dari file backup. confirm wajib berisi
+// jumlah proyek backup. Setelah sukses sesi berakhir (wajib login ulang).
+func (a *App) BackupRestore(path, confirm string) (res backup.RestoreResult, err error) {
+	err = a.protectedBackup("BackupRestore", func(ctx context.Context, svc *backup.Service) error {
+		r, e := svc.RestoreBackup(ctx, path, confirm)
+		if e != nil {
+			return e
+		}
+		res = r
+		return nil
+	})
+	return res, err
+}
+
+// BackupSettingsGet mengembalikan pengaturan auto backup.
+func (a *App) BackupSettingsGet() (res backup.Settings, err error) {
+	err = a.protectedBackup("BackupSettingsGet", func(ctx context.Context, svc *backup.Service) error {
+		st, e := svc.SettingsGet(ctx)
+		if e != nil {
+			return e
+		}
+		res = st
+		return nil
+	})
+	return res, err
+}
+
+// BackupSettingsSet menyimpan pengaturan auto backup (on/off, jadwal, retensi).
+func (a *App) BackupSettingsSet(input backup.SettingsInput) (res backup.Settings, err error) {
+	err = a.protectedBackup("BackupSettingsSet", func(ctx context.Context, svc *backup.Service) error {
+		st, e := svc.SettingsSet(ctx, input)
+		if e != nil {
+			return e
+		}
+		res = st
+		return nil
 	})
 	return res, err
 }

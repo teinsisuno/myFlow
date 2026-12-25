@@ -3,12 +3,15 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import {
+  BackupsList,
+  BackupSettingsGet,
   GetAppInfo,
   LocalApiStatus,
   LocalApiTokensList,
   McpPermissionsList,
   McpStatus,
   OpenCodeStatus,
+  ProjectsList,
   SetSetting,
 } from '../../wailsjs/go/main/App'
 import type { appmeta } from '../../wailsjs/go/models'
@@ -56,6 +59,17 @@ vi.mock('../../wailsjs/go/main/App', () => ({
   LocalApiTokenRevoke: vi.fn(),
   OpenCodeStatus: vi.fn(),
   OpenCodeSetEnabled: vi.fn(),
+  BackupsList: vi.fn(),
+  BackupCreate: vi.fn(),
+  BackupDelete: vi.fn(),
+  BackupPickFile: vi.fn(),
+  BackupValidate: vi.fn(),
+  BackupRestore: vi.fn(),
+  BackupSettingsGet: vi.fn(),
+  BackupSettingsSet: vi.fn(),
+  ExportProject: vi.fn(),
+  ImportProject: vi.fn(),
+  ImportProjectPreview: vi.fn(),
   SetSetting: vi.fn(),
   DashboardSummary: vi.fn(),
   ProjectArchive: vi.fn(),
@@ -127,6 +141,11 @@ describe('SettingsView', () => {
       enabled: false, available: false, version: '', verifiedAgainst: 'v2.0.16',
       binaryPath: '', contract: 'OpenCode v2 HTTP API', unavailableReason: 'Feature flag nonaktif.',
     } as never)
+    vi.mocked(BackupsList).mockReset().mockResolvedValue([])
+    vi.mocked(BackupSettingsGet).mockReset().mockResolvedValue({
+      autoEnabled: true, intervalHours: 24, retention: 7, folder: 'C:\\data\\backups', lastAutoAt: '',
+    } as never)
+    vi.mocked(ProjectsList).mockReset().mockResolvedValue([])
   })
 
   it('default menampilkan tab Umum dengan 7 tab dan pilihan bahasa/tema', async () => {
@@ -160,18 +179,25 @@ describe('SettingsView', () => {
     expect(text).toContain('13')
   })
 
-  it.each(['backup', 'io'] as const)(
-    '?tab=%s menampilkan panel info belum tersedia tanpa kontrol',
-    async (tab) => {
-      const { wrapper } = await mountAt(`/settings?tab=${tab}`)
-      const text = wrapper.text()
+  it('?tab=backup menampilkan panel Backup & Restore nyata', async () => {
+    const { wrapper } = await mountAt('/settings?tab=backup')
+    await flushPromises()
+    const text = wrapper.text()
+    expect(text).toContain(id.settings.backup.title)
+    expect(text).toContain(id.settings.backup.listTitle)
+    expect(wrapper.find('[data-action="backup-create"]').exists()).toBe(true)
+    expect(text).not.toContain(id.settings.unavailable.title)
+  })
 
-      expect(text).toContain(id.settings.unavailable.title)
-      expect(text).toContain(id.settings.unavailable[tab])
-      expect(wrapper.findAll('input')).toHaveLength(0)
-      expect(wrapper.findAll('button')).toHaveLength(0)
-    },
-  )
+  it('?tab=io menampilkan panel Import/Export nyata', async () => {
+    const { wrapper } = await mountAt('/settings?tab=io')
+    await flushPromises()
+    const text = wrapper.text()
+    expect(text).toContain(id.settings.io.title)
+    expect(text).toContain(id.settings.io.exportTitle)
+    expect(wrapper.find('[data-action="import-pick"]').exists()).toBe(true)
+    expect(text).not.toContain(id.settings.unavailable.title)
+  })
 
   it('?tab=ai menampilkan panel AI Providers dengan kontrol nyata', async () => {
     const { wrapper } = await mountAt('/settings?tab=ai')

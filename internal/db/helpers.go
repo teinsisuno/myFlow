@@ -19,7 +19,7 @@ func NewID() string {
 // WithTx menjalankan fn di dalam transaksi. Transaksi di-rollback bila fn
 // mengembalikan error atau panic (panic diteruskan kembali setelah rollback).
 func (d *DB) WithTx(ctx context.Context, fn func(tx *sql.Tx) error) (err error) {
-	if d == nil || d.DB == nil {
+	if d == nil {
 		return apperr.New(apperr.CodeDBError, "database belum dibuka")
 	}
 	tx, err := d.BeginTx(ctx, nil)

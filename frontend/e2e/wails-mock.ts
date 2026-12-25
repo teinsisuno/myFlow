@@ -85,6 +85,7 @@ export interface MockSeed {
   aiProviders?: Array<{ id: string; kind?: string; name: string; baseUrl?: string; hasKey?: boolean }>
   aiModels?: Array<{ id: string; providerId: string; modelId: string; displayName?: string }>
   projectDefaults?: Record<string, string>
+  backupPickPath?: string
 }
 
 /**
@@ -646,6 +647,21 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       createdAt: string
     }
 
+    interface MockBackupItem {
+      file: string
+      kind: string
+      createdAt: string
+      schemaVersion: number
+      sha256: string
+      sizeBytes: number
+      projectCount: number
+      snapshot?: {
+        projects: MockProject[]
+        domain: Record<string, MockDomain>
+        projectSettings: Record<string, Record<string, string>>
+      }
+    }
+
     interface PersistedState {
       projects: MockProject[]
       domain: Record<string, MockDomain>
@@ -666,6 +682,9 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       localApiPort?: number
       localApiTokens?: MockTokenRow[]
       openCodeEnabled?: boolean
+      backups?: MockBackupItem[]
+      backupSettings?: { autoEnabled: boolean; intervalHours: number; retention: number }
+      sessionCleared?: boolean
     }
 
     const STORAGE_KEY = 'myflow-e2e-mock-state'
@@ -699,6 +718,11 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
     let localApiPort = 34116
     let localApiTokens: MockTokenRow[] = []
     let openCodeEnabled = false
+    let backups: MockBackupItem[] = []
+    let backupSettings = { autoEnabled: true, intervalHours: 24, retention: 7 }
+    let sessionCleared = false
+    let exportSeq = 0
+    let backupPickPath = seedArg.backupPickPath ?? 'C:\\mock\\external\\myflow-external.db'
     let seq = 0
     const nextId = (prefix: string) => `${prefix}-${++seq}`
 
@@ -764,6 +788,9 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
           localApiPort,
           localApiTokens,
           openCodeEnabled,
+          backups,
+          backupSettings,
+          sessionCleared,
         }
         sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state))
       } catch {
@@ -795,6 +822,9 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         localApiPort = state.localApiPort ?? 34116
         localApiTokens = state.localApiTokens ?? []
         openCodeEnabled = state.openCodeEnabled ?? false
+        backups = state.backups ?? []
+        backupSettings = state.backupSettings ?? { autoEnabled: true, intervalHours: 24, retention: 7 }
+        sessionCleared = state.sessionCleared ?? false
         restored = true
       }
     } catch {
@@ -2825,6 +2855,102 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
       return found!
     }
 
+    const backupSettingsPayload = () => ({
+      autoEnabled: backupSettings.autoEnabled,
+      intervalHours: backupSettings.intervalHours,
+      retention: backupSettings.retention,
+      folder: 'C:\\mock\\backups',
+      lastAutoAt: backups.find((b) => b.kind === 'auto')?.createdAt ?? '',
+    })
+    const backupView = (b: MockBackupItem) => ({
+      file: b.file,
+      kind: b.kind,
+      createdAt: b.createdAt,
+      appVersion: '0.1.0-dev',
+      schemaVersion: b.schemaVersion,
+      sha256: b.sha256,
+      sizeBytes: b.sizeBytes,
+      projectCount: b.projectCount,
+    })
+    const createMockBackup = (kind: string): MockBackupItem => {
+      const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)
+      let file = `myflow-${stamp}.db`
+      let n = 2
+      while (backups.some((b) => b.file === file)) {
+        file = `myflow-${stamp}-${n}.db`
+        n++
+      }
+      exportSeq++
+      const item: MockBackupItem = {
+        file,
+        kind,
+        createdAt: nowIso(),
+        schemaVersion: 14,
+        sha256: exportSeq.toString(16).padStart(64, 'a'),
+        sizeBytes: 962560,
+        projectCount: projects.filter((p) => !p.deletedAt).length,
+        snapshot: {
+          projects: clone(projects),
+          domain: clone(domain),
+          projectSettings: clone(projectSettings),
+        },
+      }
+      backups.unshift(item)
+      if (kind === 'auto') {
+        const autos = backups.filter((b) => b.kind === 'auto')
+        for (const old of autos.slice(backupSettings.retention)) {
+          backups = backups.filter((b) => b.file !== old.file)
+        }
+      }
+      return item
+    }
+    const validationForPath = (path: string) => {
+      const p = trimText(path)
+      if (!p) fail('MF-VAL-400', 'Path backup wajib diisi.', { field: 'path' })
+      const base = p.split(/[\\/]/).pop() ?? ''
+      if (p.toLowerCase().includes('rusak')) fail('MF-BKP-INVALID', 'integrity_check gagal: file backup rusak.')
+      const item = backups.find((b) => b.file === base)
+      if (item) {
+        return {
+          path: p, file: item.file, kind: item.kind, appVersion: '0.1.0-dev',
+          schemaVersion: item.schemaVersion, latestSchemaVersion: 14, projectCount: item.projectCount,
+          sizeBytes: item.sizeBytes, sha256: item.sha256, createdAt: item.createdAt,
+          manifestMatched: true, integrityOk: true,
+        }
+      }
+      if (p.toLowerCase().includes('external')) {
+        return {
+          path: p, file: base, kind: '', appVersion: '', schemaVersion: 14, latestSchemaVersion: 14,
+          projectCount: 1, sizeBytes: 962560, sha256: 'e'.repeat(64), createdAt: nowIso(),
+          manifestMatched: false, integrityOk: true,
+        }
+      }
+      fail('MF-BKP-INVALID', 'File backup tidak ditemukan atau bukan file.')
+    }
+    const importPreviewPayload = () => {
+      const base = projects[0]
+      const d = base ? domain[base.id] : undefined
+      const counts = {
+        requirements: d ? d.requirements.length : 0,
+        architecture: d ? d.decisions.length + d.modules.length + d.diagrams.length : 0,
+        uiux: d ? d.uiNodes.length + d.uiPages.length : 0,
+        backend: d ? d.apiEndpoints.length + d.backendBindings.length : 0,
+      }
+      return {
+        sourcePath: 'C:\\mock\\exports\\import-proyek.zip',
+        fileName: 'import-proyek.zip',
+        format: 'zip',
+        formatVersion: 1,
+        appVersion: '0.1.0-dev',
+        exportedAt: nowIso(),
+        project: { name: `${base?.name ?? 'Proyek'} (Impor)`, description: 'Hasil impor mock' },
+        sections: ['requirements', 'architecture', 'uiux', 'backend'],
+        counts,
+        warnings: ['knowledge_index tidak diimpor langsung; indeks pengetahuan dibangun ulang dari entitas yang diimpor.'],
+        conflicts: [],
+        importable: true,
+      }
+    }
     const mcpStatusPayload = () => ({
       enabled: mcpEnabled,
       running: mcpEnabled,
@@ -2870,10 +2996,22 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
     }
 
     const api = {
-      AuthStatus: async () => ({ needsSetup: false, authenticated: true, username: 'tengku' }),
-      AuthLogin: async (username: string) => ({ needsSetup: false, authenticated: true, username }),
-      AuthSetup: async (username: string) => ({ needsSetup: false, authenticated: true, username }),
-      AuthLogout: async () => undefined,
+      AuthStatus: async () => ({ needsSetup: false, authenticated: !sessionCleared, username: sessionCleared ? '' : 'tengku' }),
+      AuthLogin: async (username: string) => {
+        sessionCleared = false
+        persist()
+        return { needsSetup: false, authenticated: true, username }
+      },
+      AuthSetup: async (username: string) => {
+        sessionCleared = false
+        persist()
+        return { needsSetup: false, authenticated: true, username }
+      },
+      AuthLogout: async () => {
+        sessionCleared = true
+        persist()
+        return undefined
+      },
       Health: async () => ({ status: 'ok', version: 'test', dbOk: true, schemaVersion: 13, platform: 'windows/amd64', time: nowIso() }),
       GetAppInfo: async () => ({
         name: 'MyFlow',
@@ -5967,6 +6105,133 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
         addActivity(p.id, 'git.task_branch')
         persist()
         return clone(br)
+      },
+      // --- sesi 18: Backup & Restore ---
+      BackupsList: async () => clone(backups.map(backupView)),
+      BackupCreate: async () => {
+        const item = createMockBackup('manual')
+        addActivity(projects[0]?.id ?? '', 'backup.create')
+        persist()
+        return backupView(item)
+      },
+      BackupDelete: async (file: string, confirm: boolean) => {
+        if (!confirm) fail('MF-BKP-CONFIRM', 'Penghapusan backup memerlukan konfirmasi.')
+        const idx = backups.findIndex((b) => b.file === file)
+        if (idx < 0) fail('MF-BKP-NOT_FOUND', 'Backup tidak ditemukan.')
+        backups.splice(idx, 1)
+        addActivity(projects[0]?.id ?? '', 'backup.delete')
+        persist()
+        return undefined
+      },
+      BackupPickFile: async () => backupPickPath,
+      BackupValidate: async (path: string) => validationForPath(path),
+      BackupRestore: async (path: string, confirm: string) => {
+        const v = validationForPath(path)
+        if (trimText(confirm) !== String(v.projectCount)) {
+          fail('MF-BKP-CONFIRM', 'Konfirmasi tidak cocok. Ketik jumlah proyek pada backup untuk melanjutkan.', { field: 'confirm' })
+        }
+        const pre = createMockBackup('pre_restore')
+        const base = path.split(/[\\/]/).pop() ?? ''
+        const item = backups.find((b) => b.file === base && b.snapshot)
+        if (item?.snapshot) {
+          projects = clone(item.snapshot.projects)
+          domain = clone(item.snapshot.domain)
+          projectSettings = clone(item.snapshot.projectSettings)
+        }
+        sessionCleared = true
+        const invalidKeys = aiProviders.filter((p) => p.hasKey).map((p) => p.name)
+        if (projects[0]) addActivity(projects[0].id, 'backup.restore')
+        persist()
+        return {
+          restoredFrom: v.file,
+          preRestoreBackup: backupView(pre),
+          validation: v,
+          projectCount: projects.length,
+          schemaVersion: 14,
+          providersKeyInvalid: invalidKeys,
+          reloginRequired: true,
+        }
+      },
+      BackupSettingsGet: async () => backupSettingsPayload(),
+      BackupSettingsSet: async (input: { autoEnabled: boolean; intervalHours: number; retention: number }) => {
+        if (!(input.intervalHours >= 1 && input.intervalHours <= 720)) {
+          fail('MF-VAL-400', 'Interval backup harus antara 1 dan 720 jam.', { field: 'intervalHours' })
+        }
+        if (!(input.retention >= 1 && input.retention <= 100)) {
+          fail('MF-VAL-400', 'Retensi backup harus antara 1 dan 100.', { field: 'retention' })
+        }
+        backupSettings = { autoEnabled: !!input.autoEnabled, intervalHours: input.intervalHours, retention: input.retention }
+        addActivity(projects[0]?.id ?? '', 'backup.settings.update')
+        persist()
+        return backupSettingsPayload()
+      },
+      // --- sesi 18: Import / Export ---
+      ExportProject: async (projectId: string, sections: string[], format: string) => {
+        const project = findProject(projectId)
+        const validFormats = ['json', 'markdown', 'html', 'zip', 'sql', 'openapi', 'git']
+        if (!validFormats.includes(format)) fail('MF-VAL-400', 'Format export tidak didukung: ' + format, { field: 'format' })
+        const allowed = ['entire', 'requirements', 'architecture', 'design', 'uiux', 'backend', 'ai_context', 'knowledge']
+        const list = Array.isArray(sections) ? sections : []
+        if (list.length === 0) fail('MF-VAL-400', 'Pilih minimal satu bagian untuk diekspor.', { field: 'sections' })
+        for (const sec of list) {
+          if (!allowed.includes(sec)) fail('MF-VAL-400', 'Bagian export tidak dikenal: ' + sec, { field: 'sections' })
+        }
+        const extMap: Record<string, string> = {
+          json: 'json', markdown: 'md', html: 'html', zip: 'zip', sql: 'sql', openapi: 'json', git: 'zip',
+        }
+        const slug = project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'project'
+        const label = list.length === 1 ? list[0] : list.includes('entire') ? 'entire' : 'multiple'
+        const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)
+        const fileName = `myflow-${slug}-${label}-${stamp}.${extMap[format]}`
+        exportSeq++
+        addActivity(projectId, 'export.project')
+        persist()
+        return `C:\\mock\\exports\\${fileName}`
+      },
+      ImportProjectPreview: async (sourcePath: string) => {
+        const path = trimText(sourcePath) || 'C:\\mock\\exports\\import-proyek.zip'
+        return {
+          ...importPreviewPayload(),
+          sourcePath: path,
+          fileName: path.split(/[\\/]/).pop() ?? 'import-proyek.zip',
+        }
+      },
+      ImportProject: async (sourcePath: string) => {
+        const path = trimText(sourcePath) || 'C:\\mock\\exports\\import-proyek.zip'
+        if (!path.toLowerCase().endsWith('.zip') && !path.toLowerCase().endsWith('.json')) {
+          fail('MF-EXP-INVALID', 'File import tidak valid.')
+        }
+        const pv = importPreviewPayload()
+        const id = nextId('proj')
+        const now = nowIso()
+        const tpl = templates[0]
+        const project: MockProject = {
+          id,
+          userId: '',
+          name: pv.project.name,
+          description: pv.project.description,
+          status: 'active',
+          templateId: tpl.id,
+          templateKey: tpl.templateKey,
+          templateName: tpl.name,
+          deletedAt: '',
+          createdAt: now,
+          updatedAt: now,
+        }
+        projects.unshift(project)
+        domain[id] = emptyDomain()
+        projectSettings[id] = {}
+        addActivity(id, 'project.import')
+        persist()
+        return {
+          projectId: id,
+          projectName: project.name,
+          status: 'active',
+          sections: pv.sections,
+          counts: pv.counts,
+          warnings: pv.warnings,
+          reindexed: true,
+        }
       },
     }
 
