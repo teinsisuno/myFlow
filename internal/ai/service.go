@@ -1027,3 +1027,18 @@ func (s *Service) SetProjectDefaultModel(ctx context.Context, projectID, modelID
 	}
 	return nil
 }
+
+// RuntimeProvider membangun adapter provider dengan API key didekripsi hanya
+// di memori (dipakai Task Engine/RunAssistantTask; key tidak pernah dikembalikan).
+func (s *Service) RuntimeProvider(ctx context.Context, providerID string) (providers.Provider, error) {
+	p, enc, err := s.loadProviderForCall(ctx, providerID)
+	if err != nil {
+		return nil, err
+	}
+	return s.buildProvider(p, enc)
+}
+
+// ModelConfig mengambil konfigurasi model berdasarkan ai_models.id.
+func (s *Service) ModelConfig(ctx context.Context, modelID string) (Model, error) {
+	return s.getModel(ctx, modelID)
+}

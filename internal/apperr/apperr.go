@@ -46,6 +46,15 @@ const (
 	CodeAIUnsupported     = "MF-AI-UNSUPPORTED"
 	CodeAICtxBudget       = "MF-AI-CTX_BUDGET"
 	CodeAIInvalidOutput   = "MF-AI-INVALID_OUTPUT"
+
+	// Kode domain task AI & permission (sesi 13).
+	CodeAITaskState         = "MF-AI-TASK_STATE"
+	CodeAITaskNotFound      = "MF-AI-TASK_NOT_FOUND"
+	CodeAITaskCancelled     = "MF-AI-TASK_CANCELLED"
+	CodeAITaskPanic         = "MF-AI-TASK_PANIC"
+	CodePermDenied          = "MF-PERM-DENIED"
+	CodePermApprovalExpired = "MF-PERM-APPROVAL_EXPIRED"
+	CodePermApprovalInvalid = "MF-PERM-APPROVAL_INVALID"
 )
 
 // Error adalah error terstruktur MyFlow.

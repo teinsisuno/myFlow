@@ -7,8 +7,14 @@ import (
 	"log/slog"
 	"runtime/debug"
 	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"myflow/internal/ai"
+	aicontext "myflow/internal/ai/context"
+	"myflow/internal/ai/permissions"
+	"myflow/internal/ai/tasks"
 	"myflow/internal/apperr"
 	"myflow/internal/appmeta"
 	"myflow/internal/architecture"
@@ -47,6 +53,8 @@ type App struct {
 	debugx       *debugx.Service
 	backend      *backend.Service
 	ai           *ai.Service
+	perms        *permissions.Engine
+	tasks        *tasks.Manager
 }
 
 // NewApp membuat App baru (belum diinisialisasi).
@@ -67,15 +75,38 @@ func (a *App) startup(ctx context.Context) {
 // shutdown dipanggil Wails saat aplikasi keluar.
 func (a *App) shutdown(_ context.Context) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.database != nil {
-		_ = a.database.Close()
-		a.database = nil
+	tasksSvc := a.tasks
+	database := a.database
+	logClose := a.logClose
+	a.tasks = nil
+	a.perms = nil
+	a.database = nil
+	a.logClose = nil
+	a.mu.Unlock()
+
+	if tasksSvc != nil {
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = tasksSvc.Shutdown(sctx)
+		cancel()
 	}
-	if a.logClose != nil {
-		_ = a.logClose.Close()
-		a.logClose = nil
+	if database != nil {
+		_ = database.Close()
 	}
+	if logClose != nil {
+		_ = logClose.Close()
+	}
+}
+
+// emitEvent mengirim event Wails ke UI hanya bila context Wails tersedia
+// (runtime.EventsEmit berhenti fatal pada context tanpa event bus, mis. test).
+func (a *App) emitEvent(name string, data ...any) {
+	a.mu.Lock()
+	ctx := a.ctx
+	a.mu.Unlock()
+	if ctx == nil || ctx.Value("events") == nil {
+		return
+	}
+	runtime.EventsEmit(ctx, name, data...)
 }
 
 func (a *App) init() error {
@@ -142,6 +173,22 @@ func (a *App) init() error {
 	backendSvc.SetIndexer(knowledgeSvc)
 	backendSvc.SetDebugSink(debugxSvc)
 	aiSvc := ai.New(database, logger)
+	compilerSvc := aicontext.New(database, logger)
+	permsSvc := permissions.New(database, logger)
+	tasksSvc := tasks.New(database, logger, compilerSvc, aiSvc)
+	tasksSvc.SetPermissions(permsSvc)
+	tasksSvc.SetDebugSink(debugxSvc)
+	emit := func(event string, data ...any) { a.emitEvent(event, data...) }
+	permsSvc.SetEmitter(emit)
+	tasksSvc.SetEmitter(emit)
+	if n, rerr := tasksSvc.RecoverInterrupted(ctx); rerr != nil {
+		logger.Warn("gagal memulihkan task interrupted", "error", rerr.Error())
+	} else if n > 0 {
+		logger.Info("task interrupted dipulihkan", "count", n)
+	}
+	if _, eerr := permsSvc.ExpireStale(ctx); eerr != nil {
+		logger.Warn("gagal meng-expire approval kedaluwarsa", "error", eerr.Error())
+	}
 
 	a.mu.Lock()
 	a.cfg = cfg
@@ -159,6 +206,8 @@ func (a *App) init() error {
 	a.debugx = debugxSvc
 	a.backend = backendSvc
 	a.ai = aiSvc
+	a.perms = permsSvc
+	a.tasks = tasksSvc
 	a.initErr = nil
 	a.mu.Unlock()
 
@@ -179,6 +228,8 @@ type services struct {
 	debugx       *debugx.Service
 	backend      *backend.Service
 	ai           *ai.Service
+	perms        *permissions.Engine
+	tasks        *tasks.Manager
 	logger       *slog.Logger
 }
 
@@ -191,13 +242,13 @@ func (a *App) appServices() (*services, error) {
 	}
 	if a.meta == nil || a.auth == nil || a.projects == nil || a.idea == nil ||
 		a.knowledge == nil || a.architecture == nil || a.design == nil || a.uiux == nil ||
-		a.debugx == nil || a.backend == nil || a.ai == nil {
+		a.debugx == nil || a.backend == nil || a.ai == nil || a.perms == nil || a.tasks == nil {
 		return nil, apperr.New(apperr.CodeAppInternal, "aplikasi belum diinisialisasi")
 	}
 	return &services{
 		meta: a.meta, auth: a.auth, projects: a.projects, idea: a.idea,
 		knowledge: a.knowledge, architecture: a.architecture, design: a.design, uiux: a.uiux,
-		debugx: a.debugx, backend: a.backend, ai: a.ai, logger: a.logger,
+		debugx: a.debugx, backend: a.backend, ai: a.ai, perms: a.perms, tasks: a.tasks, logger: a.logger,
 	}, nil
 }
 
@@ -285,6 +336,20 @@ func (a *App) protectedBackend(op string, fn func(ctx context.Context, svc *back
 func (a *App) protectedAI(op string, fn func(ctx context.Context, svc *ai.Service) error) error {
 	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
 		return fn(ctx, s.ai)
+	})
+}
+
+// protectedTasks menjalankan binding task engine dengan auth guard.
+func (a *App) protectedTasks(op string, fn func(ctx context.Context, svc *tasks.Manager) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.tasks)
+	})
+}
+
+// protectedPermissions menjalankan binding permission engine dengan auth guard.
+func (a *App) protectedPermissions(op string, fn func(ctx context.Context, svc *permissions.Engine) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.perms)
 	})
 }
 
@@ -1626,6 +1691,118 @@ func (a *App) AIProjectDefaultModelSet(projectID, modelID string) (err error) {
 	return a.protectedAI("AIProjectDefaultModelSet", func(ctx context.Context, svc *ai.Service) error {
 		return svc.SetProjectDefaultModel(ctx, projectID, modelID)
 	})
+}
+
+// --- Binding task engine, permission & approval (sesi 13) ---
+
+// TasksList mengembalikan daftar task proyek (terbaru lebih dulu).
+func (a *App) TasksList(projectID string, filter tasks.TaskFilter) (res []tasks.Task, err error) {
+	err = a.protectedTasks("TasksList", func(ctx context.Context, svc *tasks.Manager) error {
+		var e error
+		res, e = svc.ListTasks(ctx, projectID, filter)
+		return e
+	})
+	return res, err
+}
+
+// TaskGet mengembalikan detail task (events, changed files, approvals).
+func (a *App) TaskGet(projectID, taskID string) (res tasks.TaskDetail, err error) {
+	err = a.protectedTasks("TaskGet", func(ctx context.Context, svc *tasks.Manager) error {
+		var e error
+		res, e = svc.GetTask(ctx, projectID, taskID)
+		return e
+	})
+	return res, err
+}
+
+// TaskCancel membatalkan task queued/running/waiting_approval.
+func (a *App) TaskCancel(projectID, taskID string) (res tasks.Task, err error) {
+	err = a.protectedTasks("TaskCancel", func(ctx context.Context, svc *tasks.Manager) error {
+		var e error
+		res, e = svc.CancelTask(ctx, projectID, taskID)
+		return e
+	})
+	return res, err
+}
+
+// ApprovalsPendingList mengembalikan approval pending proyek.
+func (a *App) ApprovalsPendingList(projectID string) (res []permissions.Approval, err error) {
+	err = a.protectedPermissions("ApprovalsPendingList", func(ctx context.Context, svc *permissions.Engine) error {
+		var e error
+		res, e = svc.PendingApprovals(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// ApprovalDecide menyetujui/menolak approval pending (sekali pakai, tercatat di audit).
+func (a *App) ApprovalDecide(approvalID string, approve bool, note string) (res permissions.Approval, err error) {
+	err = a.protectedPermissions("ApprovalDecide", func(ctx context.Context, svc *permissions.Engine) error {
+		var e error
+		res, e = svc.Decide(ctx, approvalID, approve, note)
+		return e
+	})
+	return res, err
+}
+
+// ApprovalsHistoryList mengembalikan riwayat approval proyek.
+func (a *App) ApprovalsHistoryList(projectID string, filter permissions.ApprovalFilter) (res []permissions.Approval, err error) {
+	err = a.protectedPermissions("ApprovalsHistoryList", func(ctx context.Context, svc *permissions.Engine) error {
+		var e error
+		res, e = svc.ListApprovals(ctx, projectID, filter)
+		return e
+	})
+	return res, err
+}
+
+// AgentPolicyGet membaca policy izin proyek (max auto level).
+func (a *App) AgentPolicyGet(projectID string) (res permissions.Policy, err error) {
+	err = a.protectedPermissions("AgentPolicyGet", func(ctx context.Context, svc *permissions.Engine) error {
+		var e error
+		res, e = svc.GetPolicy(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// AgentPolicySet menyimpan policy izin proyek.
+func (a *App) AgentPolicySet(projectID string, policy permissions.Policy) (res permissions.Policy, err error) {
+	err = a.protectedPermissions("AgentPolicySet", func(ctx context.Context, svc *permissions.Engine) error {
+		var e error
+		res, e = svc.SetPolicy(ctx, projectID, policy)
+		return e
+	})
+	return res, err
+}
+
+// TerminalAllowlistGet membaca allowlist terminal efektif proyek.
+func (a *App) TerminalAllowlistGet(projectID string) (res []string, err error) {
+	err = a.protectedPermissions("TerminalAllowlistGet", func(ctx context.Context, svc *permissions.Engine) error {
+		var e error
+		res, e = svc.GetAllowlist(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// TerminalAllowlistSet menyimpan allowlist terminal proyek (exact / prefix `:*`).
+func (a *App) TerminalAllowlistSet(projectID string, allowlist []string) (res []string, err error) {
+	err = a.protectedPermissions("TerminalAllowlistSet", func(ctx context.Context, svc *permissions.Engine) error {
+		var e error
+		res, e = svc.SetAllowlist(ctx, projectID, allowlist)
+		return e
+	})
+	return res, err
+}
+
+// AiUsageSummary merangkum pemakaian token & biaya proyek.
+func (a *App) AiUsageSummary(projectID string) (res tasks.UsageSummary, err error) {
+	err = a.protectedTasks("AiUsageSummary", func(ctx context.Context, svc *tasks.Manager) error {
+		var e error
+		res, e = svc.UsageSummary(ctx, projectID)
+		return e
+	})
+	return res, err
 }
 
 // appCtx mengembalikan context aplikasi (fallback Background).

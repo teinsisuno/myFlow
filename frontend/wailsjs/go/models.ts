@@ -1836,6 +1836,115 @@ export namespace knowledge {
 
 }
 
+export namespace permissions {
+	
+	export class Action {
+	    type: string;
+	    projectId: string;
+	    taskId?: string;
+	    target?: string;
+	    params?: Record<string, any>;
+	    approvalId?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Action(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.type = source["type"];
+	        this.projectId = source["projectId"];
+	        this.taskId = source["taskId"];
+	        this.target = source["target"];
+	        this.params = source["params"];
+	        this.approvalId = source["approvalId"];
+	    }
+	}
+	export class Approval {
+	    id: string;
+	    projectId: string;
+	    taskId: string;
+	    actionType: string;
+	    actionHash: string;
+	    action: Action;
+	    target: string;
+	    level: string;
+	    risk: string;
+	    status: string;
+	    requestedAt: string;
+	    decidedAt: string;
+	    decidedNote: string;
+	    expiresAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Approval(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.taskId = source["taskId"];
+	        this.actionType = source["actionType"];
+	        this.actionHash = source["actionHash"];
+	        this.action = this.convertValues(source["action"], Action);
+	        this.target = source["target"];
+	        this.level = source["level"];
+	        this.risk = source["risk"];
+	        this.status = source["status"];
+	        this.requestedAt = source["requestedAt"];
+	        this.decidedAt = source["decidedAt"];
+	        this.decidedNote = source["decidedNote"];
+	        this.expiresAt = source["expiresAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ApprovalFilter {
+	    status: string;
+	    limit: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ApprovalFilter(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.limit = source["limit"];
+	    }
+	}
+	export class Policy {
+	    maxAutoLevel: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Policy(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.maxAutoLevel = source["maxAutoLevel"];
+	    }
+	}
+
+}
+
 export namespace projects {
 	
 	export class AIStatus {
@@ -2225,6 +2334,160 @@ export namespace projects {
 	        this.description = source["description"];
 	        this.stackNote = source["stackNote"];
 	        this.fromProjectId = source["fromProjectId"];
+	    }
+	}
+
+}
+
+export namespace tasks {
+	
+	export class Task {
+	    id: string;
+	    projectId: string;
+	    agentId: string;
+	    engine: string;
+	    taskType: string;
+	    permissionLevel: number;
+	    status: string;
+	    instruction: string;
+	    contextHash: string;
+	    contextJson?: string;
+	    inputSummary: string;
+	    changedFiles: string[];
+	    commandHistory: any[];
+	    testResults: any[];
+	    finalSummary: string;
+	    error?: Record<string, any>;
+	    createdAt: string;
+	    startedAt: string;
+	    finishedAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Task(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.agentId = source["agentId"];
+	        this.engine = source["engine"];
+	        this.taskType = source["taskType"];
+	        this.permissionLevel = source["permissionLevel"];
+	        this.status = source["status"];
+	        this.instruction = source["instruction"];
+	        this.contextHash = source["contextHash"];
+	        this.contextJson = source["contextJson"];
+	        this.inputSummary = source["inputSummary"];
+	        this.changedFiles = source["changedFiles"];
+	        this.commandHistory = source["commandHistory"];
+	        this.testResults = source["testResults"];
+	        this.finalSummary = source["finalSummary"];
+	        this.error = source["error"];
+	        this.createdAt = source["createdAt"];
+	        this.startedAt = source["startedAt"];
+	        this.finishedAt = source["finishedAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class TaskEvent {
+	    id: string;
+	    projectId: string;
+	    taskId: string;
+	    seq: number;
+	    type: string;
+	    payload: Record<string, any>;
+	    createdAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TaskEvent(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.taskId = source["taskId"];
+	        this.seq = source["seq"];
+	        this.type = source["type"];
+	        this.payload = source["payload"];
+	        this.createdAt = source["createdAt"];
+	    }
+	}
+	export class TaskDetail {
+	    task: Task;
+	    events: TaskEvent[];
+	    approvals: permissions.Approval[];
+	
+	    static createFrom(source: any = {}) {
+	        return new TaskDetail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.task = this.convertValues(source["task"], Task);
+	        this.events = this.convertValues(source["events"], TaskEvent);
+	        this.approvals = this.convertValues(source["approvals"], permissions.Approval);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class TaskFilter {
+	    status: string;
+	    taskType: string;
+	    engine: string;
+	    limit: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TaskFilter(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.taskType = source["taskType"];
+	        this.engine = source["engine"];
+	        this.limit = source["limit"];
+	    }
+	}
+	export class UsageSummary {
+	    projectId: string;
+	    totalRequests: number;
+	    promptTokens: number;
+	    completionTokens: number;
+	    totalTokens: number;
+	    cost: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new UsageSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectId = source["projectId"];
+	        this.totalRequests = source["totalRequests"];
+	        this.promptTokens = source["promptTokens"];
+	        this.completionTokens = source["completionTokens"];
+	        this.totalTokens = source["totalTokens"];
+	        this.cost = source["cost"];
 	    }
 	}
 

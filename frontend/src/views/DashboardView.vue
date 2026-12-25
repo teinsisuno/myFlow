@@ -97,6 +97,16 @@ const ACTIVITY_LABELS: Record<string, string> = {
   'ai.model.delete': 'dashboard.actions.aiModelDelete',
   'ai.project_default_model.set': 'dashboard.actions.aiProjectDefaultModelSet',
   'ai.context.compile': 'dashboard.actions.aiContextCompile',
+  'ai.task.create': 'dashboard.actions.aiTaskCreate',
+  'ai.task.cancel': 'dashboard.actions.aiTaskCancel',
+  'ai.task.recover': 'dashboard.actions.aiTaskRecover',
+  'approval.request': 'dashboard.actions.approvalRequest',
+  'approval.approve': 'dashboard.actions.approvalApprove',
+  'approval.deny': 'dashboard.actions.approvalDeny',
+  'approval.expire': 'dashboard.actions.approvalExpire',
+  'approval.used': 'dashboard.actions.approvalUsed',
+  'agent.policy.set': 'dashboard.actions.agentPolicySet',
+  'agent.allowlist.set': 'dashboard.actions.agentAllowlistSet',
 }
 
 const store = useProjectStore()

@@ -11,8 +11,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"myflow/internal/ai"
+	"myflow/internal/ai/permissions"
+	"myflow/internal/ai/tasks"
 	"myflow/internal/apperr"
 	"myflow/internal/architecture"
 	"myflow/internal/auth"
@@ -1665,5 +1668,152 @@ func TestAIBindingsFlow(t *testing.T) {
 	}
 	if err := app.AIProviderDelete(prov.ID); err != nil {
 		t.Fatalf("AIProviderDelete: %v", err)
+	}
+}
+
+func TestTaskPermissionBindingsRequireAuth(t *testing.T) {
+	app := newTestApp(t)
+	calls := []struct {
+		name string
+		call func() error
+	}{
+		{"TasksList", func() error { _, err := app.TasksList("p", tasks.TaskFilter{}); return err }},
+		{"TaskGet", func() error { _, err := app.TaskGet("p", "id"); return err }},
+		{"TaskCancel", func() error { _, err := app.TaskCancel("p", "id"); return err }},
+		{"ApprovalsPendingList", func() error { _, err := app.ApprovalsPendingList("p"); return err }},
+		{"ApprovalDecide", func() error { _, err := app.ApprovalDecide("id", true, ""); return err }},
+		{"ApprovalsHistoryList", func() error { _, err := app.ApprovalsHistoryList("p", permissions.ApprovalFilter{}); return err }},
+		{"AgentPolicyGet", func() error { _, err := app.AgentPolicyGet("p"); return err }},
+		{"AgentPolicySet", func() error {
+			_, err := app.AgentPolicySet("p", permissions.Policy{MaxAutoLevel: permissions.L2_WRITE})
+			return err
+		}},
+		{"TerminalAllowlistGet", func() error { _, err := app.TerminalAllowlistGet("p"); return err }},
+		{"TerminalAllowlistSet", func() error { _, err := app.TerminalAllowlistSet("p", []string{"npm test:*"}); return err }},
+		{"AiUsageSummary", func() error { _, err := app.AiUsageSummary("p"); return err }},
+	}
+	for _, c := range calls {
+		if err := c.call(); err == nil {
+			t.Errorf("%s harus ditolak sebelum login", c.name)
+		} else {
+			requireCode(t, err, apperr.CodeAuthUnauthorized)
+		}
+	}
+}
+
+func TestTaskPermissionBindingsFlow(t *testing.T) {
+	app := newTestApp(t)
+	if _, err := app.AuthSetup("tengku", "rahasia-kuat-123"); err != nil {
+		t.Fatalf("AuthSetup: %v", err)
+	}
+	proj, err := app.ProjectCreate(projects.ProjectInput{Name: "Proyek Task Binding"})
+	if err != nil {
+		t.Fatalf("ProjectCreate: %v", err)
+	}
+	pID := proj.Project.ID
+
+	// Policy & allowlist.
+	pol, err := app.AgentPolicyGet(pID)
+	if err != nil || pol.MaxAutoLevel != permissions.L2_WRITE {
+		t.Fatalf("AgentPolicyGet default = %+v, %v", pol, err)
+	}
+	pol, err = app.AgentPolicySet(pID, permissions.Policy{MaxAutoLevel: permissions.L3_EXECUTE})
+	if err != nil || pol.MaxAutoLevel != permissions.L3_EXECUTE {
+		t.Fatalf("AgentPolicySet = %+v, %v", pol, err)
+	}
+	if _, err := app.AgentPolicySet(pID, permissions.Policy{MaxAutoLevel: permissions.L4_PROTECTED}); err == nil {
+		t.Fatal("policy L4 harus ditolak (L4 selalu approval)")
+	}
+	if list, err := app.TerminalAllowlistGet(pID); err != nil || len(list) != 0 {
+		t.Fatalf("TerminalAllowlistGet awal = %v, %v", list, err)
+	}
+	list, err := app.TerminalAllowlistSet(pID, []string{"npm test:*", "go test ./..."})
+	if err != nil || len(list) != 2 {
+		t.Fatalf("TerminalAllowlistSet = %v, %v", list, err)
+	}
+	if _, err := app.TerminalAllowlistSet(pID, []string{"npm test && rm -rf /"}); err == nil {
+		t.Fatal("allowlist injeksi harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodeValInvalid)
+	}
+
+	// Approval flow lewat binding.
+	authResult := make(chan permissions.Decision, 1)
+	go func() {
+		authResult <- app.perms.Authorize(context.Background(), permissions.Action{
+			Type: "fs.delete", ProjectID: pID, Target: "src/lama.ts",
+		})
+	}()
+	var pending []permissions.Approval
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		pending, err = app.ApprovalsPendingList(pID)
+		if err == nil && len(pending) == 1 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(pending) != 1 {
+		t.Fatalf("ApprovalsPendingList = %+v, %v", pending, err)
+	}
+	decided, err := app.ApprovalDecide(pending[0].ID, true, "disetujui uji")
+	if err != nil || decided.Status != permissions.StatusApproved || decided.DecidedNote != "disetujui uji" {
+		t.Fatalf("ApprovalDecide = %+v, %v", decided, err)
+	}
+	dec := <-authResult
+	if !dec.Allowed || dec.ApprovalID != pending[0].ID {
+		t.Errorf("Authorize setelah approve = %+v", dec)
+	}
+	if _, err := app.ApprovalDecide(pending[0].ID, false, ""); err == nil {
+		t.Fatal("ApprovalDecide ulang harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodePermApprovalInvalid)
+	}
+	history, err := app.ApprovalsHistoryList(pID, permissions.ApprovalFilter{Status: permissions.StatusApproved})
+	if err != nil || len(history) != 1 || history[0].ID != pending[0].ID || history[0].Level != "L4_PROTECTED" {
+		t.Fatalf("ApprovalsHistoryList = %+v, %v", history, err)
+	}
+
+	// Task assistant via service + binding list/get/summary/cancel.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"model\":\"m\",\"choices\":[{\"delta\":{\"content\":\"{\\\"title\\\":\\\"Login\\\",\\\"description\\\":\\\"Masuk\\\",\\\"kind\\\":\\\"functional\\\"}\"},\"finish_reason\":\"stop\"}]}\n\n")
+		fmt.Fprint(w, "data: {\"model\":\"m\",\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":50,\"total_tokens\":150}}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	prov, err := app.AIProviderCreate(ai.ProviderInput{Kind: "openai_compatible", Name: "Mock Task", BaseURL: srv.URL})
+	if err != nil {
+		t.Fatalf("AIProviderCreate: %v", err)
+	}
+	model, err := app.AIModelCreate(ai.ModelInput{
+		ProviderID: prov.ID, ModelID: "m-task", SupportsJSONSchema: true, ContextBudget: 4000, MaxOutputTokens: 512,
+	})
+	if err != nil {
+		t.Fatalf("AIModelCreate: %v", err)
+	}
+	res, err := app.tasks.RunAssistantTask(context.Background(), tasks.TaskSpec{
+		ProjectID: pID, Type: "generate_requirement", Instruction: "Buat requirement login",
+		ProviderID: prov.ID, ModelID: model.ID, SchemaName: "requirement_draft",
+	})
+	if err != nil || !res.OK {
+		t.Fatalf("RunAssistantTask = %+v, %v", res, err)
+	}
+	taskList, err := app.TasksList(pID, tasks.TaskFilter{})
+	if err != nil || len(taskList) != 1 || taskList[0].ID != res.TaskID || taskList[0].Status != tasks.StatusCompleted {
+		t.Fatalf("TasksList = %+v, %v", taskList, err)
+	}
+	detail, err := app.TaskGet(pID, res.TaskID)
+	if err != nil || detail.Task.ContextHash != res.ContextHash || len(detail.Events) < 4 {
+		t.Fatalf("TaskGet = %+v, %v", detail, err)
+	}
+	usage, err := app.AiUsageSummary(pID)
+	if err != nil || usage.TotalRequests != 1 || usage.TotalTokens != 150 {
+		t.Fatalf("AiUsageSummary = %+v, %v", usage, err)
+	}
+	if _, err := app.TaskCancel(pID, res.TaskID); err == nil {
+		t.Fatal("TaskCancel task completed harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodeAITaskState)
 	}
 }

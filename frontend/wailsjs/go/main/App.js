@@ -70,6 +70,18 @@ export function AcceptanceCriteriaUpdate(arg1, arg2, arg3) {
   return window['go']['main']['App']['AcceptanceCriteriaUpdate'](arg1, arg2, arg3);
 }
 
+export function AgentPolicyGet(arg1) {
+  return window['go']['main']['App']['AgentPolicyGet'](arg1);
+}
+
+export function AgentPolicySet(arg1, arg2) {
+  return window['go']['main']['App']['AgentPolicySet'](arg1, arg2);
+}
+
+export function AiUsageSummary(arg1) {
+  return window['go']['main']['App']['AiUsageSummary'](arg1);
+}
+
 export function ApiEndpointsCreate(arg1, arg2) {
   return window['go']['main']['App']['ApiEndpointsCreate'](arg1, arg2);
 }
@@ -88,6 +100,18 @@ export function ApiEndpointsUnlock(arg1, arg2) {
 
 export function ApiEndpointsUpdate(arg1, arg2, arg3) {
   return window['go']['main']['App']['ApiEndpointsUpdate'](arg1, arg2, arg3);
+}
+
+export function ApprovalDecide(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ApprovalDecide'](arg1, arg2, arg3);
+}
+
+export function ApprovalsHistoryList(arg1, arg2) {
+  return window['go']['main']['App']['ApprovalsHistoryList'](arg1, arg2);
+}
+
+export function ApprovalsPendingList(arg1) {
+  return window['go']['main']['App']['ApprovalsPendingList'](arg1);
 }
 
 export function ArchitectureDiagramCreate(arg1, arg2) {
@@ -436,6 +460,26 @@ export function ResponseSchemasSave(arg1, arg2) {
 
 export function SetSetting(arg1, arg2) {
   return window['go']['main']['App']['SetSetting'](arg1, arg2);
+}
+
+export function TaskCancel(arg1, arg2) {
+  return window['go']['main']['App']['TaskCancel'](arg1, arg2);
+}
+
+export function TaskGet(arg1, arg2) {
+  return window['go']['main']['App']['TaskGet'](arg1, arg2);
+}
+
+export function TasksList(arg1, arg2) {
+  return window['go']['main']['App']['TasksList'](arg1, arg2);
+}
+
+export function TerminalAllowlistGet(arg1) {
+  return window['go']['main']['App']['TerminalAllowlistGet'](arg1);
+}
+
+export function TerminalAllowlistSet(arg1, arg2) {
+  return window['go']['main']['App']['TerminalAllowlistSet'](arg1, arg2);
 }
 
 export function UiNodeInteractionsCreate(arg1, arg2, arg3) {

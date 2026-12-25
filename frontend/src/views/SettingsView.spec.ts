@@ -18,6 +18,17 @@ vi.mock('../../wailsjs/go/main/App', () => ({
   AIProvidersList: vi.fn(),
   AIModelsList: vi.fn(),
   AIProjectDefaultModelGet: vi.fn(),
+  AgentPolicyGet: vi.fn(),
+  AgentPolicySet: vi.fn(),
+  AiUsageSummary: vi.fn(),
+  ApprovalDecide: vi.fn(),
+  ApprovalsHistoryList: vi.fn(),
+  ApprovalsPendingList: vi.fn(),
+  TasksList: vi.fn(),
+  TaskCancel: vi.fn(),
+  TaskGet: vi.fn(),
+  TerminalAllowlistGet: vi.fn(),
+  TerminalAllowlistSet: vi.fn(),
   GetAppInfo: vi.fn(),
   GetSetting: vi.fn(),
   SetSetting: vi.fn(),
@@ -110,7 +121,7 @@ describe('SettingsView', () => {
     expect(text).toContain('13')
   })
 
-  it.each(['agent', 'mcp', 'backup', 'io'] as const)(
+  it.each(['mcp', 'backup', 'io'] as const)(
     '?tab=%s menampilkan panel info belum tersedia tanpa kontrol',
     async (tab) => {
       const { wrapper } = await mountAt(`/settings?tab=${tab}`)
@@ -131,6 +142,15 @@ describe('SettingsView', () => {
     expect(text).toContain(id.settings.ai.providersTitle)
     expect(text).toContain(id.settings.ai.emptyTitle)
     expect(wrapper.find('[data-action="ai-add-provider"]').exists()).toBe(true)
+    expect(text).not.toContain(id.settings.unavailable.title)
+  })
+
+  it('?tab=agent menampilkan panel Agent & Permission dengan pesan tanpa proyek', async () => {
+    const { wrapper } = await mountAt('/settings?tab=agent')
+    await flushPromises()
+    const text = wrapper.text()
+    expect(text).toContain(id.settings.agent.title)
+    expect(text).toContain(id.settings.agent.noProject)
     expect(text).not.toContain(id.settings.unavailable.title)
   })
 

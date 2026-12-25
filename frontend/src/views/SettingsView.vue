@@ -9,6 +9,7 @@ import { SETTINGS_TABS, parseSettingsTab, useUiStore, type SettingsTab } from '.
 import PageHeader from '../components/common/PageHeader.vue'
 import EmptyState from '../components/common/EmptyState.vue'
 import AiSettingsPanel from '../components/settings/AiSettingsPanel.vue'
+import AgentSettingsPanel from '../components/settings/AgentSettingsPanel.vue'
 
 const TAB_LABEL_KEYS: Record<SettingsTab, string> = {
   umum: 'settings.tabs.umum',
@@ -163,6 +164,9 @@ onMounted(() => {
 
     <!-- AI Providers: konfigurasi provider/model/API key terenkripsi (sesi 12). -->
     <AiSettingsPanel v-else-if="activeTab === 'ai'" />
+
+    <!-- Agent & Permission: max auto level & allowlist terminal (sesi 13). -->
+    <AgentSettingsPanel v-else-if="activeTab === 'agent'" />
 
     <!-- Tentang: informasi aplikasi nyata dari binding GetAppInfo. -->
     <div

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onBeforeUnmount, onMounted, watch } from 'vue'
 import { RouterView } from 'vue-router'
 import Sidebar from './Sidebar.vue'
 import Header from './Header.vue'
@@ -7,13 +7,36 @@ import ActivityPanel from './ActivityPanel.vue'
 import ProjectSwitcher from '../project/ProjectSwitcher.vue'
 import { useUiStore } from '../../stores/ui'
 import { useProjectStore } from '../../stores/project'
+import { useTasksStore } from '../../stores/tasks'
 
 const ui = useUiStore()
 const projectStore = useProjectStore()
+const tasksStore = useTasksStore()
+
+watch(
+  () => projectStore.activeProjectId,
+  (id) => {
+    void tasksStore.loadProject(id)
+  },
+  { immediate: true },
+)
+
+watch(
+  () => tasksStore.badgeCount,
+  (count) => {
+    ui.activityCount = count
+  },
+  { immediate: true },
+)
 
 onMounted(() => {
+  tasksStore.subscribe()
   void ui.loadPreferences()
   void projectStore.loadProjects()
+})
+
+onBeforeUnmount(() => {
+  tasksStore.unsubscribe()
 })
 </script>
 

@@ -30,9 +30,37 @@ export interface MockSeedProject {
   activities?: string[]
 }
 
+export interface MockSeedTask {
+  id: string
+  projectId?: string
+  taskType?: string
+  instruction?: string
+  status?: string
+  finalSummary?: string
+  inputSummary?: string
+  createdAt?: string
+}
+
+export interface MockSeedApproval {
+  id: string
+  projectId?: string
+  taskId?: string
+  actionType?: string
+  target?: string
+  level?: string
+  risk?: string
+  status?: string
+  params?: Record<string, unknown>
+  requestedAt?: string
+  expiresAt?: string
+  decidedNote?: string
+}
+
 export interface MockSeed {
   projects?: MockSeedProject[]
   settings?: Record<string, string>
+  tasks?: MockSeedTask[]
+  approvals?: MockSeedApproval[]
 }
 
 /**
@@ -485,6 +513,46 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       endpointAllowlist?: string[]
     }
 
+    interface MockTask {
+      id: string
+      projectId: string
+      agentId: string
+      engine: string
+      taskType: string
+      permissionLevel: number
+      status: string
+      instruction: string
+      contextHash: string
+      contextJson: string
+      inputSummary: string
+      changedFiles: string[]
+      commandHistory: Array<Record<string, unknown>>
+      testResults: Array<Record<string, unknown>>
+      finalSummary: string
+      error?: Record<string, unknown>
+      createdAt: string
+      startedAt: string
+      finishedAt: string
+      updatedAt: string
+    }
+
+    interface MockApproval {
+      id: string
+      projectId: string
+      taskId: string
+      actionType: string
+      actionHash: string
+      action: { type: string; projectId: string; taskId?: string; target?: string; params?: Record<string, unknown> }
+      target: string
+      level: string
+      risk: string
+      status: string
+      requestedAt: string
+      decidedAt: string
+      decidedNote: string
+      expiresAt: string
+    }
+
     interface PersistedState {
       projects: MockProject[]
       domain: Record<string, MockDomain>
@@ -494,6 +562,10 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       seq: number
       aiProviders?: MockAiProvider[]
       aiModels?: MockAiModel[]
+      tasks?: MockTask[]
+      approvals?: MockApproval[]
+      agentPolicies?: Record<string, number>
+      terminalAllowlists?: Record<string, string[]>
     }
 
     const STORAGE_KEY = 'myflow-e2e-mock-state'
@@ -516,6 +588,10 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
     let projectSettings: Record<string, Record<string, string>> = {}
     let aiProviders: MockAiProvider[] = []
     let aiModels: MockAiModel[] = []
+    let taskRows: MockTask[] = []
+    let approvalRows: MockApproval[] = []
+    let agentPolicies: Record<string, number> = {}
+    let terminalAllowlists: Record<string, string[]> = {}
     let seq = 0
     const nextId = (prefix: string) => `${prefix}-${++seq}`
 
@@ -555,6 +631,7 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       endpointAllowlist: ['http://localhost', 'http://127.0.0.1'],
     })
 
+
     const persist = () => {
       try {
         const state: PersistedState = {
@@ -566,6 +643,10 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
           seq,
           aiProviders,
           aiModels,
+          tasks: taskRows,
+          approvals: approvalRows,
+          agentPolicies,
+          terminalAllowlists,
         }
         sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state))
       } catch {
@@ -586,6 +667,10 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         seq = state.seq ?? 0
         aiProviders = state.aiProviders ?? []
         aiModels = state.aiModels ?? []
+        taskRows = state.tasks ?? []
+        approvalRows = state.approvals ?? []
+        agentPolicies = state.agentPolicies ?? {}
+        terminalAllowlists = state.terminalAllowlists ?? {}
         restored = true
       }
     } catch {
@@ -1924,6 +2009,54 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
         ? clone(input.cost as Record<string, unknown>)
         : {}
       return { providerId, modelId, displayName, contextBudget, maxOutputTokens, supportsJsonSchema, cost }
+    }
+
+    const isSafeCommandMock = (command: string): boolean => {
+      const cmd = command.trim()
+      if (!cmd) return false
+      for (let i = 0; i < cmd.length; i++) {
+        const code = cmd.charCodeAt(i)
+        if (code < 0x20 || code === 0x7f) return false
+      }
+      return !/[;&|<>`$(){}%^]/.test(cmd)
+    }
+    const normalizeAllowlistMock = (raw: unknown): string[] => {
+      if (!Array.isArray(raw)) fail('MF-VAL-400', 'Allowlist harus array.', { field: 'allowlist' })
+      const entries = raw as unknown[]
+      if (entries.length > 100) {
+        fail('MF-VAL-400', 'Allowlist terminal maksimal 100 entri.', { field: 'allowlist' })
+      }
+      const out: string[] = []
+      const seen = new Set<string>()
+      for (let i = 0; i < entries.length; i++) {
+        const item = entries[i]
+        if (typeof item !== 'string' || item.trim() === '') {
+          fail('MF-VAL-400', 'Entri allowlist tidak boleh kosong.', { field: 'allowlist', index: i })
+        }
+        let entry = (item as string).trim()
+        if (entry.length > 200) {
+          fail('MF-VAL-400', 'Entri allowlist terlalu panjang (maks 200 karakter).', { field: 'allowlist', index: i })
+        }
+        if (/[\x00-\x1f\x7f]/.test(entry)) {
+          fail('MF-VAL-400', 'Entri allowlist tidak boleh memuat baris baru atau karakter kontrol.', { field: 'allowlist', index: i })
+        }
+        if (entry.includes('*')) {
+          if (!entry.endsWith(':*')) {
+            fail('MF-VAL-400', "Wildcard hanya didukung sebagai akhiran ':*' (contoh: npm test:*).", { field: 'allowlist', index: i })
+          }
+          const prefix = entry.slice(0, -2).trim()
+          if (!prefix || prefix.includes('*') || !isSafeCommandMock(prefix)) {
+            fail('MF-VAL-400', 'Prefix allowlist memuat karakter yang tidak diizinkan.', { field: 'allowlist', index: i })
+          }
+          entry = prefix + ':*'
+        } else if (!isSafeCommandMock(entry)) {
+          fail('MF-VAL-400', 'Perintah allowlist memuat karakter shell yang tidak diizinkan (&&, ;, |, >, <, $, backtick, dll.).', { field: 'allowlist', index: i })
+        }
+        if (seen.has(entry)) continue
+        seen.add(entry)
+        out.push(entry)
+      }
+      return out
     }
 
     const api = {
@@ -4052,6 +4185,126 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
         addActivity(p.id, 'ai.project_default_model.set')
         persist()
       },
+      // --- Task Engine, Permission & Approval (sesi 13) ---
+      TasksList: async (projectId: string, filter: Record<string, unknown> = {}) => {
+        const p = findProject(projectId)
+        const status = trimText(typeof filter?.status === 'string' ? filter.status : '')
+        const taskType = trimText(typeof filter?.taskType === 'string' ? filter.taskType : '')
+        const engine = trimText(typeof filter?.engine === 'string' ? filter.engine : '')
+        let list = taskRows.filter((t) => t.projectId === p.id)
+        if (status) list = list.filter((t) => t.status === status)
+        if (taskType) list = list.filter((t) => t.taskType === taskType)
+        if (engine) list = list.filter((t) => t.engine === engine)
+        list = [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+        const limit = typeof filter?.limit === 'number' && filter.limit > 0 ? Math.min(filter.limit, 200) : 50
+        return clone(list.slice(0, limit).map((t) => ({ ...t, contextJson: '' })))
+      },
+      TaskGet: async (projectId: string, taskId: string) => {
+        const p = findProject(projectId)
+        const t = taskRows.find((x) => x.id === taskId && x.projectId === p.id)
+        if (!t) fail('MF-AI-TASK_NOT_FOUND', 'Task AI tidak ditemukan.')
+        const approvals = approvalRows.filter((a) => a.projectId === p.id && a.taskId === taskId)
+        const events = [
+          {
+            id: 'evt-mock-' + t.id,
+            projectId: p.id,
+            taskId: t.id,
+            seq: 1,
+            type: 'task.status',
+            payload: { from: '', to: t.status },
+            createdAt: t.createdAt,
+          },
+        ]
+        return { task: clone(t), events: clone(events), approvals: clone(approvals) }
+      },
+      TaskCancel: async (projectId: string, taskId: string) => {
+        const p = findProject(projectId)
+        const t = taskRows.find((x) => x.id === taskId && x.projectId === p.id)
+        if (!t) fail('MF-AI-TASK_NOT_FOUND', 'Task AI tidak ditemukan.')
+        if (['completed', 'failed', 'cancelled', 'interrupted'].includes(t.status)) {
+          fail('MF-AI-TASK_STATE', `Task sudah berstatus ${t.status} dan tidak dapat dibatalkan.`, { status: t.status })
+        }
+        const now = nowIso()
+        t.status = 'cancelled'
+        t.finishedAt = now
+        t.updatedAt = now
+        t.finalSummary = 'Task dibatalkan oleh pengguna.'
+        t.error = { code: 'MF-AI-TASK_CANCELLED', message: 'Task dibatalkan oleh pengguna.' }
+        addActivity(p.id, 'ai.task.cancel')
+        persist()
+        return clone(t)
+      },
+      ApprovalsPendingList: async (projectId: string) => {
+        const p = findProject(projectId)
+        const now = nowIso()
+        for (const a of approvalRows) {
+          if (a.projectId === p.id && a.status === 'pending' && a.expiresAt <= now) {
+            a.status = 'expired'
+            a.decidedAt = now
+          }
+        }
+        return clone(approvalRows.filter((a) => a.projectId === p.id && a.status === 'pending'))
+      },
+      ApprovalsHistoryList: async (projectId: string, filter: Record<string, unknown> = {}) => {
+        const p = findProject(projectId)
+        const status = trimText(typeof filter?.status === 'string' ? filter.status : '')
+        let list = approvalRows.filter((a) => a.projectId === p.id)
+        if (status) list = list.filter((a) => a.status === status)
+        list = [...list].sort((a, b) => b.requestedAt.localeCompare(a.requestedAt) || b.id.localeCompare(a.id))
+        const limit = typeof filter?.limit === 'number' && filter.limit > 0 ? Math.min(filter.limit, 200) : 50
+        return clone(list.slice(0, limit))
+      },
+      ApprovalDecide: async (approvalId: string, approve: boolean, note: string) => {
+        const id = trimText(approvalId)
+        const a = approvalRows.find((x) => x.id === id)
+        if (!a) fail('MF-DB-404', 'Approval tidak ditemukan.')
+        if (a.status === 'expired') fail('MF-PERM-APPROVAL_EXPIRED', 'Approval sudah kedaluwarsa.')
+        if (a.status !== 'pending') fail('MF-PERM-APPROVAL_INVALID', 'Approval sudah diputuskan sebelumnya.')
+        const now = nowIso()
+        if (a.expiresAt <= now) {
+          a.status = 'expired'
+          a.decidedAt = now
+          persist()
+          fail('MF-PERM-APPROVAL_EXPIRED', 'Approval sudah kedaluwarsa.')
+        }
+        a.status = approve ? 'approved' : 'denied'
+        a.decidedAt = now
+        a.decidedNote = trimText(note ?? '')
+        addActivity(a.projectId, approve ? 'approval.approve' : 'approval.deny')
+        persist()
+        return clone(a)
+      },
+      AgentPolicyGet: async (projectId: string) => {
+        const p = findProject(projectId)
+        return { maxAutoLevel: agentPolicies[p.id] ?? 2 }
+      },
+      AgentPolicySet: async (projectId: string, policy: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const level = Number(policy?.maxAutoLevel ?? 0)
+        if (level !== 1 && level !== 2 && level !== 3) {
+          fail('MF-VAL-400', 'Max auto level harus L1, L2, atau L3 (L4 selalu memerlukan approval).', { field: 'maxAutoLevel' })
+        }
+        agentPolicies[p.id] = level
+        addActivity(p.id, 'agent.policy.set')
+        persist()
+        return { maxAutoLevel: level }
+      },
+      TerminalAllowlistGet: async (projectId: string) => {
+        const p = findProject(projectId)
+        return clone(terminalAllowlists[p.id] ?? [])
+      },
+      TerminalAllowlistSet: async (projectId: string, allowlist: string[]) => {
+        const p = findProject(projectId)
+        const normalized = normalizeAllowlistMock(allowlist)
+        terminalAllowlists[p.id] = clone(normalized)
+        addActivity(p.id, 'agent.allowlist.set')
+        persist()
+        return clone(normalized)
+      },
+      AiUsageSummary: async (projectId: string) => {
+        const p = findProject(projectId)
+        return { projectId: p.id, totalRequests: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, cost: 0 }
+      },
       DesignPreviewHtml: async (projectId: string) => {
         const p = findProject(projectId)
         return buildPreviewHtmlMock(p, domainFor(p), '')
@@ -4060,6 +4313,57 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
         const p = findProject(projectId)
         return buildPreviewHtmlMock(p, domainFor(p), trimText(componentKey))
       },
+    }
+
+    if (!restored) {
+      for (const st of seedArg.tasks ?? []) {
+        const now = st.createdAt ?? nowIso()
+        taskRows.push({
+          id: st.id,
+          projectId: st.projectId ?? '',
+          agentId: 'native',
+          engine: 'native',
+          taskType: st.taskType ?? 'modify_ui',
+          permissionLevel: 1,
+          status: st.status ?? 'queued',
+          instruction: st.instruction ?? '',
+          contextHash: '',
+          contextJson: '',
+          inputSummary: st.inputSummary ?? st.instruction ?? '',
+          changedFiles: [],
+          commandHistory: [],
+          testResults: [],
+          finalSummary: st.finalSummary ?? '',
+          createdAt: now,
+          startedAt: st.status === 'running' || st.status === 'completed' ? now : '',
+          finishedAt: st.status === 'completed' || st.status === 'failed' || st.status === 'cancelled' || st.status === 'interrupted' ? now : '',
+          updatedAt: now,
+        })
+      }
+      for (const ap of seedArg.approvals ?? []) {
+        const now = ap.requestedAt ?? nowIso()
+        const expires = ap.expiresAt ?? new Date(Date.now() + 15 * 60 * 1000).toISOString()
+        const projectId = ap.projectId ?? ''
+        const actionType = ap.actionType ?? 'fs.delete'
+        const target = ap.target ?? ''
+        const params = ap.params ?? {}
+        approvalRows.push({
+          id: ap.id,
+          projectId,
+          taskId: ap.taskId ?? '',
+          actionType,
+          actionHash: 'sha256:mock',
+          action: { type: actionType, projectId, taskId: ap.taskId ?? '', target, params },
+          target,
+          level: ap.level ?? 'L4_PROTECTED',
+          risk: ap.risk ?? 'high',
+          status: ap.status ?? 'pending',
+          requestedAt: now,
+          decidedAt: ap.status && ap.status !== 'pending' ? now : '',
+          decidedNote: ap.decidedNote ?? '',
+          expiresAt: expires,
+        })
+      }
     }
 
     w.go = { main: { App: api } }

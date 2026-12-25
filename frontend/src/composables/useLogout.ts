@@ -2,6 +2,7 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useProjectStore } from '../stores/project'
+import { useTasksStore } from '../stores/tasks'
 
 /** Alur logout bersama untuk Sidebar dan menu pengguna di Header. */
 export function useLogout() {
@@ -12,6 +13,7 @@ export function useLogout() {
   async function logout(): Promise<void> {
     const ok = await auth.logout()
     if (ok) {
+      useTasksStore().reset()
       useProjectStore().reset()
       await router.replace({ name: 'login' })
     }
