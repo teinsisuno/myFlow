@@ -12,7 +12,9 @@ import {projects} from '../models';
 import {debugx} from '../models';
 import {design} from '../models';
 import {appmeta} from '../models';
+import {gitx} from '../models';
 import {knowledge} from '../models';
+import {versioning} from '../models';
 import {uiux} from '../models';
 
 export function AIModelCreate(arg1:ai.ModelInput):Promise<ai.Model>;
@@ -201,6 +203,36 @@ export function GetAppInfo():Promise<appmeta.AppInfo>;
 
 export function GetSetting(arg1:string):Promise<string>;
 
+export function GitBranchCreate(arg1:string,arg2:string):Promise<gitx.Branch>;
+
+export function GitBranches(arg1:string):Promise<Array<gitx.Branch>>;
+
+export function GitCheckout(arg1:string,arg2:string,arg3:boolean):Promise<gitx.RepoStatus>;
+
+export function GitCommit(arg1:string,arg2:string):Promise<gitx.CommitResult>;
+
+export function GitCommits(arg1:string,arg2:number,arg3:string):Promise<Array<gitx.Commit>>;
+
+export function GitConflicts(arg1:string):Promise<Array<string>>;
+
+export function GitDetect(arg1:string):Promise<gitx.RepoStatus>;
+
+export function GitDiff(arg1:string,arg2:string,arg3:boolean,arg4:string):Promise<gitx.DiffResult>;
+
+export function GitInit(arg1:string):Promise<gitx.RepoStatus>;
+
+export function GitMerge(arg1:string,arg2:string,arg3:string):Promise<gitx.MergeResult>;
+
+export function GitRevert(arg1:string,arg2:string):Promise<gitx.RevertResult>;
+
+export function GitStage(arg1:string,arg2:Array<string>):Promise<gitx.RepoStatus>;
+
+export function GitStatus(arg1:string):Promise<gitx.RepoStatus>;
+
+export function GitTagCreate(arg1:string,arg2:string,arg3:string):Promise<gitx.Tag>;
+
+export function GitUnstage(arg1:string,arg2:Array<string>):Promise<gitx.RepoStatus>;
+
 export function Health():Promise<appmeta.HealthResult>;
 
 export function IdeaAiGenerate(arg1:string,arg2:features.IdeaAiRequest):Promise<features.GenerationResult>;
@@ -268,6 +300,16 @@ export function ResponseSchemasList(arg1:string,arg2:string,arg3:string):Promise
 export function ResponseSchemasSave(arg1:string,arg2:backend.ResponseSchemaInput):Promise<backend.ResponseSchema>;
 
 export function SetSetting(arg1:string,arg2:string):Promise<void>;
+
+export function SnapshotCreate(arg1:string,arg2:string):Promise<versioning.Snapshot>;
+
+export function SnapshotDiff(arg1:string,arg2:string,arg3:string):Promise<versioning.SnapshotDiff>;
+
+export function SnapshotGet(arg1:string,arg2:string):Promise<versioning.Snapshot>;
+
+export function SnapshotRestore(arg1:string,arg2:string):Promise<versioning.RestoreResult>;
+
+export function SnapshotsList(arg1:string,arg2:number):Promise<Array<versioning.Snapshot>>;
 
 export function TaskCancel(arg1:string,arg2:string):Promise<tasks.Task>;
 

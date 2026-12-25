@@ -55,6 +55,21 @@ const (
 	CodePermDenied          = "MF-PERM-DENIED"
 	CodePermApprovalExpired = "MF-PERM-APPROVAL_EXPIRED"
 	CodePermApprovalInvalid = "MF-PERM-APPROVAL_INVALID"
+
+	// Kode domain Git & versioning (sesi 15).
+	CodeGitNotInstalled    = "MF-GIT-NOT_INSTALLED"
+	CodeGitNoWorkspace     = "MF-GIT-NO_WORKSPACE"
+	CodeGitNotRepo         = "MF-GIT-NOT_REPO"
+	CodeGitExists          = "MF-GIT-EXISTS"
+	CodeGitDirty           = "MF-GIT-DIRTY"
+	CodeGitConflicted      = "MF-GIT-CONFLICT"
+	CodeGitNothingStaged   = "MF-GIT-NOTHING_STAGED"
+	CodeGitConfig          = "MF-GIT-CONFIG"
+	CodeGitInvalidRef      = "MF-GIT-INVALID_REF"
+	CodeGitNetworkReadOnly = "MF-GIT-NETWORK_READONLY"
+	CodeGitNotFound        = "MF-GIT-NOT_FOUND"
+	CodeGitTimeout         = "MF-GIT-TIMEOUT"
+	CodeGitFailed          = "MF-GIT-FAILED"
 )
 
 // Error adalah error terstruktur MyFlow.

@@ -1740,6 +1740,213 @@ export namespace features {
 
 }
 
+export namespace gitx {
+	
+	export class Branch {
+	    name: string;
+	    current: boolean;
+	    commit: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Branch(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.current = source["current"];
+	        this.commit = source["commit"];
+	    }
+	}
+	export class Commit {
+	    hash: string;
+	    shortHash: string;
+	    author: string;
+	    email: string;
+	    date: string;
+	    subject: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Commit(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.hash = source["hash"];
+	        this.shortHash = source["shortHash"];
+	        this.author = source["author"];
+	        this.email = source["email"];
+	        this.date = source["date"];
+	        this.subject = source["subject"];
+	    }
+	}
+	export class CommitResult {
+	    hash: string;
+	    shortHash: string;
+	    branch: string;
+	    subject: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CommitResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.hash = source["hash"];
+	        this.shortHash = source["shortHash"];
+	        this.branch = source["branch"];
+	        this.subject = source["subject"];
+	    }
+	}
+	export class DiffResult {
+	    staged: boolean;
+	    ref: string;
+	    path: string;
+	    text: string;
+	    truncated: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DiffResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.staged = source["staged"];
+	        this.ref = source["ref"];
+	        this.path = source["path"];
+	        this.text = source["text"];
+	        this.truncated = source["truncated"];
+	    }
+	}
+	export class FileChange {
+	    path: string;
+	    status: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new FileChange(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.status = source["status"];
+	    }
+	}
+	export class MergeResult {
+	    branch: string;
+	    strategy: string;
+	    merged: boolean;
+	    conflicted: boolean;
+	    conflicts: string[];
+	    commit: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MergeResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.branch = source["branch"];
+	        this.strategy = source["strategy"];
+	        this.merged = source["merged"];
+	        this.conflicted = source["conflicted"];
+	        this.conflicts = source["conflicts"];
+	        this.commit = source["commit"];
+	    }
+	}
+	export class RepoStatus {
+	    projectId: string;
+	    workspacePath: string;
+	    isNetwork: boolean;
+	    isRepo: boolean;
+	    branch: string;
+	    hasCommits: boolean;
+	    clean: boolean;
+	    ahead: number;
+	    behind: number;
+	    staged: FileChange[];
+	    unstaged: FileChange[];
+	    untracked: string[];
+	    conflicts: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new RepoStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectId = source["projectId"];
+	        this.workspacePath = source["workspacePath"];
+	        this.isNetwork = source["isNetwork"];
+	        this.isRepo = source["isRepo"];
+	        this.branch = source["branch"];
+	        this.hasCommits = source["hasCommits"];
+	        this.clean = source["clean"];
+	        this.ahead = source["ahead"];
+	        this.behind = source["behind"];
+	        this.staged = this.convertValues(source["staged"], FileChange);
+	        this.unstaged = this.convertValues(source["unstaged"], FileChange);
+	        this.untracked = source["untracked"];
+	        this.conflicts = source["conflicts"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RevertResult {
+	    revertedHash: string;
+	    newHead: string;
+	    summary: string;
+	    conflicted: boolean;
+	    conflicts: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new RevertResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.revertedHash = source["revertedHash"];
+	        this.newHead = source["newHead"];
+	        this.summary = source["summary"];
+	        this.conflicted = source["conflicted"];
+	        this.conflicts = source["conflicts"];
+	    }
+	}
+	export class Tag {
+	    name: string;
+	    message: string;
+	    commit: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Tag(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.message = source["message"];
+	        this.commit = source["commit"];
+	    }
+	}
+
+}
+
 export namespace idea {
 	
 	export class AcceptanceCriterion {
@@ -3206,6 +3413,144 @@ export namespace uiux {
 	        this.nodes = this.convertValues(source["nodes"], NodeSnapshot);
 	        this.note = source["note"];
 	        this.author = source["author"];
+	        this.createdAt = source["createdAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace versioning {
+	
+	export class Change {
+	    entityType: string;
+	    entityId: string;
+	    changeType: string;
+	    summary: string;
+	    fields: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Change(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.entityType = source["entityType"];
+	        this.entityId = source["entityId"];
+	        this.changeType = source["changeType"];
+	        this.summary = source["summary"];
+	        this.fields = source["fields"];
+	    }
+	}
+	export class Snapshot {
+	    id: string;
+	    projectId: string;
+	    note: string;
+	    author: string;
+	    appVersion: string;
+	    hash: string;
+	    createdAt: string;
+	    counts: Record<string, number>;
+	    snapshotJson?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Snapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.note = source["note"];
+	        this.author = source["author"];
+	        this.appVersion = source["appVersion"];
+	        this.hash = source["hash"];
+	        this.createdAt = source["createdAt"];
+	        this.counts = source["counts"];
+	        this.snapshotJson = source["snapshotJson"];
+	    }
+	}
+	export class RestoreResult {
+	    restoredSnapshotId: string;
+	    preRestoreSnapshot: Snapshot;
+	    counts: Record<string, number>;
+	    restoredAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RestoreResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.restoredSnapshotId = source["restoredSnapshotId"];
+	        this.preRestoreSnapshot = this.convertValues(source["preRestoreSnapshot"], Snapshot);
+	        this.counts = source["counts"];
+	        this.restoredAt = source["restoredAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class SnapshotDiff {
+	    projectId: string;
+	    fromSnapshotId: string;
+	    toSnapshotId: string;
+	    fromHash: string;
+	    toHash: string;
+	    changes: Change[];
+	    added: number;
+	    removed: number;
+	    changed: number;
+	    createdAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SnapshotDiff(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectId = source["projectId"];
+	        this.fromSnapshotId = source["fromSnapshotId"];
+	        this.toSnapshotId = source["toSnapshotId"];
+	        this.fromHash = source["fromHash"];
+	        this.toHash = source["toHash"];
+	        this.changes = this.convertValues(source["changes"], Change);
+	        this.added = source["added"];
+	        this.removed = source["removed"];
+	        this.changed = source["changed"];
 	        this.createdAt = source["createdAt"];
 	    }
 	

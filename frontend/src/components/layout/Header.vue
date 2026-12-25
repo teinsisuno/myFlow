@@ -4,12 +4,15 @@ import { RouterLink, useRoute } from 'vue-router'
 import { t } from '../../i18n'
 import { useAuthStore } from '../../stores/auth'
 import { useUiStore } from '../../stores/ui'
+import { useProjectStore } from '../../stores/project'
 import { useLogout } from '../../composables/useLogout'
 
 const route = useRoute()
 const auth = useAuthStore()
 const ui = useUiStore()
+const projectStore = useProjectStore()
 const { logout, loggingOut } = useLogout()
+const hasProject = computed(() => projectStore.activeProject !== null)
 
 const pageTitle = computed(() => {
   const key = route.meta.titleKey
@@ -67,6 +70,30 @@ async function onLogout() {
     <h1 class="min-w-0 truncate text-[15px] font-semibold text-mf-text">{{ pageTitle }}</h1>
 
     <div class="ml-auto flex items-center gap-1">
+      <button
+        v-if="hasProject"
+        type="button"
+        data-action="open-git"
+        class="inline-flex h-8 w-8 items-center justify-center rounded-md text-mf-muted transition-colors hover:bg-mf-app hover:text-mf-text"
+        :aria-label="t('git.headerGit')"
+        :title="t('git.headerGit')"
+        @click="ui.gitDialogOpen = true"
+      >
+        <i class="bx bx-git-branch text-lg" aria-hidden="true"></i>
+      </button>
+
+      <button
+        v-if="hasProject"
+        type="button"
+        data-action="open-snapshots"
+        class="inline-flex h-8 w-8 items-center justify-center rounded-md text-mf-muted transition-colors hover:bg-mf-app hover:text-mf-text"
+        :aria-label="t('versioning.headerButton')"
+        :title="t('versioning.headerButton')"
+        @click="ui.snapshotsOpen = true"
+      >
+        <i class="bx bx-history text-lg" aria-hidden="true"></i>
+      </button>
+
       <button
         type="button"
         class="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] text-mf-muted transition-colors hover:bg-mf-app hover:text-mf-text"

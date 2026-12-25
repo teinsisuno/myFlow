@@ -23,6 +23,8 @@ export const useUiStore = defineStore('ui', () => {
   const theme = ref<Theme>('dark')
   const locale = ref<Locale>(DEFAULT_LOCALE)
   const activityPanelOpen = ref(false)
+  const gitDialogOpen = ref(false)
+  const snapshotsOpen = ref(false)
   const settingsTab = ref<SettingsTab>('umum')
   const prefsLoaded = ref(false)
   const prefsError = ref<string | null>(null)
@@ -108,6 +110,8 @@ export const useUiStore = defineStore('ui', () => {
   /** Membersihkan state sesi saat logout; preferensi tema/bahasa tetap dipakai di layar login. */
   function resetSession() {
     activityPanelOpen.value = false
+    gitDialogOpen.value = false
+    snapshotsOpen.value = false
     activityCount.value = 0
     prefsLoaded.value = false
     prefsError.value = null
@@ -117,6 +121,8 @@ export const useUiStore = defineStore('ui', () => {
     theme,
     locale,
     activityPanelOpen,
+    gitDialogOpen,
+    snapshotsOpen,
     settingsTab,
     prefsLoaded,
     prefsError,

@@ -4,6 +4,8 @@ import { RouterView } from 'vue-router'
 import Sidebar from './Sidebar.vue'
 import Header from './Header.vue'
 import ActivityPanel from './ActivityPanel.vue'
+import GitDialog from '../git/GitDialog.vue'
+import SnapshotsDialog from '../versioning/SnapshotsDialog.vue'
 import ProjectSwitcher from '../project/ProjectSwitcher.vue'
 import { useUiStore } from '../../stores/ui'
 import { useProjectStore } from '../../stores/project'
@@ -16,6 +18,8 @@ const tasksStore = useTasksStore()
 watch(
   () => projectStore.activeProjectId,
   (id) => {
+    ui.gitDialogOpen = false
+    ui.snapshotsOpen = false
     void tasksStore.loadProject(id)
   },
   { immediate: true },
@@ -56,5 +60,17 @@ onBeforeUnmount(() => {
     </div>
 
     <ActivityPanel v-if="ui.activityPanelOpen" />
+
+    <GitDialog
+      v-if="ui.gitDialogOpen && projectStore.activeProject"
+      :project-id="projectStore.activeProject.id"
+      @close="ui.gitDialogOpen = false"
+    />
+
+    <SnapshotsDialog
+      v-if="ui.snapshotsOpen && projectStore.activeProject"
+      :project-id="projectStore.activeProject.id"
+      @close="ui.snapshotsOpen = false"
+    />
   </div>
 </template>

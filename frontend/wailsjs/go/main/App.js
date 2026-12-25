@@ -374,6 +374,66 @@ export function GetSetting(arg1) {
   return window['go']['main']['App']['GetSetting'](arg1);
 }
 
+export function GitBranchCreate(arg1, arg2) {
+  return window['go']['main']['App']['GitBranchCreate'](arg1, arg2);
+}
+
+export function GitBranches(arg1) {
+  return window['go']['main']['App']['GitBranches'](arg1);
+}
+
+export function GitCheckout(arg1, arg2, arg3) {
+  return window['go']['main']['App']['GitCheckout'](arg1, arg2, arg3);
+}
+
+export function GitCommit(arg1, arg2) {
+  return window['go']['main']['App']['GitCommit'](arg1, arg2);
+}
+
+export function GitCommits(arg1, arg2, arg3) {
+  return window['go']['main']['App']['GitCommits'](arg1, arg2, arg3);
+}
+
+export function GitConflicts(arg1) {
+  return window['go']['main']['App']['GitConflicts'](arg1);
+}
+
+export function GitDetect(arg1) {
+  return window['go']['main']['App']['GitDetect'](arg1);
+}
+
+export function GitDiff(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['GitDiff'](arg1, arg2, arg3, arg4);
+}
+
+export function GitInit(arg1) {
+  return window['go']['main']['App']['GitInit'](arg1);
+}
+
+export function GitMerge(arg1, arg2, arg3) {
+  return window['go']['main']['App']['GitMerge'](arg1, arg2, arg3);
+}
+
+export function GitRevert(arg1, arg2) {
+  return window['go']['main']['App']['GitRevert'](arg1, arg2);
+}
+
+export function GitStage(arg1, arg2) {
+  return window['go']['main']['App']['GitStage'](arg1, arg2);
+}
+
+export function GitStatus(arg1) {
+  return window['go']['main']['App']['GitStatus'](arg1);
+}
+
+export function GitTagCreate(arg1, arg2, arg3) {
+  return window['go']['main']['App']['GitTagCreate'](arg1, arg2, arg3);
+}
+
+export function GitUnstage(arg1, arg2) {
+  return window['go']['main']['App']['GitUnstage'](arg1, arg2);
+}
+
 export function Health() {
   return window['go']['main']['App']['Health']();
 }
@@ -508,6 +568,26 @@ export function ResponseSchemasSave(arg1, arg2) {
 
 export function SetSetting(arg1, arg2) {
   return window['go']['main']['App']['SetSetting'](arg1, arg2);
+}
+
+export function SnapshotCreate(arg1, arg2) {
+  return window['go']['main']['App']['SnapshotCreate'](arg1, arg2);
+}
+
+export function SnapshotDiff(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SnapshotDiff'](arg1, arg2, arg3);
+}
+
+export function SnapshotGet(arg1, arg2) {
+  return window['go']['main']['App']['SnapshotGet'](arg1, arg2);
+}
+
+export function SnapshotRestore(arg1, arg2) {
+  return window['go']['main']['App']['SnapshotRestore'](arg1, arg2);
+}
+
+export function SnapshotsList(arg1, arg2) {
+  return window['go']['main']['App']['SnapshotsList'](arg1, arg2);
 }
 
 export function TaskCancel(arg1, arg2) {

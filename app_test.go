@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -1872,5 +1873,203 @@ func TestFeatureBindingsFlow(t *testing.T) {
 		t.Fatal("approve usulan yang sudah ditolak harus ditolak")
 	} else {
 		requireCode(t, err, apperr.CodeValInvalid)
+	}
+}
+
+func runGitBindingTest(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func TestGitVersioningBindingsFlow(t *testing.T) {
+	emptyCfg := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(emptyCfg, nil, 0o644); err != nil {
+		t.Fatalf("tulis gitconfig: %v", err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", emptyCfg)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	app := newTestApp(t)
+
+	// Auth guard sebelum login.
+	if _, err := app.GitDetect("p"); err == nil {
+		t.Fatal("GitDetect harus ditolak sebelum login")
+	} else {
+		requireCode(t, err, apperr.CodeAuthUnauthorized)
+	}
+	if _, err := app.SnapshotCreate("p", "x"); err == nil {
+		t.Fatal("SnapshotCreate harus ditolak sebelum login")
+	} else {
+		requireCode(t, err, apperr.CodeAuthUnauthorized)
+	}
+	if _, err := app.AuthSetup("tengku", "rahasia-kuat-123"); err != nil {
+		t.Fatalf("AuthSetup: %v", err)
+	}
+
+	ws := filepath.Join(t.TempDir(), "workspace")
+	proj, err := app.ProjectCreate(projects.ProjectInput{Name: "Proyek Git Binding", FolderMode: "create", FolderPath: ws})
+	if err != nil {
+		t.Fatalf("ProjectCreate: %v", err)
+	}
+	if proj.Project.Folder == nil {
+		t.Fatal("folder workspace tidak dibuat")
+	}
+	ws = proj.Project.Folder.Path
+	pID := proj.Project.ID
+
+	det, err := app.GitDetect(pID)
+	if err != nil || det.IsRepo {
+		t.Fatalf("GitDetect awal = %+v, %v", det, err)
+	}
+	initSt, err := app.GitInit(pID)
+	if err != nil || !initSt.IsRepo || initSt.Branch != "main" {
+		t.Fatalf("GitInit = %+v, %v", initSt, err)
+	}
+	runGitBindingTest(t, ws, "config", "user.name", "Tester")
+	runGitBindingTest(t, ws, "config", "user.email", "tester@example.com")
+	if err := os.WriteFile(filepath.Join(ws, "app.txt"), []byte("v1\n"), 0o644); err != nil {
+		t.Fatalf("tulis file: %v", err)
+	}
+	st, err := app.GitStatus(pID)
+	if err != nil || st.Clean || !strings.Contains(strings.Join(st.Untracked, ","), "app.txt") {
+		t.Fatalf("GitStatus dirty = %+v, %v", st, err)
+	}
+	// Ikut stage metadata .myflow yang dibuat ProjectCreate agar working tree bersih.
+	st, err = app.GitStage(pID, []string{"app.txt", ".myflow/project.json"})
+	if err != nil || len(st.Staged) != 2 {
+		t.Fatalf("GitStage = %+v, %v", st, err)
+	}
+	if _, err := app.GitCommit(pID, "commit awal"); err != nil {
+		t.Fatalf("GitCommit awal: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "app.txt"), []byte("v2\n"), 0o644); err != nil {
+		t.Fatalf("ubah file: %v", err)
+	}
+	diff, err := app.GitDiff(pID, "", false, "app.txt")
+	if err != nil || !strings.Contains(diff.Text, "+v2") {
+		t.Fatalf("GitDiff = %q, %v", diff.Text, err)
+	}
+	if _, err := app.GitStage(pID, []string{"app.txt"}); err != nil {
+		t.Fatalf("GitStage 2: %v", err)
+	}
+	c2, err := app.GitCommit(pID, "commit kedua")
+	if err != nil {
+		t.Fatalf("GitCommit 2: %v", err)
+	}
+	commits, err := app.GitCommits(pID, 10, "")
+	if err != nil || len(commits) != 2 {
+		t.Fatalf("GitCommits = %+v, %v", commits, err)
+	}
+	br, err := app.GitBranchCreate(pID, "fitur")
+	if err != nil || br.Name != "fitur" {
+		t.Fatalf("GitBranchCreate = %+v, %v", br, err)
+	}
+	branches, err := app.GitBranches(pID)
+	if err != nil || len(branches) != 2 {
+		t.Fatalf("GitBranches = %+v, %v", branches, err)
+	}
+	if _, err := app.GitCheckout(pID, "fitur", false); err != nil {
+		t.Fatalf("GitCheckout fitur: %v", err)
+	}
+	if _, err := app.GitCheckout(pID, "main", false); err != nil {
+		t.Fatalf("GitCheckout main: %v", err)
+	}
+	if _, err := app.GitTagCreate(pID, "v1.0", "rilis"); err != nil {
+		t.Fatalf("GitTagCreate: %v", err)
+	}
+	if conflicts, err := app.GitConflicts(pID); err != nil || len(conflicts) != 0 {
+		t.Fatalf("GitConflicts = %+v, %v", conflicts, err)
+	}
+
+	// Revert lewat approval engine (binding ApprovalDecide).
+	waitPending := func(projectID string) []permissions.Approval {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			list, lerr := app.ApprovalsPendingList(projectID)
+			if lerr == nil && len(list) > 0 {
+				return list
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("approval tidak muncul")
+		return nil
+	}
+	revertDone := make(chan error, 1)
+	go func() {
+		_, rerr := app.GitRevert(pID, c2.Hash)
+		revertDone <- rerr
+	}()
+	pending := waitPending(pID)
+	if pending[0].ActionType != "git.history" {
+		t.Fatalf("approval revert = %+v", pending[0])
+	}
+	if _, err := app.ApprovalDecide(pID, pending[0].ID, true, "boleh revert"); err != nil {
+		t.Fatalf("ApprovalDecide revert: %v", err)
+	}
+	if rerr := <-revertDone; rerr != nil {
+		t.Fatalf("GitRevert approved: %v", rerr)
+	}
+
+	// Snapshot, diff, restore via approval.
+	s1, err := app.SnapshotCreate(pID, "awal")
+	if err != nil || s1.ID == "" {
+		t.Fatalf("SnapshotCreate s1 = %+v, %v", s1, err)
+	}
+	req, err := app.RequirementsCreate(pID, idea.RequirementInput{Title: "Req snapshot", Description: "d", Kind: "functional", Source: "user"})
+	if err != nil {
+		t.Fatalf("RequirementsCreate: %v", err)
+	}
+	s2, err := app.SnapshotCreate(pID, "setelah req")
+	if err != nil {
+		t.Fatalf("SnapshotCreate s2: %v", err)
+	}
+	snapDiff, err := app.SnapshotDiff(pID, s1.ID, s2.ID)
+	if err != nil || snapDiff.Added < 1 {
+		t.Fatalf("SnapshotDiff = %+v, %v", snapDiff, err)
+	}
+	foundReq := false
+	for _, ch := range snapDiff.Changes {
+		if ch.EntityType == "requirements" && ch.EntityID == req.ID && ch.ChangeType == "added" {
+			foundReq = true
+		}
+	}
+	if !foundReq {
+		t.Fatalf("perubahan requirement tidak muncul di diff: %+v", snapDiff.Changes)
+	}
+	list, err := app.SnapshotsList(pID, 10)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("SnapshotsList = %+v, %v", list, err)
+	}
+	got, err := app.SnapshotGet(pID, s1.ID)
+	if err != nil || got.SnapshotJSON == "" {
+		t.Fatalf("SnapshotGet = %+v, %v", got, err)
+	}
+	restoreDone := make(chan error, 1)
+	go func() {
+		_, rerr := app.SnapshotRestore(pID, s1.ID)
+		restoreDone <- rerr
+	}()
+	pending = waitPending(pID)
+	if pending[0].ActionType != "backup.restore" {
+		t.Fatalf("approval restore = %+v", pending[0])
+	}
+	if _, err := app.ApprovalDecide(pID, pending[0].ID, true, "pulihkan"); err != nil {
+		t.Fatalf("ApprovalDecide restore: %v", err)
+	}
+	if rerr := <-restoreDone; rerr != nil {
+		t.Fatalf("SnapshotRestore approved: %v", rerr)
+	}
+	reqs, err := app.RequirementsList(pID, "", "")
+	if err != nil || len(reqs) != 0 {
+		t.Fatalf("requirement setelah restore = %+v, %v", reqs, err)
+	}
+	list, _ = app.SnapshotsList(pID, 10)
+	if len(list) != 3 {
+		t.Fatalf("snapshot setelah restore = %d, want 3 (termasuk pre-restore)", len(list))
 	}
 }

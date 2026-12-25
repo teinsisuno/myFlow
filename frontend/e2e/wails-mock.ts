@@ -4,6 +4,26 @@ import type { Page } from '@playwright/test'
  * Data awal opsional untuk mock. Semua hitungan dashboard dihitung mock dengan
  * rumus yang sama seperti `internal/projects.DashboardSummary` (PRD §4.2).
  */
+export interface MockSeedGitCommit {
+  hash?: string
+  subject: string
+  author?: string
+  date?: string
+}
+
+export interface MockSeedGit {
+  initialized?: boolean
+  branch?: string
+  branches?: string[]
+  commits?: MockSeedGitCommit[]
+  staged?: string[]
+  unstaged?: string[]
+  untracked?: string[]
+  conflicts?: string[]
+  tags?: string[]
+  diff?: string
+}
+
 export interface MockSeedProject {
   id: string
   name: string
@@ -27,6 +47,7 @@ export interface MockSeedProject {
   gitRepos?: number
   gitCommits?: number
   openIssues?: number
+  git?: MockSeedGit
   activities?: string[]
 }
 
@@ -502,6 +523,42 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       preview?: unknown
     }
 
+    interface MockGitCommit {
+      hash: string
+      shortHash: string
+      author: string
+      email: string
+      date: string
+      subject: string
+    }
+
+    interface MockGitSnapshot {
+      id: string
+      projectId: string
+      note: string
+      author: string
+      appVersion: string
+      hash: string
+      createdAt: string
+      counts: Record<string, number>
+      rev: number
+    }
+
+    interface MockGitState {
+      initialized: boolean
+      branch: string
+      branches: Array<{ name: string; current: boolean; commit: string }>
+      commits: MockGitCommit[]
+      staged: Array<{ path: string; status: string }>
+      unstaged: Array<{ path: string; status: string }>
+      untracked: string[]
+      conflicts: string[]
+      tags: Array<{ name: string; message: string; commit: string }>
+      diffText: string
+      snapshots: MockGitSnapshot[]
+      snapshotRev: number
+    }
+
     interface MockDomain {
       idea: MockIdea | null
       requirements: MockRequirement[]
@@ -535,6 +592,7 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       endpointAllowlist?: string[]
       proposals: MockAiProposal[]
       designVersions: number
+      git?: MockGitState
     }
 
     interface MockTask {
@@ -655,6 +713,7 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       endpointAllowlist: ['http://localhost', 'http://127.0.0.1'],
       proposals: [],
       designVersions: 0,
+      git: defaultGitState(),
     })
 
 
@@ -803,6 +862,7 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         d.gitRepos = sp.gitRepos ?? 0
         d.gitCommits = sp.gitCommits ?? 0
         d.openIssues = sp.openIssues ?? 0
+        if (sp.git) seedGitForTest(d, sp.git)
         domain[sp.id] = d
 
         const acts = sp.activities ?? ['project.create']
@@ -853,6 +913,7 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       d.endpointAllowlist ??= ['http://localhost', 'http://127.0.0.1']
       d.proposals ??= []
       d.designVersions ??= 0
+      d.git ??= defaultGitState()
       return d
     }
 
@@ -2586,6 +2647,143 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
       addActivity(projectId, 'ai.proposal.approve')
       persist()
       return clone(prop!)
+    }
+
+    function mockHexHash(n: number): string {
+      const base = (n + 1).toString(16).padStart(8, '0')
+      return (base + 'abcdef0123456789abcdef0123456789abcdef01').slice(0, 40)
+    }
+
+    function defaultGitState(): MockGitState {
+      return {
+        initialized: false,
+        branch: 'main',
+        branches: [],
+        commits: [],
+        staged: [],
+        unstaged: [],
+        untracked: [],
+        conflicts: [],
+        tags: [],
+        diffText: '',
+        snapshots: [],
+        snapshotRev: 0,
+      }
+    }
+
+    function gitFor(d: MockDomain): MockGitState {
+      if (!d.git) d.git = defaultGitState()
+      return d.git
+    }
+
+    function syncGitSummary(d: MockDomain): void {
+      const g = gitFor(d)
+      d.gitRepos = g.initialized ? 1 : 0
+      d.gitCommits = g.commits.length
+    }
+
+    function gitStatusMock(project: MockProject, d: MockDomain): Record<string, unknown> {
+      const g = gitFor(d)
+      const clean =
+        g.staged.length === 0 && g.unstaged.length === 0 && g.untracked.length === 0 && g.conflicts.length === 0
+      return {
+        projectId: project.id,
+        workspacePath: typeof project.folder?.path === 'string' && project.folder.path ? project.folder.path : `C:/workspace/${project.id}`,
+        isNetwork: false,
+        isRepo: g.initialized,
+        branch: g.initialized ? g.branch : '',
+        hasCommits: g.commits.length > 0,
+        clean,
+        ahead: 0,
+        behind: 0,
+        staged: clone(g.staged),
+        unstaged: clone(g.unstaged),
+        untracked: [...g.untracked],
+        conflicts: [...g.conflicts],
+      }
+    }
+
+    function seedGitForTest(d: MockDomain, seed: MockSeedGit): void {
+      const tstr = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+      const g = defaultGitState()
+      if (seed.initialized === false) {
+        d.git = g
+        syncGitSummary(d)
+        return
+      }
+      g.initialized = true
+      g.branch = tstr(seed.branch || '') || 'main'
+      const branchNames = seed.branches && seed.branches.length > 0 ? seed.branches : ['main']
+      const commitInputs = seed.commits && seed.commits.length > 0 ? seed.commits : [{ subject: 'commit awal' }]
+      g.commits = commitInputs.map((c, i) => {
+        const hash = tstr(c.hash || '') || mockHexHash(i + 1)
+        return {
+          hash,
+          shortHash: hash.slice(0, 7),
+          author: tstr(c.author || '') || 'Mock User',
+          email: 'mock@example.com',
+          date: c.date || nowIso(),
+          subject: tstr(c.subject) || 'commit',
+        }
+      })
+      g.branches = branchNames.map((name) => ({
+        name,
+        current: name === g.branch,
+        commit: g.commits[0]?.hash ?? '',
+      }))
+      if (!g.branches.some((b) => b.name === g.branch)) {
+        g.branches.unshift({ name: g.branch, current: true, commit: g.commits[0]?.hash ?? '' })
+      }
+      g.staged = (seed.staged ?? []).map((p) => ({ path: p, status: 'M' }))
+      g.unstaged = (seed.unstaged ?? []).map((p) => ({ path: p, status: 'M' }))
+      g.untracked = [...(seed.untracked ?? [])]
+      g.conflicts = [...(seed.conflicts ?? [])]
+      g.tags = (seed.tags ?? []).map((name) => ({ name, message: '', commit: g.commits[0]?.hash ?? '' }))
+      g.diffText = seed.diff ?? ''
+      d.git = g
+      syncGitSummary(d)
+    }
+
+    function gitDirtyFail(g: MockGitState): void {
+      const files = [
+        ...g.staged.map((f) => f.path),
+        ...g.unstaged.map((f) => f.path),
+        ...g.untracked,
+        ...g.conflicts,
+      ]
+      fail('MF-GIT-DIRTY', 'Working tree memiliki perubahan pengguna yang belum di-commit. Commit atau simpan dulu perubahan tersebut.', {
+        field: 'workspace',
+        files,
+      })
+    }
+
+    function mockSnapshotFor(projectId: string, d: MockDomain, note: string): MockGitSnapshot {
+      const g = gitFor(d)
+      g.snapshotRev += 1
+      const hash = 'sha256:' + mockHexHash(g.snapshotRev + 100) + mockHexHash(g.snapshotRev + 200).slice(0, 24)
+      const snap: MockGitSnapshot = {
+        id: nextId('snap'),
+        projectId,
+        note: trimText(note),
+        author: 'user',
+        appVersion: 'test',
+        hash,
+        createdAt: nowIso(),
+        counts: {
+          requirements: d.requirements.length,
+          design_tokens: d.designTokens.length,
+          ui_pages: d.uiPages.length,
+        },
+        rev: g.snapshotRev,
+      }
+      g.snapshots.unshift(snap)
+      return snap
+    }
+
+    function findGitSnapshot(g: MockGitState, id: string): MockGitSnapshot {
+      const found = g.snapshots.find((s) => s.id === id)
+      if (!found) fail('MF-DB-404', 'Snapshot tidak ditemukan.')
+      return found!
     }
 
     const api = {
@@ -5179,6 +5377,288 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
           proposals: clone([prop]), data: clone(payload),
         }
         return { result, proposal: clone(prop) }
+      },
+      // --- Git integration & MyFlow Versioning (sesi 15) ---
+      GitDetect: async (projectId: string) => {
+        const p = findProject(projectId)
+        return clone(gitStatusMock(p, domainFor(p)))
+      },
+      GitInit: async (projectId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const g = gitFor(d)
+        if (g.initialized) fail('MF-GIT-EXISTS', 'Folder workspace sudah merupakan repositori Git.', { field: 'workspace' })
+        g.initialized = true
+        g.branch = 'main'
+        g.branches = [{ name: 'main', current: true, commit: '' }]
+        syncGitSummary(d)
+        addActivity(p.id, 'git.init')
+        persist()
+        return clone(gitStatusMock(p, d))
+      },
+      GitStatus: async (projectId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const g = gitFor(d)
+        if (!g.initialized) fail('MF-GIT-NOT_REPO', 'Folder workspace belum merupakan repositori Git.')
+        return clone(gitStatusMock(p, d))
+      },
+      GitBranches: async (projectId: string) => {
+        const p = findProject(projectId)
+        const g = gitFor(domainFor(p))
+        if (!g.initialized) fail('MF-GIT-NOT_REPO', 'Folder workspace belum merupakan repositori Git.')
+        return clone(g.branches)
+      },
+      GitBranchCreate: async (projectId: string, name: string) => {
+        const p = findProject(projectId)
+        const g = gitFor(domainFor(p))
+        if (!g.initialized) fail('MF-GIT-NOT_REPO', 'Folder workspace belum merupakan repositori Git.')
+        const n = trimText(name)
+        if (!n || !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(n) || n.includes('..') || n.startsWith('-')) {
+          fail('MF-VAL-400', 'Nama branch tidak valid.', { field: 'name' })
+        }
+        if (g.branches.some((b) => b.name === n)) {
+          fail('MF-GIT-EXISTS', 'Branch sudah ada: ' + n, { field: 'name' })
+        }
+        const branch = { name: n, current: false, commit: g.commits[0]?.hash ?? '' }
+        g.branches.push(branch)
+        addActivity(p.id, 'git.branch.create')
+        persist()
+        return clone(branch)
+      },
+      GitCheckout: async (projectId: string, name: string, force: boolean) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const g = gitFor(d)
+        if (!g.initialized) fail('MF-GIT-NOT_REPO', 'Folder workspace belum merupakan repositori Git.')
+        const n = trimText(name)
+        const branch = g.branches.find((b) => b.name === n)
+        if (!branch) fail('MF-GIT-NOT_FOUND', 'Branch tidak ditemukan: ' + n, { field: 'name' })
+        const clean = g.staged.length === 0 && g.unstaged.length === 0 && g.untracked.length === 0 && g.conflicts.length === 0
+        if (!force && !clean) gitDirtyFail(g)
+        for (const b of g.branches) b.current = b.name === n
+        g.branch = n
+        addActivity(p.id, 'git.checkout')
+        persist()
+        return clone(gitStatusMock(p, d))
+      },
+      GitCommits: async (projectId: string, limit: number, _ref: string) => {
+        const p = findProject(projectId)
+        const g = gitFor(domainFor(p))
+        if (!g.initialized) fail('MF-GIT-NOT_REPO', 'Folder workspace belum merupakan repositori Git.')
+        const max = typeof limit === 'number' && limit > 0 ? Math.min(limit, 500) : 50
+        return clone(g.commits.slice(0, max))
+      },
+      GitDiff: async (projectId: string, ref: string, staged: boolean, path: string) => {
+        const p = findProject(projectId)
+        const g = gitFor(domainFor(p))
+        if (!g.initialized) fail('MF-GIT-NOT_REPO', 'Folder workspace belum merupakan repositori Git.')
+        const cleanPath = trimText(path)
+        let text = g.diffText
+        if (!text) {
+          const file = cleanPath || 'src/app.ts'
+          text = `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n-old baris\n+new baris\n`
+        }
+        return { staged: !!staged, ref: trimText(ref), path: cleanPath, text, truncated: false }
+      },
+      GitStage: async (projectId: string, paths: string[]) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const g = gitFor(d)
+        if (!g.initialized) fail('MF-GIT-NOT_REPO', 'Folder workspace belum merupakan repositori Git.')
+        if (!Array.isArray(paths) || paths.length === 0) fail('MF-VAL-400', 'Pilih minimal satu file.', { field: 'paths' })
+        for (const raw of paths) {
+          const path = trimText(raw)
+          if (!path || path.includes('..') || path.startsWith('-') || path.startsWith('/') || path.includes(':') || path.includes('\\')) {
+            fail('MF-VAL-400', 'Path tidak valid.', { field: 'path' })
+          }
+          const inUnstaged = g.unstaged.findIndex((f) => f.path === path)
+          if (inUnstaged >= 0) {
+            g.unstaged.splice(inUnstaged, 1)
+            g.staged.push({ path, status: 'M' })
+          } else if (g.untracked.includes(path)) {
+            g.untracked = g.untracked.filter((x) => x !== path)
+            g.staged.push({ path, status: 'A' })
+          } else if (!g.staged.some((f) => f.path === path)) {
+            fail('MF-GIT-FAILED', 'Operasi Git gagal (stage): pathspec tidak cocok: ' + path)
+          }
+        }
+        addActivity(p.id, 'git.stage')
+        persist()
+        return clone(gitStatusMock(p, d))
+      },
+      GitUnstage: async (projectId: string, paths: string[]) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const g = gitFor(d)
+        if (!g.initialized) fail('MF-GIT-NOT_REPO', 'Folder workspace belum merupakan repositori Git.')
+        if (!Array.isArray(paths) || paths.length === 0) fail('MF-VAL-400', 'Pilih minimal satu file.', { field: 'paths' })
+        for (const raw of paths) {
+          const path = trimText(raw)
+          const idx = g.staged.findIndex((f) => f.path === path)
+          if (idx >= 0) {
+            const [moved] = g.staged.splice(idx, 1)
+            if (moved.status === 'A') g.untracked.push(path)
+            else g.unstaged.push({ path, status: 'M' })
+          }
+        }
+        addActivity(p.id, 'git.unstage')
+        persist()
+        return clone(gitStatusMock(p, d))
+      },
+      GitCommit: async (projectId: string, message: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const g = gitFor(d)
+        if (!g.initialized) fail('MF-GIT-NOT_REPO', 'Folder workspace belum merupakan repositori Git.')
+        const msg = trimText(message)
+        if (!msg) fail('MF-VAL-400', 'Pesan commit wajib diisi.', { field: 'message' })
+        if (g.staged.length === 0) {
+          fail('MF-GIT-NOTHING_STAGED', 'Tidak ada perubahan yang di-stage untuk di-commit.')
+        }
+        const hash = mockHexHash(g.commits.length + 10)
+        const subject = msg.split(/\r?\n/)[0].slice(0, 300)
+        const commit = {
+          hash, shortHash: hash.slice(0, 7), author: 'Mock User', email: 'mock@example.com',
+          date: nowIso(), subject,
+        }
+        g.commits.unshift(commit)
+        g.staged = []
+        addActivity(p.id, 'git.commit')
+        syncGitSummary(d)
+        persist()
+        return { hash, shortHash: commit.shortHash, branch: g.branch, subject }
+      },
+      GitRevert: async (projectId: string, commitHash: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const g = gitFor(d)
+        if (!g.initialized) fail('MF-GIT-NOT_REPO', 'Folder workspace belum merupakan repositori Git.')
+        const h = trimText(commitHash)
+        const target = g.commits.find((c) => c.hash === h || c.shortHash === h)
+        if (!target) fail('MF-GIT-NOT_FOUND', 'Commit tidak ditemukan: ' + h, { field: 'commitHash' })
+        const hash = mockHexHash(g.commits.length + 50)
+        const subject = `Revert "${target!.subject}"`
+        const commit = {
+          hash, shortHash: hash.slice(0, 7), author: 'Mock User', email: 'mock@example.com',
+          date: nowIso(), subject,
+        }
+        g.commits.unshift(commit)
+        addActivity(p.id, 'git.revert')
+        syncGitSummary(d)
+        persist()
+        return {
+          revertedHash: h, newHead: hash, summary: subject, conflicted: false, conflicts: [],
+        }
+      },
+      GitTagCreate: async (projectId: string, name: string, message: string) => {
+        const p = findProject(projectId)
+        const g = gitFor(domainFor(p))
+        if (!g.initialized) fail('MF-GIT-NOT_REPO', 'Folder workspace belum merupakan repositori Git.')
+        const n = trimText(name)
+        if (!n || !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(n) || n.includes('..')) {
+          fail('MF-VAL-400', 'Nama tag tidak valid.', { field: 'name' })
+        }
+        if (g.tags.some((t) => t.name === n)) fail('MF-GIT-EXISTS', 'Tag sudah ada: ' + n, { field: 'name' })
+        const tag = { name: n, message: trimText(message), commit: g.commits[0]?.hash ?? '' }
+        g.tags.push(tag)
+        addActivity(p.id, 'git.tag.create')
+        persist()
+        return clone(tag)
+      },
+      GitMerge: async (projectId: string, branch: string, strategy: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const g = gitFor(d)
+        if (!g.initialized) fail('MF-GIT-NOT_REPO', 'Folder workspace belum merupakan repositori Git.')
+        const b = trimText(branch)
+        if (!g.branches.some((x) => x.name === b)) {
+          fail('MF-GIT-NOT_FOUND', 'Branch tidak ditemukan: ' + b, { field: 'branch' })
+        }
+        const strat = !trimText(strategy) ? 'default' : trimText(strategy)
+        if (b.toLowerCase().includes('konflik')) {
+          if (!g.conflicts.includes('base.txt')) g.conflicts.push('base.txt')
+          addActivity(p.id, 'git.merge')
+          persist()
+          return { branch: b, strategy: strat, merged: false, conflicted: true, conflicts: ['base.txt'], commit: '' }
+        }
+        const hash = g.commits[0]?.hash ?? ''
+        addActivity(p.id, 'git.merge')
+        persist()
+        return { branch: b, strategy: strat, merged: true, conflicted: false, conflicts: [], commit: hash }
+      },
+      GitConflicts: async (projectId: string) => {
+        const p = findProject(projectId)
+        const g = gitFor(domainFor(p))
+        if (!g.initialized) fail('MF-GIT-NOT_REPO', 'Folder workspace belum merupakan repositori Git.')
+        return [...g.conflicts]
+      },
+      SnapshotsList: async (projectId: string, limit: number) => {
+        const p = findProject(projectId)
+        const g = gitFor(domainFor(p))
+        const max = typeof limit === 'number' && limit > 0 ? Math.min(limit, 200) : 50
+        return clone(g.snapshots.slice(0, max))
+      },
+      SnapshotCreate: async (projectId: string, note: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const snap = mockSnapshotFor(p.id, d, note)
+        addActivity(p.id, 'versioning.snapshot.create')
+        persist()
+        return clone(snap)
+      },
+      SnapshotGet: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const g = gitFor(domainFor(p))
+        const snap = findGitSnapshot(g, trimText(id))
+        return { ...clone(snap), snapshotJson: JSON.stringify({ version: 1, projectId: p.id, tables: {} }) }
+      },
+      SnapshotDiff: async (projectId: string, fromId: string, toId: string) => {
+        const p = findProject(projectId)
+        const g = gitFor(domainFor(p))
+        const fromSnap = findGitSnapshot(g, trimText(fromId))
+        const toSnap = findGitSnapshot(g, trimText(toId))
+        const changes: Array<Record<string, unknown>> = []
+        if (fromSnap.id !== toSnap.id && fromSnap.rev !== toSnap.rev) {
+          changes.push({
+            entityType: 'requirements', entityId: 'req-1', changeType: 'changed',
+            summary: 'Berubah: title, version', fields: ['title', 'version'],
+          })
+          changes.push({
+            entityType: 'ui_pages', entityId: 'page-1', changeType: 'added',
+            summary: 'Ditambahkan: Produk', fields: [],
+          })
+        }
+        addActivity(p.id, 'versioning.snapshot.diff')
+        persist()
+        return {
+          projectId: p.id,
+          fromSnapshotId: fromSnap.id,
+          toSnapshotId: toSnap.id,
+          fromHash: fromSnap.hash,
+          toHash: toSnap.hash,
+          changes,
+          added: changes.filter((c) => c.changeType === 'added').length,
+          removed: changes.filter((c) => c.changeType === 'removed').length,
+          changed: changes.filter((c) => c.changeType === 'changed').length,
+          createdAt: nowIso(),
+        }
+      },
+      SnapshotRestore: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const g = gitFor(d)
+        const target = findGitSnapshot(g, trimText(id))
+        const pre = mockSnapshotFor(p.id, d, 'Pre-restore sebelum memulihkan snapshot ' + target.id)
+        // Simulasikan restore: requirement terakhir dikembalikan ke kondisi snapshot (tidak menambah data baru).
+        addActivity(p.id, 'versioning.snapshot.restore')
+        persist()
+        return {
+          restoredSnapshotId: target.id,
+          preRestoreSnapshot: clone(pre),
+          counts: clone(target.counts),
+          restoredAt: nowIso(),
+        }
       },
     }
 

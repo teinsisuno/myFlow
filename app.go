@@ -25,11 +25,13 @@ import (
 	"myflow/internal/db"
 	"myflow/internal/debugx"
 	"myflow/internal/design"
+	"myflow/internal/gitx"
 	"myflow/internal/idea"
 	"myflow/internal/knowledge"
 	"myflow/internal/logging"
 	"myflow/internal/projects"
 	"myflow/internal/uiux"
+	"myflow/internal/versioning"
 )
 
 // App adalah struct yang di-bind ke Wails. Binding harus tipis: seluruh logic
@@ -57,6 +59,8 @@ type App struct {
 	perms        *permissions.Engine
 	tasks        *tasks.Manager
 	features     *features.Service
+	git          *gitx.Service
+	versioning   *versioning.Service
 }
 
 // NewApp membuat App baru (belum diinisialisasi).
@@ -185,6 +189,11 @@ func (a *App) init() error {
 	tasksSvc.SetEmitter(emit)
 	featuresSvc := features.New(database, logger, aiSvc, tasksSvc, ideaSvc, archSvc, designSvc, uiuxSvc, backendSvc, debugxSvc)
 	featuresSvc.SetEmitter(emit)
+	gitSvc := gitx.New(database, logger, projSvc)
+	gitSvc.SetPermissions(permsSvc)
+	versioningSvc := versioning.New(database, logger)
+	versioningSvc.SetPermissions(permsSvc)
+	versioningSvc.SetIndexer(knowledgeSvc)
 	if n, rerr := tasksSvc.RecoverInterrupted(ctx); rerr != nil {
 		logger.Warn("gagal memulihkan task interrupted", "error", rerr.Error())
 	} else if n > 0 {
@@ -213,6 +222,8 @@ func (a *App) init() error {
 	a.perms = permsSvc
 	a.tasks = tasksSvc
 	a.features = featuresSvc
+	a.git = gitSvc
+	a.versioning = versioningSvc
 	a.initErr = nil
 	a.mu.Unlock()
 
@@ -236,6 +247,8 @@ type services struct {
 	perms        *permissions.Engine
 	tasks        *tasks.Manager
 	features     *features.Service
+	git          *gitx.Service
+	versioning   *versioning.Service
 	logger       *slog.Logger
 }
 
@@ -248,14 +261,15 @@ func (a *App) appServices() (*services, error) {
 	}
 	if a.meta == nil || a.auth == nil || a.projects == nil || a.idea == nil ||
 		a.knowledge == nil || a.architecture == nil || a.design == nil || a.uiux == nil ||
-		a.debugx == nil || a.backend == nil || a.ai == nil || a.perms == nil || a.tasks == nil || a.features == nil {
+		a.debugx == nil || a.backend == nil || a.ai == nil || a.perms == nil || a.tasks == nil || a.features == nil ||
+		a.git == nil || a.versioning == nil {
 		return nil, apperr.New(apperr.CodeAppInternal, "aplikasi belum diinisialisasi")
 	}
 	return &services{
 		meta: a.meta, auth: a.auth, projects: a.projects, idea: a.idea,
 		knowledge: a.knowledge, architecture: a.architecture, design: a.design, uiux: a.uiux,
 		debugx: a.debugx, backend: a.backend, ai: a.ai, perms: a.perms, tasks: a.tasks,
-		features: a.features, logger: a.logger,
+		features: a.features, git: a.git, versioning: a.versioning, logger: a.logger,
 	}, nil
 }
 
@@ -364,6 +378,20 @@ func (a *App) protectedPermissions(op string, fn func(ctx context.Context, svc *
 func (a *App) protectedFeatures(op string, fn func(ctx context.Context, svc *features.Service) error) error {
 	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
 		return fn(ctx, s.features)
+	})
+}
+
+// protectedGit menjalankan binding integrasi Git dengan auth guard.
+func (a *App) protectedGit(op string, fn func(ctx context.Context, svc *gitx.Service) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.git)
+	})
+}
+
+// protectedVersioning menjalankan binding MyFlow Versioning dengan auth guard.
+func (a *App) protectedVersioning(op string, fn func(ctx context.Context, svc *versioning.Service) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.versioning)
 	})
 }
 
@@ -1989,6 +2017,208 @@ func (a *App) DebugAiFix(projectID, errorID string) (res features.FixResult, err
 			res = *out
 		}
 		return nil
+	})
+	return res, err
+}
+
+// --- Binding Git integration & MyFlow Versioning (sesi 15) ---
+
+// GitDetect memeriksa apakah folder workspace proyek merupakan repositori Git.
+func (a *App) GitDetect(projectID string) (res gitx.RepoStatus, err error) {
+	err = a.protectedGit("GitDetect", func(ctx context.Context, svc *gitx.Service) error {
+		var e error
+		res, e = svc.Detect(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// GitInit menginisialisasi repositori Git (branch main) di folder workspace.
+func (a *App) GitInit(projectID string) (res gitx.RepoStatus, err error) {
+	err = a.protectedGit("GitInit", func(ctx context.Context, svc *gitx.Service) error {
+		var e error
+		res, e = svc.Init(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// GitStatus mengembalikan status repositori workspace proyek.
+func (a *App) GitStatus(projectID string) (res gitx.RepoStatus, err error) {
+	err = a.protectedGit("GitStatus", func(ctx context.Context, svc *gitx.Service) error {
+		var e error
+		res, e = svc.Status(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// GitBranches mengembalikan daftar branch lokal repositori.
+func (a *App) GitBranches(projectID string) (res []gitx.Branch, err error) {
+	err = a.protectedGit("GitBranches", func(ctx context.Context, svc *gitx.Service) error {
+		var e error
+		res, e = svc.Branches(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// GitBranchCreate membuat branch lokal baru.
+func (a *App) GitBranchCreate(projectID, name string) (res gitx.Branch, err error) {
+	err = a.protectedGit("GitBranchCreate", func(ctx context.Context, svc *gitx.Service) error {
+		var e error
+		res, e = svc.CreateBranch(ctx, projectID, name)
+		return e
+	})
+	return res, err
+}
+
+// GitCheckout berpindah branch (menolak working tree kotor kecuali force).
+func (a *App) GitCheckout(projectID, name string, force bool) (res gitx.RepoStatus, err error) {
+	err = a.protectedGit("GitCheckout", func(ctx context.Context, svc *gitx.Service) error {
+		var e error
+		res, e = svc.Checkout(ctx, projectID, name, force)
+		return e
+	})
+	return res, err
+}
+
+// GitCommits mengembalikan riwayat commit repositori.
+func (a *App) GitCommits(projectID string, limit int, ref string) (res []gitx.Commit, err error) {
+	err = a.protectedGit("GitCommits", func(ctx context.Context, svc *gitx.Service) error {
+		var e error
+		res, e = svc.Commits(ctx, projectID, limit, ref)
+		return e
+	})
+	return res, err
+}
+
+// GitDiff mengembalikan unified diff (opsional staged dan satu path).
+func (a *App) GitDiff(projectID, ref string, staged bool, path string) (res gitx.DiffResult, err error) {
+	err = a.protectedGit("GitDiff", func(ctx context.Context, svc *gitx.Service) error {
+		var e error
+		res, e = svc.Diff(ctx, projectID, ref, staged, path)
+		return e
+	})
+	return res, err
+}
+
+// GitStage menambahkan path ke index Git.
+func (a *App) GitStage(projectID string, paths []string) (res gitx.RepoStatus, err error) {
+	err = a.protectedGit("GitStage", func(ctx context.Context, svc *gitx.Service) error {
+		var e error
+		res, e = svc.Stage(ctx, projectID, paths)
+		return e
+	})
+	return res, err
+}
+
+// GitUnstage mengeluarkan path dari index Git tanpa menyentuh file.
+func (a *App) GitUnstage(projectID string, paths []string) (res gitx.RepoStatus, err error) {
+	err = a.protectedGit("GitUnstage", func(ctx context.Context, svc *gitx.Service) error {
+		var e error
+		res, e = svc.Unstage(ctx, projectID, paths)
+		return e
+	})
+	return res, err
+}
+
+// GitCommit membuat commit dari perubahan yang sudah di-stage.
+func (a *App) GitCommit(projectID, message string) (res gitx.CommitResult, err error) {
+	err = a.protectedGit("GitCommit", func(ctx context.Context, svc *gitx.Service) error {
+		var e error
+		res, e = svc.Commit(ctx, projectID, message)
+		return e
+	})
+	return res, err
+}
+
+// GitRevert membatalkan satu commit (protected action lewat approval engine).
+func (a *App) GitRevert(projectID, commitHash string) (res gitx.RevertResult, err error) {
+	err = a.protectedGit("GitRevert", func(ctx context.Context, svc *gitx.Service) error {
+		var e error
+		res, e = svc.Revert(ctx, projectID, commitHash)
+		return e
+	})
+	return res, err
+}
+
+// GitTagCreate membuat tag pada HEAD.
+func (a *App) GitTagCreate(projectID, name, message string) (res gitx.Tag, err error) {
+	err = a.protectedGit("GitTagCreate", func(ctx context.Context, svc *gitx.Service) error {
+		var e error
+		res, e = svc.CreateTag(ctx, projectID, name, message)
+		return e
+	})
+	return res, err
+}
+
+// GitMerge menggabungkan branch lain ke branch aktif (konflik dikembalikan).
+func (a *App) GitMerge(projectID, branch, strategy string) (res gitx.MergeResult, err error) {
+	err = a.protectedGit("GitMerge", func(ctx context.Context, svc *gitx.Service) error {
+		var e error
+		res, e = svc.Merge(ctx, projectID, branch, strategy)
+		return e
+	})
+	return res, err
+}
+
+// GitConflicts mengembalikan daftar file konflik (unmerged).
+func (a *App) GitConflicts(projectID string) (res []string, err error) {
+	err = a.protectedGit("GitConflicts", func(ctx context.Context, svc *gitx.Service) error {
+		var e error
+		res, e = svc.Conflicts(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// SnapshotsList mengembalikan daftar snapshot proyek (terbaru dulu).
+func (a *App) SnapshotsList(projectID string, limit int) (res []versioning.Snapshot, err error) {
+	err = a.protectedVersioning("SnapshotsList", func(ctx context.Context, svc *versioning.Service) error {
+		var e error
+		res, e = svc.ListSnapshots(ctx, projectID, limit)
+		return e
+	})
+	return res, err
+}
+
+// SnapshotCreate membuat snapshot JSON entitas spesifikasi proyek.
+func (a *App) SnapshotCreate(projectID, note string) (res versioning.Snapshot, err error) {
+	err = a.protectedVersioning("SnapshotCreate", func(ctx context.Context, svc *versioning.Service) error {
+		var e error
+		res, e = svc.CreateSnapshot(ctx, projectID, note)
+		return e
+	})
+	return res, err
+}
+
+// SnapshotGet mengembalikan metadata + payload JSON satu snapshot.
+func (a *App) SnapshotGet(projectID, id string) (res versioning.Snapshot, err error) {
+	err = a.protectedVersioning("SnapshotGet", func(ctx context.Context, svc *versioning.Service) error {
+		var e error
+		res, e = svc.GetSnapshot(ctx, projectID, id)
+		return e
+	})
+	return res, err
+}
+
+// SnapshotDiff membandingkan dua snapshot proyek.
+func (a *App) SnapshotDiff(projectID, fromID, toID string) (res versioning.SnapshotDiff, err error) {
+	err = a.protectedVersioning("SnapshotDiff", func(ctx context.Context, svc *versioning.Service) error {
+		var e error
+		res, e = svc.DiffSnapshots(ctx, projectID, fromID, toID)
+		return e
+	})
+	return res, err
+}
+
+// SnapshotRestore memulihkan proyek ke snapshot (protected action lewat approval).
+func (a *App) SnapshotRestore(projectID, id string) (res versioning.RestoreResult, err error) {
+	err = a.protectedVersioning("SnapshotRestore", func(ctx context.Context, svc *versioning.Service) error {
+		var e error
+		res, e = svc.RestoreSnapshot(ctx, projectID, id)
+		return e
 	})
 	return res, err
 }

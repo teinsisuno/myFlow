@@ -111,6 +111,18 @@ const ACTIVITY_LABELS: Record<string, string> = {
   'ai.proposal.approve': 'dashboard.actions.aiProposalApprove',
   'ai.proposal.reject': 'dashboard.actions.aiProposalReject',
   'ai.chat.send': 'dashboard.actions.aiChatSend',
+  'git.init': 'dashboard.actions.gitInit',
+  'git.stage': 'dashboard.actions.gitStage',
+  'git.unstage': 'dashboard.actions.gitUnstage',
+  'git.commit': 'dashboard.actions.gitCommit',
+  'git.branch.create': 'dashboard.actions.gitBranchCreate',
+  'git.checkout': 'dashboard.actions.gitCheckout',
+  'git.merge': 'dashboard.actions.gitMerge',
+  'git.revert': 'dashboard.actions.gitRevert',
+  'git.tag.create': 'dashboard.actions.gitTagCreate',
+  'git.task_branch': 'dashboard.actions.gitTaskBranch',
+  'versioning.snapshot.create': 'dashboard.actions.versioningSnapshotCreate',
+  'versioning.snapshot.restore': 'dashboard.actions.versioningSnapshotRestore',
 }
 
 const store = useProjectStore()
@@ -160,6 +172,14 @@ watch(
     void loadSummary()
   },
   { immediate: true },
+)
+
+watch(
+  () => [ui.gitDialogOpen, ui.snapshotsOpen] as const,
+  (next, prev) => {
+    if (!prev) return
+    if ((prev[0] && !next[0]) || (prev[1] && !next[1])) void loadSummary()
+  },
 )
 
 const pageLoading = computed(() => !store.loaded && !store.error)
@@ -419,6 +439,16 @@ function formatTime(iso: string): string {
             </div>
             <p class="mt-2 font-mono text-xl font-semibold text-mf-text">{{ widget.main }}</p>
             <p class="mt-1 text-[11px] text-mf-muted">{{ widget.sub }}</p>
+            <button
+              v-if="widget.key === 'git'"
+              type="button"
+              data-action="open-git-dashboard"
+              class="mt-2 inline-flex items-center gap-1.5 rounded-md border border-mf-border px-2 py-1 text-[11px] font-medium text-mf-text transition-colors hover:bg-mf-app"
+              @click="ui.gitDialogOpen = true"
+            >
+              <i class="bx bx-git-branch" aria-hidden="true"></i>
+              {{ t('git.openPanel') }}
+            </button>
           </article>
         </div>
 
