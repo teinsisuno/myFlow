@@ -38,10 +38,11 @@ jobs:
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.4
 
-      - name: Frontend deps, unit tests & build
+      - name: Frontend deps, contracts sync, unit tests & build
         working-directory: frontend
         run: |
           npm ci
+          npm run check:contracts
           npm run test:unit -- --run
           npm run build
 

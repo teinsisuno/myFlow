@@ -8,6 +8,7 @@ import (
 	"runtime/debug"
 	"sync"
 
+	"myflow/internal/ai"
 	"myflow/internal/apperr"
 	"myflow/internal/appmeta"
 	"myflow/internal/architecture"
@@ -45,6 +46,7 @@ type App struct {
 	uiux         *uiux.Service
 	debugx       *debugx.Service
 	backend      *backend.Service
+	ai           *ai.Service
 }
 
 // NewApp membuat App baru (belum diinisialisasi).
@@ -139,6 +141,7 @@ func (a *App) init() error {
 	backendSvc := backend.New(database, logger)
 	backendSvc.SetIndexer(knowledgeSvc)
 	backendSvc.SetDebugSink(debugxSvc)
+	aiSvc := ai.New(database, logger)
 
 	a.mu.Lock()
 	a.cfg = cfg
@@ -155,6 +158,7 @@ func (a *App) init() error {
 	a.uiux = uiuxSvc
 	a.debugx = debugxSvc
 	a.backend = backendSvc
+	a.ai = aiSvc
 	a.initErr = nil
 	a.mu.Unlock()
 
@@ -174,6 +178,7 @@ type services struct {
 	uiux         *uiux.Service
 	debugx       *debugx.Service
 	backend      *backend.Service
+	ai           *ai.Service
 	logger       *slog.Logger
 }
 
@@ -186,13 +191,13 @@ func (a *App) appServices() (*services, error) {
 	}
 	if a.meta == nil || a.auth == nil || a.projects == nil || a.idea == nil ||
 		a.knowledge == nil || a.architecture == nil || a.design == nil || a.uiux == nil ||
-		a.debugx == nil || a.backend == nil {
+		a.debugx == nil || a.backend == nil || a.ai == nil {
 		return nil, apperr.New(apperr.CodeAppInternal, "aplikasi belum diinisialisasi")
 	}
 	return &services{
 		meta: a.meta, auth: a.auth, projects: a.projects, idea: a.idea,
 		knowledge: a.knowledge, architecture: a.architecture, design: a.design, uiux: a.uiux,
-		debugx: a.debugx, backend: a.backend, logger: a.logger,
+		debugx: a.debugx, backend: a.backend, ai: a.ai, logger: a.logger,
 	}, nil
 }
 
@@ -273,6 +278,13 @@ func (a *App) protectedDebugx(op string, fn func(ctx context.Context, svc *debug
 func (a *App) protectedBackend(op string, fn func(ctx context.Context, svc *backend.Service) error) error {
 	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
 		return fn(ctx, s.backend)
+	})
+}
+
+// protectedAI menjalankan binding konfigurasi AI dengan auth guard.
+func (a *App) protectedAI(op string, fn func(ctx context.Context, svc *ai.Service) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.ai)
 	})
 }
 
@@ -1486,6 +1498,134 @@ func (a *App) ProjectAllowlistUpdate(projectID string, allowlist []string) (res 
 		return e
 	})
 	return res, err
+}
+
+// --- Binding AI providers & models (sesi 12) ---
+
+// AIProvidersList mengembalikan provider AI (tanpa API key).
+func (a *App) AIProvidersList() (res []ai.Provider, err error) {
+	err = a.protectedAI("AIProvidersList", func(ctx context.Context, svc *ai.Service) error {
+		var e error
+		res, e = svc.ListProviders(ctx)
+		return e
+	})
+	return res, err
+}
+
+// AIProviderCreate menambah provider AI; API key dienkripsi DPAPI.
+func (a *App) AIProviderCreate(input ai.ProviderInput) (res ai.Provider, err error) {
+	err = a.protectedAI("AIProviderCreate", func(ctx context.Context, svc *ai.Service) error {
+		var e error
+		res, e = svc.CreateProvider(ctx, input)
+		return e
+	})
+	return res, err
+}
+
+// AIProviderUpdate mengubah provider AI (API key kosong = pertahankan).
+func (a *App) AIProviderUpdate(id string, input ai.ProviderInput) (res ai.Provider, err error) {
+	err = a.protectedAI("AIProviderUpdate", func(ctx context.Context, svc *ai.Service) error {
+		var e error
+		res, e = svc.UpdateProvider(ctx, id, input)
+		return e
+	})
+	return res, err
+}
+
+// AIProviderDelete menghapus provider AI.
+func (a *App) AIProviderDelete(id string) (err error) {
+	return a.protectedAI("AIProviderDelete", func(ctx context.Context, svc *ai.Service) error {
+		return svc.DeleteProvider(ctx, id)
+	})
+}
+
+// AIProviderClearKey menghapus API key tersimpan.
+func (a *App) AIProviderClearKey(id string) (res ai.Provider, err error) {
+	err = a.protectedAI("AIProviderClearKey", func(ctx context.Context, svc *ai.Service) error {
+		var e error
+		res, e = svc.ClearProviderKey(ctx, id)
+		return e
+	})
+	return res, err
+}
+
+// AIProviderTest menguji koneksi provider & menyimpan health.
+func (a *App) AIProviderTest(id string) (res ai.TestResult, err error) {
+	err = a.protectedAI("AIProviderTest", func(ctx context.Context, svc *ai.Service) error {
+		var e error
+		res, e = svc.TestProvider(ctx, id)
+		return e
+	})
+	return res, err
+}
+
+// AIProviderModels mengambil daftar model dari provider (bila didukung).
+func (a *App) AIProviderModels(id string) (res []ai.ProviderModel, err error) {
+	err = a.protectedAI("AIProviderModels", func(ctx context.Context, svc *ai.Service) error {
+		var e error
+		res, e = svc.ListProviderModels(ctx, id)
+		return e
+	})
+	return res, err
+}
+
+// AIModelsList mengembalikan model AI (semua atau per provider).
+func (a *App) AIModelsList(providerID string) (res []ai.Model, err error) {
+	err = a.protectedAI("AIModelsList", func(ctx context.Context, svc *ai.Service) error {
+		var e error
+		res, e = svc.ListModels(ctx, providerID)
+		return e
+	})
+	return res, err
+}
+
+// AIModelCreate menambah model AI.
+func (a *App) AIModelCreate(input ai.ModelInput) (res ai.Model, err error) {
+	err = a.protectedAI("AIModelCreate", func(ctx context.Context, svc *ai.Service) error {
+		var e error
+		res, e = svc.CreateModel(ctx, input)
+		return e
+	})
+	return res, err
+}
+
+// AIModelUpdate mengubah model AI.
+func (a *App) AIModelUpdate(id string, input ai.ModelInput) (res ai.Model, err error) {
+	err = a.protectedAI("AIModelUpdate", func(ctx context.Context, svc *ai.Service) error {
+		var e error
+		res, e = svc.UpdateModel(ctx, id, input)
+		return e
+	})
+	return res, err
+}
+
+// AIModelDelete menghapus model AI.
+func (a *App) AIModelDelete(id string) (err error) {
+	return a.protectedAI("AIModelDelete", func(ctx context.Context, svc *ai.Service) error {
+		return svc.DeleteModel(ctx, id)
+	})
+}
+
+// AIProjectDefaultModelGet mengembalikan model default proyek.
+func (a *App) AIProjectDefaultModelGet(projectID string) (res ai.ProjectDefaultModel, err error) {
+	err = a.protectedAI("AIProjectDefaultModelGet", func(ctx context.Context, svc *ai.Service) error {
+		m, e := svc.GetProjectDefaultModel(ctx, projectID)
+		if e != nil {
+			return e
+		}
+		if m != nil {
+			res = ai.ProjectDefaultModel{Set: true, Model: *m}
+		}
+		return nil
+	})
+	return res, err
+}
+
+// AIProjectDefaultModelSet menetapkan model default proyek (string kosong = hapus).
+func (a *App) AIProjectDefaultModelSet(projectID, modelID string) (err error) {
+	return a.protectedAI("AIProjectDefaultModelSet", func(ctx context.Context, svc *ai.Service) error {
+		return svc.SetProjectDefaultModel(ctx, projectID, modelID)
+	})
 }
 
 // appCtx mengembalikan context aplikasi (fallback Background).

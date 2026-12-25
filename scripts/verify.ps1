@@ -54,6 +54,7 @@ try {
     if (-not (Test-Path node_modules)) {
         Invoke-Step 'npm ci' { npm ci }
     }
+    Invoke-Step 'contracts sync' { npm run check:contracts }
     Invoke-Step 'vitest' { npm run test:unit -- --run }
     Invoke-Step 'npm run build' { npm run build }
 }

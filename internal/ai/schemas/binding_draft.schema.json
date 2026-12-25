@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://myflow.local/schemas/binding_draft.schema.json",
+  "title": "MyFlow Binding Draft",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["node_key", "endpoint_id", "binding"],
+  "properties": {
+    "node_key": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "endpoint_id": { "type": "string", "minLength": 1 },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request_schema": { "type": "object" },
+        "response_schema": { "type": "object" },
+        "db_mapping": { "type": "object" },
+        "validation": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["field", "rule"],
+            "properties": {
+              "field": { "type": "string", "minLength": 1 },
+              "rule": { "type": "string", "minLength": 1 },
+              "value": { "type": "string" },
+              "message": { "type": "string" }
+            }
+          }
+        },
+        "error_handling": { "type": "object" }
+      }
+    }
+  }
+}

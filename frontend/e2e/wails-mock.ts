@@ -419,6 +419,39 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       createdAt: string
     }
 
+    interface MockAiHealth {
+      ok: boolean
+      message: string
+      latencyMs: number
+      testedAt: string
+    }
+
+    interface MockAiProvider {
+      id: string
+      kind: string
+      name: string
+      baseUrl: string
+      hasKey: boolean
+      extra: Record<string, unknown>
+      health: MockAiHealth
+      lastTestedAt: string
+      createdAt: string
+      updatedAt: string
+    }
+
+    interface MockAiModel {
+      id: string
+      providerId: string
+      modelId: string
+      displayName: string
+      contextBudget: number
+      maxOutputTokens: number
+      supportsJsonSchema: boolean
+      cost: Record<string, unknown>
+      createdAt: string
+      updatedAt: string
+    }
+
     interface MockDomain {
       idea: MockIdea | null
       requirements: MockRequirement[]
@@ -459,6 +492,8 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       projectSettings: Record<string, Record<string, string>>
       settings: Record<string, string>
       seq: number
+      aiProviders?: MockAiProvider[]
+      aiModels?: MockAiModel[]
     }
 
     const STORAGE_KEY = 'myflow-e2e-mock-state'
@@ -479,6 +514,8 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
     let domain: Record<string, MockDomain> = {}
     let activities: Record<string, Array<Record<string, unknown>>> = {}
     let projectSettings: Record<string, Record<string, string>> = {}
+    let aiProviders: MockAiProvider[] = []
+    let aiModels: MockAiModel[] = []
     let seq = 0
     const nextId = (prefix: string) => `${prefix}-${++seq}`
 
@@ -527,6 +564,8 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
           projectSettings,
           settings,
           seq,
+          aiProviders,
+          aiModels,
         }
         sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state))
       } catch {
@@ -545,6 +584,8 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         projectSettings = state.projectSettings ?? {}
         Object.assign(settings, state.settings ?? {})
         seq = state.seq ?? 0
+        aiProviders = state.aiProviders ?? []
+        aiModels = state.aiModels ?? []
         restored = true
       }
     } catch {
@@ -1789,6 +1830,100 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
           return false
         }
       })
+    }
+
+    // --- AI providers & models (sesi 12) ---
+    const AI_KINDS = ['openai', 'anthropic', 'deepseek', 'openrouter', 'ollama', 'openai_compatible']
+    const blankHealth = (): MockAiHealth => ({ ok: false, message: '', latencyMs: 0, testedAt: '' })
+    const publicAiProvider = (p: MockAiProvider) => ({
+      id: p.id,
+      kind: p.kind,
+      name: p.name,
+      baseUrl: p.baseUrl,
+      hasKey: p.hasKey,
+      extra: clone(p.extra),
+      health: clone(p.health),
+      lastTestedAt: p.lastTestedAt,
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt,
+    })
+    const emptyAiModel = (): MockAiModel => ({
+      id: '',
+      providerId: '',
+      modelId: '',
+      displayName: '',
+      contextBudget: 16000,
+      maxOutputTokens: 4096,
+      supportsJsonSchema: false,
+      cost: {},
+      createdAt: '',
+      updatedAt: '',
+    })
+    const projectSettingsFor = (projectId: string): Record<string, string> => {
+      if (!projectSettings[projectId]) projectSettings[projectId] = {}
+      return projectSettings[projectId]
+    }
+    const validateAiProviderInput = (raw: unknown) => {
+      const input = (raw ?? {}) as Record<string, unknown>
+      const kind = trimText(typeof input.kind === 'string' ? input.kind : '').toLowerCase()
+      if (!AI_KINDS.includes(kind)) fail('MF-AI-CONFIG', `Jenis provider AI tidak dikenal: ${kind}`, { field: 'kind' })
+      const name = trimText(typeof input.name === 'string' ? input.name : '')
+      if (!name) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'name' })
+      const baseUrl = trimText(typeof input.baseUrl === 'string' ? input.baseUrl : '')
+      if (kind === 'openai_compatible' && !baseUrl) {
+        fail('MF-AI-CONFIG', 'Base URL wajib diisi untuk provider OpenAI-compatible.', { field: 'baseUrl' })
+      }
+      if (baseUrl) {
+        let parsed: URL | null = null
+        try {
+          parsed = new URL(baseUrl)
+        } catch {
+          parsed = null
+        }
+        if (
+          !parsed ||
+          (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+          parsed.username ||
+          parsed.password ||
+          parsed.search ||
+          parsed.hash
+        ) {
+          fail('MF-AI-CONFIG', 'Base URL provider harus berupa URL http atau https yang valid.', { field: 'baseUrl' })
+        }
+      }
+      const apiKey = trimText(typeof input.apiKey === 'string' ? input.apiKey : '')
+      const clearKey = input.clearKey === true
+      if (apiKey && clearKey) {
+        fail('MF-VAL-400', 'Isi API key baru atau kosongkan key tersimpan, tidak keduanya.', { field: 'apiKey' })
+      }
+      const extra = input.extra && typeof input.extra === 'object' && !Array.isArray(input.extra)
+        ? clone(input.extra as Record<string, unknown>)
+        : {}
+      return { kind, name, baseUrl, apiKey, clearKey, extra }
+    }
+    const validateAiModelInput = (raw: unknown) => {
+      const input = (raw ?? {}) as Record<string, unknown>
+      const providerId = trimText(typeof input.providerId === 'string' ? input.providerId : '')
+      if (!providerId) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'providerId' })
+      if (!aiProviders.some((p) => p.id === providerId)) fail('MF-DB-404', 'Provider AI tidak ditemukan.')
+      const modelId = trimText(typeof input.modelId === 'string' ? input.modelId : '')
+      if (!modelId) fail('MF-VAL-400', 'Isian wajib diisi.', { field: 'modelId' })
+      const displayName = trimText(typeof input.displayName === 'string' ? input.displayName : '') || modelId
+      const rawBudget = Number(input.contextBudget ?? 0)
+      const contextBudget = rawBudget === 0 ? 16000 : rawBudget
+      if (!Number.isFinite(contextBudget) || contextBudget < 0) {
+        fail('MF-VAL-400', 'Context budget harus di antara 1 dan 2.000.000.', { field: 'contextBudget' })
+      }
+      const rawOutput = Number(input.maxOutputTokens ?? 0)
+      const maxOutputTokens = rawOutput === 0 ? 4096 : rawOutput
+      if (!Number.isFinite(maxOutputTokens) || maxOutputTokens < 0) {
+        fail('MF-VAL-400', 'Max output tokens harus di antara 1 dan 1.000.000.', { field: 'maxOutputTokens' })
+      }
+      const supportsJsonSchema = input.supportsJsonSchema === true
+      const cost = input.cost && typeof input.cost === 'object' && !Array.isArray(input.cost)
+        ? clone(input.cost as Record<string, unknown>)
+        : {}
+      return { providerId, modelId, displayName, contextBudget, maxOutputTokens, supportsJsonSchema, cost }
     }
 
     const api = {
@@ -3719,6 +3854,190 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
         addActivity(p.id, 'design.component.restore')
         persist()
         return clone(comp)
+      },
+      // --- AI Providers & Models (sesi 12) ---
+      AIProvidersList: async () => clone([...aiProviders].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.name.localeCompare(b.name)).map(publicAiProvider)),
+      AIProviderCreate: async (input: unknown) => {
+        const clean = validateAiProviderInput(input)
+        if (aiProviders.some((p) => p.kind === clean.kind && p.name === clean.name)) {
+          fail('MF-VAL-400', 'Provider dengan jenis dan nama yang sama sudah ada.', { field: 'name' })
+        }
+        const now = nowIso()
+        const provider: MockAiProvider = {
+          id: nextId('aiprov'),
+          kind: clean.kind,
+          name: clean.name,
+          baseUrl: clean.baseUrl,
+          hasKey: clean.apiKey !== '',
+          extra: clean.extra,
+          health: blankHealth(),
+          lastTestedAt: '',
+          createdAt: now,
+          updatedAt: now,
+        }
+        aiProviders.push(provider)
+        persist()
+        return publicAiProvider(provider)
+      },
+      AIProviderUpdate: async (id: string, input: unknown) => {
+        const provider = aiProviders.find((p) => p.id === id)
+        if (!provider) fail('MF-DB-404', 'Provider AI tidak ditemukan.')
+        const clean = validateAiProviderInput(input)
+        if (aiProviders.some((p) => p.id !== id && p.kind === clean.kind && p.name === clean.name)) {
+          fail('MF-VAL-400', 'Provider dengan jenis dan nama yang sama sudah ada.', { field: 'name' })
+        }
+        provider.kind = clean.kind
+        provider.name = clean.name
+        provider.baseUrl = clean.baseUrl
+        provider.extra = clean.extra
+        if (clean.apiKey) {
+          provider.hasKey = true
+        } else if (clean.clearKey) {
+          provider.hasKey = false
+        }
+        provider.updatedAt = nowIso()
+        persist()
+        return publicAiProvider(provider)
+      },
+      AIProviderDelete: async (id: string) => {
+        const idx = aiProviders.findIndex((p) => p.id === id)
+        if (idx < 0) fail('MF-DB-404', 'Provider AI tidak ditemukan.')
+        const removedModels = new Set(aiModels.filter((m) => m.providerId === id).map((m) => m.id))
+        aiProviders.splice(idx, 1)
+        aiModels = aiModels.filter((m) => m.providerId !== id)
+        for (const pid of Object.keys(projectSettings)) {
+          const current = projectSettings[pid]?.['ai.default_model_id'] ?? ''
+          if (removedModels.has(current)) delete projectSettings[pid]['ai.default_model_id']
+        }
+        persist()
+      },
+      AIProviderClearKey: async (id: string) => {
+        const provider = aiProviders.find((p) => p.id === id)
+        if (!provider) fail('MF-DB-404', 'Provider AI tidak ditemukan.')
+        provider.hasKey = false
+        provider.updatedAt = nowIso()
+        persist()
+        return publicAiProvider(provider)
+      },
+      AIProviderTest: async (id: string) => {
+        const provider = aiProviders.find((p) => p.id === id)
+        if (!provider) fail('MF-DB-404', 'Provider AI tidak ditemukan.')
+        const now = nowIso()
+        let result: { ok: boolean; code: string; message: string; latencyMs: number; testedAt: string }
+        if (provider.kind === 'ollama' || provider.baseUrl !== '' || provider.hasKey) {
+          result = { ok: true, code: '', message: 'Koneksi berhasil.', latencyMs: 24, testedAt: now }
+        } else {
+          result = {
+            ok: false,
+            code: 'MF-AI-401',
+            message: 'Autentikasi provider AI gagal. Periksa API key.',
+            latencyMs: 0,
+            testedAt: now,
+          }
+        }
+        provider.health = {
+          ok: result.ok,
+          message: result.message,
+          latencyMs: result.latencyMs,
+          testedAt: result.testedAt,
+        }
+        provider.lastTestedAt = now
+        provider.updatedAt = now
+        persist()
+        return clone(result)
+      },
+      AIProviderModels: async (id: string) => {
+        const provider = aiProviders.find((p) => p.id === id)
+        if (!provider) fail('MF-DB-404', 'Provider AI tidak ditemukan.')
+        if (provider.kind === 'anthropic') {
+          fail('MF-AI-UNSUPPORTED', 'Provider ini tidak menyediakan daftar model.')
+        }
+        if (provider.kind === 'ollama') {
+          return [
+            { id: 'llama3:8b', name: 'llama3:8b' },
+            { id: 'qwen2.5:7b', name: 'qwen2.5:7b' },
+          ]
+        }
+        return [
+          { id: 'gpt-4o-mini', name: 'gpt-4o-mini' },
+          { id: 'mock-chat-1', name: 'mock-chat-1' },
+        ]
+      },
+      AIModelsList: async (providerId: string) => {
+        const pid = trimText(providerId)
+        return clone(
+          [...aiModels]
+            .filter((m) => !pid || m.providerId === pid)
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.modelId.localeCompare(b.modelId)),
+        )
+      },
+      AIModelCreate: async (input: unknown) => {
+        const clean = validateAiModelInput(input)
+        if (aiModels.some((m) => m.providerId === clean.providerId && m.modelId === clean.modelId)) {
+          fail('MF-VAL-400', 'Model dengan ID yang sama sudah ada pada provider ini.', { field: 'modelId' })
+        }
+        const now = nowIso()
+        const model: MockAiModel = {
+          id: nextId('aimodel'),
+          providerId: clean.providerId,
+          modelId: clean.modelId,
+          displayName: clean.displayName,
+          contextBudget: clean.contextBudget,
+          maxOutputTokens: clean.maxOutputTokens,
+          supportsJsonSchema: clean.supportsJsonSchema,
+          cost: clean.cost,
+          createdAt: now,
+          updatedAt: now,
+        }
+        aiModels.push(model)
+        persist()
+        return clone(model)
+      },
+      AIModelUpdate: async (id: string, input: unknown) => {
+        const model = aiModels.find((m) => m.id === id)
+        if (!model) fail('MF-DB-404', 'Model AI tidak ditemukan.')
+        const clean = validateAiModelInput(input)
+        if (aiModels.some((m) => m.id !== id && m.providerId === clean.providerId && m.modelId === clean.modelId)) {
+          fail('MF-VAL-400', 'Model dengan ID yang sama sudah ada pada provider ini.', { field: 'modelId' })
+        }
+        model.providerId = clean.providerId
+        model.modelId = clean.modelId
+        model.displayName = clean.displayName
+        model.contextBudget = clean.contextBudget
+        model.maxOutputTokens = clean.maxOutputTokens
+        model.supportsJsonSchema = clean.supportsJsonSchema
+        model.cost = clean.cost
+        model.updatedAt = nowIso()
+        persist()
+        return clone(model)
+      },
+      AIModelDelete: async (id: string) => {
+        const idx = aiModels.findIndex((m) => m.id === id)
+        if (idx < 0) fail('MF-DB-404', 'Model AI tidak ditemukan.')
+        aiModels.splice(idx, 1)
+        for (const pid of Object.keys(projectSettings)) {
+          if (projectSettings[pid]?.['ai.default_model_id'] === id) delete projectSettings[pid]['ai.default_model_id']
+        }
+        persist()
+      },
+      AIProjectDefaultModelGet: async (projectId: string) => {
+        const p = findProject(projectId)
+        const modelId = projectSettings[p.id]?.['ai.default_model_id'] ?? ''
+        const model = aiModels.find((m) => m.id === modelId)
+        if (!model) return { set: false, model: emptyAiModel() }
+        return { set: true, model: clone(model) }
+      },
+      AIProjectDefaultModelSet: async (projectId: string, modelId: string) => {
+        const p = findProject(projectId)
+        const id = trimText(modelId)
+        if (!id) {
+          delete projectSettingsFor(p.id)['ai.default_model_id']
+        } else {
+          if (!aiModels.some((m) => m.id === id)) fail('MF-DB-404', 'Model AI tidak ditemukan.')
+          projectSettingsFor(p.id)['ai.default_model_id'] = id
+        }
+        addActivity(p.id, 'ai.project_default_model.set')
+        persist()
       },
       DesignPreviewHtml: async (projectId: string) => {
         const p = findProject(projectId)

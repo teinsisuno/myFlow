@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://myflow.local/schemas/error_fix.schema.json",
+  "title": "MyFlow Error Fix",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "patch"],
+  "properties": {
+    "error_id": { "type": "string", "minLength": 1 },
+    "page_id": { "type": "string", "minLength": 1 },
+    "node_key": { "type": "string", "minLength": 1 },
+    "summary": { "type": "string", "minLength": 1 },
+    "patch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "html": { "type": "string" },
+        "css": { "type": "string" },
+        "js": { "type": "string" }
+      }
+    }
+  }
+}

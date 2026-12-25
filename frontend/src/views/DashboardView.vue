@@ -87,6 +87,16 @@ const ACTIVITY_LABELS: Record<string, string> = {
   'backend.response_schema.update': 'dashboard.actions.responseSchemaUpdate',
   'backend.response_schema.delete': 'dashboard.actions.responseSchemaDelete',
   'backend.allowlist.update': 'dashboard.actions.allowlistUpdate',
+  'ai.provider.create': 'dashboard.actions.aiProviderCreate',
+  'ai.provider.update': 'dashboard.actions.aiProviderUpdate',
+  'ai.provider.delete': 'dashboard.actions.aiProviderDelete',
+  'ai.provider.clear_key': 'dashboard.actions.aiProviderClearKey',
+  'ai.provider.test': 'dashboard.actions.aiProviderTest',
+  'ai.model.create': 'dashboard.actions.aiModelCreate',
+  'ai.model.update': 'dashboard.actions.aiModelUpdate',
+  'ai.model.delete': 'dashboard.actions.aiModelDelete',
+  'ai.project_default_model.set': 'dashboard.actions.aiProjectDefaultModelSet',
+  'ai.context.compile': 'dashboard.actions.aiContextCompile',
 }
 
 const store = useProjectStore()

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://myflow.local/schemas/decision_extraction.schema.json",
+  "title": "MyFlow Decision Extraction",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["decisions"],
+  "properties": {
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "description", "rationale"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "description": { "type": "string", "minLength": 1 },
+          "rationale": { "type": "string", "minLength": 1 },
+          "alternatives": { "type": "array", "items": { "type": "string" } },
+          "action": { "enum": ["create", "update", "supersede"] },
+          "target_decision_id": { "type": "string", "minLength": 1 },
+          "status": { "enum": ["draft", "approved"] }
+        }
+      }
+    }
+  }
+}

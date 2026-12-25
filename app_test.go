@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"myflow/internal/ai"
 	"myflow/internal/apperr"
 	"myflow/internal/architecture"
 	"myflow/internal/auth"
@@ -1523,5 +1526,144 @@ func TestBackendBindingsFlow(t *testing.T) {
 		t.Fatal("ApiEndpointsList harus ditolak setelah logout")
 	} else {
 		requireCode(t, err, apperr.CodeAuthUnauthorized)
+	}
+}
+
+func TestAIBindingsRequireAuth(t *testing.T) {
+	app := newTestApp(t)
+
+	calls := []struct {
+		name string
+		call func() error
+	}{
+		{"AIProvidersList", func() error { _, err := app.AIProvidersList(); return err }},
+		{"AIProviderCreate", func() error { _, err := app.AIProviderCreate(ai.ProviderInput{}); return err }},
+		{"AIProviderUpdate", func() error { _, err := app.AIProviderUpdate("id", ai.ProviderInput{}); return err }},
+		{"AIProviderDelete", func() error { return app.AIProviderDelete("id") }},
+		{"AIProviderClearKey", func() error { _, err := app.AIProviderClearKey("id"); return err }},
+		{"AIProviderTest", func() error { _, err := app.AIProviderTest("id"); return err }},
+		{"AIProviderModels", func() error { _, err := app.AIProviderModels("id"); return err }},
+		{"AIModelsList", func() error { _, err := app.AIModelsList(""); return err }},
+		{"AIModelCreate", func() error { _, err := app.AIModelCreate(ai.ModelInput{}); return err }},
+		{"AIModelUpdate", func() error { _, err := app.AIModelUpdate("id", ai.ModelInput{}); return err }},
+		{"AIModelDelete", func() error { return app.AIModelDelete("id") }},
+		{"AIProjectDefaultModelGet", func() error { _, err := app.AIProjectDefaultModelGet("p"); return err }},
+		{"AIProjectDefaultModelSet", func() error { return app.AIProjectDefaultModelSet("p", "m") }},
+	}
+	for _, c := range calls {
+		if err := c.call(); err == nil {
+			t.Errorf("%s harus ditolak sebelum login", c.name)
+		} else {
+			requireCode(t, err, apperr.CodeAuthUnauthorized)
+		}
+	}
+}
+
+func TestAIBindingsFlow(t *testing.T) {
+	app := newTestApp(t)
+	if _, err := app.AuthSetup("tengku", "rahasia-kuat-123"); err != nil {
+		t.Fatalf("AuthSetup: %v", err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/models" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer sk-app-rahasia" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"data":[{"id":"model-a"},{"id":"model-b"}]}`)
+	}))
+	defer srv.Close()
+
+	if list, err := app.AIProvidersList(); err != nil || len(list) != 0 {
+		t.Fatalf("AIProvidersList awal = %+v, %v", list, err)
+	}
+	secret := "sk-app-rahasia"
+	prov, err := app.AIProviderCreate(ai.ProviderInput{
+		Kind: "openai_compatible", Name: "Mock App", BaseURL: srv.URL, APIKey: secret,
+	})
+	if err != nil {
+		t.Fatalf("AIProviderCreate: %v", err)
+	}
+	if !prov.HasKey || prov.ID == "" {
+		t.Fatalf("provider = %+v", prov)
+	}
+	rawProv, _ := json.Marshal(prov)
+	if strings.Contains(string(rawProv), secret) {
+		t.Fatalf("binding mengembalikan API key: %s", rawProv)
+	}
+	var enc []byte
+	if err := app.database.QueryRowContext(context.Background(), `SELECT api_key_enc FROM ai_providers WHERE id = ?`, prov.ID).Scan(&enc); err != nil {
+		t.Fatalf("query api_key_enc: %v", err)
+	}
+	if len(enc) == 0 || strings.Contains(string(enc), secret) {
+		t.Fatalf("api_key_enc tidak terenkripsi")
+	}
+
+	res, err := app.AIProviderTest(prov.ID)
+	if err != nil {
+		t.Fatalf("AIProviderTest: %v", err)
+	}
+	if !res.OK || res.Message == "" {
+		t.Fatalf("test result = %+v", res)
+	}
+	models, err := app.AIProviderModels(prov.ID)
+	if err != nil || len(models) != 2 || models[0].ID != "model-a" {
+		t.Fatalf("AIProviderModels = %+v, %v", models, err)
+	}
+
+	proj, err := app.ProjectCreate(projects.ProjectInput{Name: "Proyek AI Binding"})
+	if err != nil {
+		t.Fatalf("ProjectCreate: %v", err)
+	}
+	pID := proj.Project.ID
+
+	m, err := app.AIModelCreate(ai.ModelInput{ProviderID: prov.ID, ModelID: "model-a", SupportsJSONSchema: true})
+	if err != nil || m.ContextBudget != ai.DefaultContextBudget {
+		t.Fatalf("AIModelCreate = %+v, %v", m, err)
+	}
+	if list, err := app.AIModelsList(prov.ID); err != nil || len(list) != 1 {
+		t.Fatalf("AIModelsList = %+v, %v", list, err)
+	}
+	updated, err := app.AIModelUpdate(m.ID, ai.ModelInput{
+		ProviderID: prov.ID, ModelID: "model-a", DisplayName: "Model A",
+		ContextBudget: 4000, MaxOutputTokens: 1024, SupportsJSONSchema: true,
+	})
+	if err != nil || updated.ContextBudget != 4000 {
+		t.Fatalf("AIModelUpdate = %+v, %v", updated, err)
+	}
+
+	def, err := app.AIProjectDefaultModelGet(pID)
+	if err != nil || def.Set {
+		t.Fatalf("default awal = %+v, %v", def, err)
+	}
+	if err := app.AIProjectDefaultModelSet(pID, m.ID); err != nil {
+		t.Fatalf("AIProjectDefaultModelSet: %v", err)
+	}
+	def, err = app.AIProjectDefaultModelGet(pID)
+	if err != nil || !def.Set || def.Model.ID != m.ID {
+		t.Fatalf("default = %+v, %v", def, err)
+	}
+
+	if _, err := app.AIProviderUpdate(prov.ID, ai.ProviderInput{
+		Kind: "openai_compatible", Name: "Mock App Ganti", BaseURL: srv.URL,
+	}); err != nil {
+		t.Fatalf("AIProviderUpdate: %v", err)
+	}
+	prov, err = app.AIProviderClearKey(prov.ID)
+	if err != nil || prov.HasKey {
+		t.Fatalf("AIProviderClearKey = %+v, %v", prov, err)
+	}
+	if err := app.AIModelDelete(m.ID); err != nil {
+		t.Fatalf("AIModelDelete: %v", err)
+	}
+	if def, _ := app.AIProjectDefaultModelGet(pID); def.Set {
+		t.Fatalf("default harus terhapus setelah model dihapus: %+v", def)
+	}
+	if err := app.AIProviderDelete(prov.ID); err != nil {
+		t.Fatalf("AIProviderDelete: %v", err)
 	}
 }

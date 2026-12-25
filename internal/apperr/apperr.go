@@ -34,6 +34,18 @@ const (
 	CodeAuthAlreadySetup = "MF-AUTH-409"
 	CodeAuthRateLimited  = "MF-AUTH-429"
 	CodePermNetwork      = "MF-PERM-NETWORK"
+
+	// Kode domain AI (PRD §5).
+	CodeAIAuth            = "MF-AI-401"
+	CodeAIRateLimited     = "MF-AI-429"
+	CodeAITimeout         = "MF-AI-TIMEOUT"
+	CodeAIUpstream        = "MF-AI-UPSTREAM"
+	CodeAIInvalidResponse = "MF-AI-INVALID_RESPONSE"
+	CodeAIConfig          = "MF-AI-CONFIG"
+	CodeAINotFound        = "MF-AI-404"
+	CodeAIUnsupported     = "MF-AI-UNSUPPORTED"
+	CodeAICtxBudget       = "MF-AI-CTX_BUDGET"
+	CodeAIInvalidOutput   = "MF-AI-INVALID_OUTPUT"
 )
 
 // Error adalah error terstruktur MyFlow.

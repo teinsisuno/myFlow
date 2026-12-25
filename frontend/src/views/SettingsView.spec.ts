@@ -15,6 +15,9 @@ vi.mock('../../wailsjs/go/main/App', () => ({
   AuthLogin: vi.fn(),
   AuthSetup: vi.fn(),
   AuthLogout: vi.fn(),
+  AIProvidersList: vi.fn(),
+  AIModelsList: vi.fn(),
+  AIProjectDefaultModelGet: vi.fn(),
   GetAppInfo: vi.fn(),
   GetSetting: vi.fn(),
   SetSetting: vi.fn(),
@@ -107,7 +110,7 @@ describe('SettingsView', () => {
     expect(text).toContain('13')
   })
 
-  it.each(['ai', 'agent', 'mcp', 'backup', 'io'] as const)(
+  it.each(['agent', 'mcp', 'backup', 'io'] as const)(
     '?tab=%s menampilkan panel info belum tersedia tanpa kontrol',
     async (tab) => {
       const { wrapper } = await mountAt(`/settings?tab=${tab}`)
@@ -119,6 +122,17 @@ describe('SettingsView', () => {
       expect(wrapper.findAll('button')).toHaveLength(0)
     },
   )
+
+  it('?tab=ai menampilkan panel AI Providers dengan kontrol nyata', async () => {
+    const { wrapper } = await mountAt('/settings?tab=ai')
+    await flushPromises()
+    const text = wrapper.text()
+
+    expect(text).toContain(id.settings.ai.providersTitle)
+    expect(text).toContain(id.settings.ai.emptyTitle)
+    expect(wrapper.find('[data-action="ai-add-provider"]').exists()).toBe(true)
+    expect(text).not.toContain(id.settings.unavailable.title)
+  })
 
   it('query tab tidak dikenal jatuh ke tab Umum', async () => {
     const { wrapper } = await mountAt('/settings?tab=tidak-ada')

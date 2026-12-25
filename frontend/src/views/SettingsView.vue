@@ -8,6 +8,7 @@ import { t } from '../i18n'
 import { SETTINGS_TABS, parseSettingsTab, useUiStore, type SettingsTab } from '../stores/ui'
 import PageHeader from '../components/common/PageHeader.vue'
 import EmptyState from '../components/common/EmptyState.vue'
+import AiSettingsPanel from '../components/settings/AiSettingsPanel.vue'
 
 const TAB_LABEL_KEYS: Record<SettingsTab, string> = {
   umum: 'settings.tabs.umum',
@@ -159,6 +160,9 @@ onMounted(() => {
         </div>
       </section>
     </div>
+
+    <!-- AI Providers: konfigurasi provider/model/API key terenkripsi (sesi 12). -->
+    <AiSettingsPanel v-else-if="activeTab === 'ai'" />
 
     <!-- Tentang: informasi aplikasi nyata dari binding GetAppInfo. -->
     <div

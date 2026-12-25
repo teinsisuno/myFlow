@@ -1,0 +1,310 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://myflow.local/schemas/context.schema.json",
+  "title": "MyFlow AI Context",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["context_version", "context_hash", "language", "project", "task", "unknowns", "budget"],
+  "properties": {
+    "context_version": { "const": "1.0" },
+    "context_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "language": { "type": "string", "minLength": 2, "maxLength": 16 },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "progress": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["overall"],
+          "properties": {
+            "overall": { "type": "integer", "minimum": 0, "maximum": 100 }
+          }
+        }
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string", "minLength": 1 },
+        "instruction": { "type": "string" }
+      }
+    },
+    "selection": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "node_id": { "type": "string" },
+        "node_key": { "type": "string" },
+        "page_id": { "type": "string" },
+        "node": { "$ref": "#/$defs/selectedNode" }
+      }
+    },
+    "idea": { "$ref": "#/$defs/idea" },
+    "requirements": { "type": "array", "items": { "$ref": "#/$defs/requirement" } },
+    "architecture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["locked", "decisions"],
+      "properties": {
+        "locked": { "type": "boolean" },
+        "decisions": { "type": "array", "items": { "$ref": "#/$defs/decision" } }
+      }
+    },
+    "design_system": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tokens"],
+      "properties": {
+        "tokens": { "type": "array", "items": { "$ref": "#/$defs/token" } }
+      }
+    },
+    "ui_specifications": { "type": "array", "items": { "$ref": "#/$defs/uiSpecification" } },
+    "backend_bindings": { "type": "array", "items": { "$ref": "#/$defs/binding" } },
+    "validation_rules": { "type": "array", "items": { "$ref": "#/$defs/validationRule" } },
+    "source_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "files": { "type": "array", "items": { "$ref": "#/$defs/sourceFile" } },
+        "git_status": { "type": "string" }
+      }
+    },
+    "constraints": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "acceptance_criteria": { "type": "array", "items": { "$ref": "#/$defs/acceptanceCriterion" } },
+    "history": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chat_messages": { "type": "array", "items": { "$ref": "#/$defs/chatMessage" } },
+        "open_errors": { "type": "array", "items": { "$ref": "#/$defs/errorRef" } },
+        "recent_tasks": { "type": "array", "items": { "$ref": "#/$defs/taskRef" } }
+      }
+    },
+    "unknowns": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_tokens", "used_tokens", "packs", "omitted"],
+      "properties": {
+        "max_tokens": { "type": "integer", "minimum": 1 },
+        "used_tokens": { "type": "integer", "minimum": 0 },
+        "packs": { "type": "integer", "minimum": 1 },
+        "omitted": { "type": "array", "items": { "$ref": "#/$defs/omittedItem" } }
+      }
+    }
+  },
+  "$defs": {
+    "selectedNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "node_key"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "page_id": { "type": "string" },
+        "node_key": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string" },
+        "label": { "type": "string" },
+        "parent_id": { "type": "string" },
+        "classes": { "type": "string" },
+        "tailwind_classes": { "type": "string" },
+        "spec": { "type": "object" }
+      }
+    },
+    "idea": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "what_to_build": { "type": "string" },
+        "problem": { "type": "string" },
+        "solution": { "type": "string" },
+        "expected_outcome": { "type": "string" },
+        "target_users": { "type": "string" },
+        "scope": { "type": "string" },
+        "out_of_scope": { "type": "string" },
+        "constraints": { "type": "string" }
+      }
+    },
+    "requirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "kind"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "kind": { "enum": ["functional", "nonfunctional", "constraint", "assumption", "risk", "scope"] },
+        "version": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "code", "title", "status", "locked"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "code": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "rationale": { "type": "string" },
+        "alternatives": { "type": "array", "items": { "type": "string" } },
+        "status": { "enum": ["draft", "approved", "locked", "superseded"] },
+        "locked": { "type": "boolean" },
+        "version": { "type": "integer", "minimum": 1 },
+        "approved_at": { "type": "string" },
+        "locked_at": { "type": "string" }
+      }
+    },
+    "token": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "category", "key", "value"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "category": { "enum": ["color", "typography", "spacing", "radius", "shadow", "breakpoint", "layout"] },
+        "key": { "type": "string", "minLength": 1 },
+        "value": { "type": "string" },
+        "notes": { "type": "string" }
+      }
+    },
+    "uiSpecification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["page", "node", "relationship", "interaction", "state"] },
+        "id": { "type": "string" },
+        "page_id": { "type": "string" },
+        "node_id": { "type": "string" },
+        "node_key": { "type": "string" },
+        "name": { "type": "string" },
+        "route": { "type": "string" },
+        "description": { "type": "string" },
+        "layout": { "type": "object" },
+        "tag": { "type": "string" },
+        "label": { "type": "string" },
+        "parent_id": { "type": "string" },
+        "classes": { "type": "string" },
+        "tailwind_classes": { "type": "string" },
+        "spec": { "type": "object" },
+        "from_node_id": { "type": "string" },
+        "to_node_id": { "type": "string" },
+        "relation": { "type": "string" },
+        "event": { "type": "string" },
+        "effect_type": { "type": "string" },
+        "target": { "type": "string" },
+        "state": { "type": "string" }
+      }
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "node_id", "status", "locked"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "node_id": { "type": "string" },
+        "node_key": { "type": "string" },
+        "endpoint_id": { "type": "string" },
+        "method": { "type": "string" },
+        "route": { "type": "string" },
+        "status": { "type": "string" },
+        "locked": { "type": "boolean" },
+        "request_schema": { "type": "object" },
+        "response_schema": { "type": "object" },
+        "db_mapping": { "type": "object" },
+        "validation": { "type": "array" },
+        "error_handling": { "type": "object" }
+      }
+    },
+    "validationRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "field", "rule"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "binding_id": { "type": "string" },
+        "endpoint_id": { "type": "string" },
+        "field": { "type": "string" },
+        "rule": { "type": "string" },
+        "value": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    },
+    "acceptanceCriterion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["given", "when", "then"],
+      "properties": {
+        "id": { "type": "string" },
+        "requirement_id": { "type": "string" },
+        "story_id": { "type": "string" },
+        "given": { "type": "string" },
+        "when": { "type": "string" },
+        "then": { "type": "string" }
+      }
+    },
+    "sourceFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "content"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "content": { "type": "string" },
+        "truncated": { "type": "boolean" }
+      }
+    },
+    "chatMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "content"],
+      "properties": {
+        "role": { "type": "string" },
+        "content": { "type": "string" },
+        "created_at": { "type": "string" }
+      }
+    },
+    "errorRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["message"],
+      "properties": {
+        "id": { "type": "string" },
+        "severity": { "type": "string" },
+        "source": { "type": "string" },
+        "node_key": { "type": "string" },
+        "message": { "type": "string" },
+        "created_at": { "type": "string" }
+      }
+    },
+    "taskRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "id": { "type": "string" },
+        "task_type": { "type": "string" },
+        "status": { "type": "string" },
+        "instruction": { "type": "string" },
+        "created_at": { "type": "string" }
+      }
+    },
+    "omittedItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["section", "reason"],
+      "properties": {
+        "section": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string", "minLength": 1 },
+        "item": { "type": "string" }
+      }
+    }
+  }
+}

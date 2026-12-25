@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://myflow.local/schemas/requirement_draft.schema.json",
+  "title": "MyFlow Requirement Draft",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "description", "kind"],
+  "properties": {
+    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "description": { "type": "string" },
+    "kind": { "enum": ["functional", "nonfunctional", "constraint", "assumption", "risk", "scope"] },
+    "priority": { "enum": ["low", "medium", "high", "critical"] },
+    "requirement_id": { "type": "string", "minLength": 1 },
+    "acceptance_criteria": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["given", "when", "then"],
+        "properties": {
+          "given": { "type": "string", "minLength": 1 },
+          "when": { "type": "string", "minLength": 1 },
+          "then": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

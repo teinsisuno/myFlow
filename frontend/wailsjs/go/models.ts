@@ -1,3 +1,216 @@
+export namespace ai {
+	
+	export class Health {
+	    ok: boolean;
+	    message: string;
+	    latencyMs: number;
+	    testedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Health(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.message = source["message"];
+	        this.latencyMs = source["latencyMs"];
+	        this.testedAt = source["testedAt"];
+	    }
+	}
+	export class Model {
+	    id: string;
+	    providerId: string;
+	    modelId: string;
+	    displayName: string;
+	    contextBudget: number;
+	    maxOutputTokens: number;
+	    supportsJsonSchema: boolean;
+	    cost: Record<string, any>;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Model(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.providerId = source["providerId"];
+	        this.modelId = source["modelId"];
+	        this.displayName = source["displayName"];
+	        this.contextBudget = source["contextBudget"];
+	        this.maxOutputTokens = source["maxOutputTokens"];
+	        this.supportsJsonSchema = source["supportsJsonSchema"];
+	        this.cost = source["cost"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class ModelInput {
+	    providerId: string;
+	    modelId: string;
+	    displayName: string;
+	    contextBudget: number;
+	    maxOutputTokens: number;
+	    supportsJsonSchema: boolean;
+	    cost: Record<string, any>;
+	
+	    static createFrom(source: any = {}) {
+	        return new ModelInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.providerId = source["providerId"];
+	        this.modelId = source["modelId"];
+	        this.displayName = source["displayName"];
+	        this.contextBudget = source["contextBudget"];
+	        this.maxOutputTokens = source["maxOutputTokens"];
+	        this.supportsJsonSchema = source["supportsJsonSchema"];
+	        this.cost = source["cost"];
+	    }
+	}
+	export class ProjectDefaultModel {
+	    set: boolean;
+	    model: Model;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProjectDefaultModel(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.set = source["set"];
+	        this.model = this.convertValues(source["model"], Model);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Provider {
+	    id: string;
+	    kind: string;
+	    name: string;
+	    baseUrl: string;
+	    hasKey: boolean;
+	    extra: Record<string, any>;
+	    health: Health;
+	    lastTestedAt: string;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Provider(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.name = source["name"];
+	        this.baseUrl = source["baseUrl"];
+	        this.hasKey = source["hasKey"];
+	        this.extra = source["extra"];
+	        this.health = this.convertValues(source["health"], Health);
+	        this.lastTestedAt = source["lastTestedAt"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ProviderInput {
+	    kind: string;
+	    name: string;
+	    baseUrl: string;
+	    apiKey: string;
+	    clearKey: boolean;
+	    extra: Record<string, any>;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProviderInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.name = source["name"];
+	        this.baseUrl = source["baseUrl"];
+	        this.apiKey = source["apiKey"];
+	        this.clearKey = source["clearKey"];
+	        this.extra = source["extra"];
+	    }
+	}
+	export class ProviderModel {
+	    id: string;
+	    name?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProviderModel(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	    }
+	}
+	export class TestResult {
+	    ok: boolean;
+	    code: string;
+	    latencyMs: number;
+	    message: string;
+	    testedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TestResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.code = source["code"];
+	        this.latencyMs = source["latencyMs"];
+	        this.message = source["message"];
+	        this.testedAt = source["testedAt"];
+	    }
+	}
+
+}
+
 export namespace appmeta {
 	
 	export class AppInfo {
