@@ -316,6 +316,76 @@ func LatestSchemaVersion() (int, error) {
 	return ms[len(ms)-1].version, nil
 }
 
+// foreignKeysOffMarker menandai migrasi yang perlu menjalankan DDL dengan
+// foreign_keys sementara dimatikan (mis. rebuild tabel yang direferensikan
+// dengan ON DELETE CASCADE). Lihat applyMigration.
+const foreignKeysOffMarker = "-- myflow:foreign_keys=off"
+
+// checkForeignKeysTx memverifikasi PRAGMA foreign_key_check tidak menemukan
+// pelanggaran sebelum migrasi di-commit.
+func checkForeignKeysTx(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	violations := 0
+	for rows.Next() {
+		violations++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if violations > 0 {
+		return fmt.Errorf("foreign_key_check menemukan %d pelanggaran setelah migrasi", violations)
+	}
+	return nil
+}
+
+// applyMigration menjalankan satu migrasi dalam transaksi. Untuk migrasi
+// bertanda foreign_keys=off, PRAGMA tersebut dimatikan di luar transaksi
+// (SQLite tidak mengizinkan perubahannya di dalam transaksi), pelanggaran FK
+// diperiksa sebelum commit, lalu FK selalu diaktifkan kembali.
+func applyMigration(ctx context.Context, d *DB, m migration) (err error) {
+	fkOff := strings.Contains(m.sql, foreignKeysOffMarker)
+	if fkOff {
+		if _, err := d.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+			return apperr.Wrap(apperr.CodeDBError, "gagal menonaktifkan foreign_keys sementara", err)
+		}
+		defer func() {
+			if _, e := d.ExecContext(ctx, `PRAGMA foreign_keys = ON`); e != nil && err == nil {
+				err = apperr.Wrap(apperr.CodeDBError, "gagal mengaktifkan kembali foreign_keys setelah migrasi", e)
+			}
+		}()
+	}
+
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return apperr.Wrap(apperr.CodeDBError, "gagal memulai transaksi migrasi", err)
+	}
+	if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+		_ = tx.Rollback()
+		return apperr.Wrap(apperr.CodeDBError, fmt.Sprintf("migrasi %s gagal", m.name), err)
+	}
+	if fkOff {
+		if err := checkForeignKeysTx(ctx, tx); err != nil {
+			_ = tx.Rollback()
+			return apperr.Wrap(apperr.CodeDBError, fmt.Sprintf("migrasi %s merusak integritas referensial", m.name), err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)`,
+		m.version, m.name, NowUTC(),
+	); err != nil {
+		_ = tx.Rollback()
+		return apperr.Wrap(apperr.CodeDBError, "gagal mencatat migrasi", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return apperr.Wrap(apperr.CodeDBError, "gagal commit migrasi", err)
+	}
+	return nil
+}
+
 // Migrate menjalankan semua migrasi yang belum diterapkan secara berurutan.
 // Setiap migrasi berjalan dalam satu transaksi dan dicatat di schema_migrations.
 // Mengembalikan jumlah migrasi yang baru diterapkan.
@@ -346,23 +416,10 @@ func (d *DB) Migrate(ctx context.Context) (int, error) {
 			return applied, apperr.Wrap(apperr.CodeDBError, "gagal memeriksa status migrasi", err)
 		}
 
-		tx, err := d.BeginTx(ctx, nil)
-		if err != nil {
-			return applied, apperr.Wrap(apperr.CodeDBError, "gagal memulai transaksi migrasi", err)
-		}
-		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
-			_ = tx.Rollback()
-			return applied, apperr.Wrap(apperr.CodeDBError, fmt.Sprintf("migrasi %s gagal", m.name), err)
-		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)`,
-			m.version, m.name, NowUTC(),
-		); err != nil {
-			_ = tx.Rollback()
-			return applied, apperr.Wrap(apperr.CodeDBError, "gagal mencatat migrasi", err)
-		}
-		if err := tx.Commit(); err != nil {
-			return applied, apperr.Wrap(apperr.CodeDBError, "gagal commit migrasi", err)
+		// Migrasi berjalan dalam satu transaksi dan dicatat di schema_migrations.
+		// applyMigration menangani migrasi dengan foreign_keys sementara off.
+		if err := applyMigration(ctx, d, m); err != nil {
+			return applied, err
 		}
 		applied++
 	}

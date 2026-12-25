@@ -190,20 +190,31 @@ func TestBindingRecipeErrorsLogCorrelationID(t *testing.T) {
 	logFile := app.cfg.LogFile
 	app.mu.Unlock()
 
-	logBytes, rerr := os.ReadFile(logFile)
-	if rerr != nil {
-		t.Fatalf("baca log: %v", rerr)
-	}
+	// Logger menulis async (buffer + goroutine); tunggu sebentar sampai entri ter-flush.
 	found := false
-	for _, line := range strings.Split(string(logBytes), "\n") {
-		if strings.Contains(line, `"correlation_id":"`+ae.CorrelationID+`"`) &&
-			strings.Contains(line, `"op":"Health"`) &&
-			strings.Contains(line, `"code":"`+apperr.CodeAuthUnauthorized+`"`) {
-			found = true
-			break
+	deadline := time.Now().Add(2 * time.Second)
+	var rerr error
+	for time.Now().Before(deadline) && !found {
+		var logBytes []byte
+		logBytes, rerr = os.ReadFile(logFile)
+		if rerr == nil {
+			for _, line := range strings.Split(string(logBytes), "\n") {
+				if strings.Contains(line, `"correlation_id":"`+ae.CorrelationID+`"`) &&
+					strings.Contains(line, `"op":"Health"`) &&
+					strings.Contains(line, `"code":"`+apperr.CodeAuthUnauthorized+`"`) {
+					found = true
+					break
+				}
+			}
+		}
+		if !found {
+			time.Sleep(20 * time.Millisecond)
 		}
 	}
 	if !found {
+		if rerr != nil {
+			t.Fatalf("baca log: %v", rerr)
+		}
 		t.Fatalf("log tidak memuat entri error binding dengan correlation_id %s (op Health)", ae.CorrelationID)
 	}
 }

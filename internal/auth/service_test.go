@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -54,6 +55,7 @@ type testEnv struct {
 	clock   *fakeClock
 	file    string
 	logFile string
+	closer  io.Closer
 }
 
 func newTestEnv(t *testing.T) *testEnv {
@@ -70,7 +72,7 @@ func newTestEnv(t *testing.T) *testEnv {
 
 	clock := newFakeClock()
 	svc := New(d, Options{SessionFile: file, Clock: clock, Logger: logger})
-	return &testEnv{svc: svc, db: d, clock: clock, file: file, logFile: logFile}
+	return &testEnv{svc: svc, db: d, clock: clock, file: file, logFile: logFile, closer: closer}
 }
 
 func (e *testEnv) restart(t *testing.T, settings SettingsProvider) *Service {
@@ -670,7 +672,10 @@ func TestNoSecretsInDBOrLogs(t *testing.T) {
 		t.Fatalf("Login: %v", err)
 	}
 
-	// Log file.
+	// Log file: tutup logger agar antrean async ter-flush sebelum dipindai.
+	if err := env.closer.Close(); err != nil {
+		t.Fatalf("tutup logger: %v", err)
+	}
 	logBytes, err := os.ReadFile(env.logFile)
 	if err == nil {
 		logText := string(logBytes)

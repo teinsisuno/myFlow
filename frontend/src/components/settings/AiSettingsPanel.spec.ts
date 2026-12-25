@@ -463,3 +463,50 @@ describe('AiSettingsPanel test connection states', () => {
     expect(wrapper.text()).toContain(id.settings.ai.healthNever)
   })
 })
+
+describe('AiSettingsPanel OpenCode provider', () => {
+  beforeEach(() => {
+    setI18nLocale('id')
+    vi.resetAllMocks()
+    vi.mocked(AIProvidersList).mockResolvedValue([])
+    vi.mocked(AIModelsList).mockResolvedValue([])
+    vi.mocked(AIProjectDefaultModelGet).mockResolvedValue({
+      set: false,
+      model: model('m0', 'p0', 'x'),
+    } as unknown as ai.ProjectDefaultModel)
+  })
+
+  it('menampilkan opsi OpenCode, hint, placeholder base URL, dan membuat provider kind opencode', async () => {
+    const created = provider('p1', 'OpenCode Console', { kind: 'opencode', baseUrl: '' })
+    vi.mocked(AIProviderCreate).mockResolvedValue(created)
+    vi.mocked(AIProvidersList).mockResolvedValueOnce([]).mockResolvedValue([created])
+    const { wrapper } = await mountPanel()
+
+    await wrapper.find('[data-action="ai-add-provider"]').trigger('click')
+    const select = wrapper.find('#ai-provider-kind')
+    expect(select.text()).toContain(id.settings.ai.kindOpenCode)
+    expect(wrapper.find('[data-opencode-hint]').exists()).toBe(false)
+
+    await select.setValue('opencode')
+    expect(wrapper.find('[data-opencode-hint]').text()).toContain('Bearer')
+    expect(wrapper.find('#ai-provider-base-url').attributes('placeholder')).toBe(
+      id.settings.ai.openCodeBaseUrlPlaceholder,
+    )
+
+    await wrapper.find('#ai-provider-name').setValue('OpenCode Console')
+    await wrapper.find('#ai-provider-api-key').setValue('oc-key-123')
+    await wrapper.find('form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(AIProviderCreate).toHaveBeenCalledWith({
+      kind: 'opencode',
+      name: 'OpenCode Console',
+      baseUrl: '',
+      apiKey: 'oc-key-123',
+      clearKey: false,
+      extra: {},
+    })
+    expect(wrapper.text()).toContain('OpenCode Console')
+    expect(wrapper.text()).toContain('OpenCode (Console)')
+  })
+})

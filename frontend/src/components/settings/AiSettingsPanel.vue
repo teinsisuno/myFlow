@@ -17,6 +17,7 @@ const PROVIDER_KINDS = [
   'anthropic',
   'deepseek',
   'openrouter',
+  'opencode',
   'ollama',
   'openai_compatible',
 ] as const
@@ -26,6 +27,7 @@ const KIND_LABEL_KEYS: Record<string, string> = {
   anthropic: 'settings.ai.kindAnthropic',
   deepseek: 'settings.ai.kindDeepseek',
   openrouter: 'settings.ai.kindOpenrouter',
+  opencode: 'settings.ai.kindOpenCode',
   ollama: 'settings.ai.kindOllama',
   openai_compatible: 'settings.ai.kindOpenaiCompatible',
 }
@@ -105,6 +107,9 @@ const providerKeyPlaceholder = computed(() =>
 )
 const providerSubmitLabel = computed(() =>
   providerSaving.value ? t('settings.ai.providerFormSaving') : t('settings.ai.providerFormSubmit'),
+)
+const providerBaseUrlPlaceholder = computed(() =>
+  pKind.value === 'opencode' ? t('settings.ai.openCodeBaseUrlPlaceholder') : t('settings.ai.baseUrlDefault'),
 )
 
 function openCreateProvider() {
@@ -782,6 +787,9 @@ onMounted(() => {
                 {{ kindLabel(kind) }}
               </option>
             </select>
+            <p v-if="pKind === 'opencode'" data-opencode-hint class="text-[11px] text-mf-muted">
+              {{ t('settings.ai.openCodeHint') }}
+            </p>
           </div>
           <div class="flex flex-col gap-1">
             <label for="ai-provider-name" class="text-[11px] font-medium text-mf-muted">
@@ -806,7 +814,7 @@ onMounted(() => {
               type="url"
               maxlength="500"
               autocomplete="off"
-              :placeholder="t('settings.ai.baseUrlDefault')"
+              :placeholder="providerBaseUrlPlaceholder"
               class="rounded-md border border-mf-border bg-mf-app px-3 py-1.5 font-mono text-[13px] text-mf-text"
             />
             <p class="text-[11px] text-mf-muted">{{ t('settings.ai.baseUrlHint') }}</p>

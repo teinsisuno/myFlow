@@ -100,8 +100,8 @@ func TestMigrationsRecorded(t *testing.T) {
 	if minVer != 1 {
 		t.Errorf("versi minimum = %d, want 1", minVer)
 	}
-	if maxVer != 14 {
-		t.Errorf("versi maksimum = %d, want 14", maxVer)
+	if maxVer != 15 {
+		t.Errorf("versi maksimum = %d, want 15", maxVer)
 	}
 	if count != maxVer {
 		t.Errorf("jumlah migrasi tercatat = %d, want %d (tanpa nomor kosong)", count, maxVer)

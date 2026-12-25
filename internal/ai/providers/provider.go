@@ -1,7 +1,9 @@
 // Package providers mengimplementasikan adapter provider AI MyFlow (OpenAI-
-// compatible, Anthropic, Ollama) dengan streaming SSE/NDJSON, timeout, retry
-// terbatas untuk error transient, normalisasi kode error MF-AI-*, dan batas
-// ukuran respons — PRD §5.4, AC-008.
+// compatible, Anthropic, Ollama, OpenCode Console inference dengan family
+// OpenAI Chat Completions/Responses, Anthropic Messages, dan Gemini
+// generate-content) dengan streaming SSE/NDJSON, timeout, retry terbatas untuk
+// error transient, normalisasi kode error MF-AI-*, dan batas ukuran respons —
+// PRD §5.4, AC-008.
 package providers
 
 import (
@@ -40,6 +42,10 @@ const (
 	KindOpenRouter       = "openrouter"
 	KindOllama           = "ollama"
 	KindOpenAICompatible = "openai_compatible"
+	// KindOpenCode adalah OpenCode Console API inference (satu API key Bearer
+	// untuk family OpenAI Chat Completions, Responses, Anthropic Messages, dan
+	// Gemini generate-content; model menentukan endpoint family-nya).
+	KindOpenCode = "opencode"
 )
 
 // Config adalah konfigurasi pembuatan provider. APIKey hanya hidup di memori;
@@ -177,6 +183,8 @@ func New(cfg Config) (Provider, error) {
 		return &anthropicProvider{id: id, baseURL: baseURL, apiKey: cfg.APIKey, t: t}, nil
 	case KindOllama:
 		return &ollamaProvider{id: id, baseURL: baseURL, apiKey: cfg.APIKey, t: t}, nil
+	case KindOpenCode:
+		return newOpenCodeProvider(id, baseURL, cfg.APIKey, t), nil
 	default:
 		return nil, apperr.Newf(apperr.CodeAIConfig, "Jenis provider AI tidak dikenal: %s", cfg.Kind).
 			WithDetail("field", "kind")
@@ -186,7 +194,7 @@ func New(cfg Config) (Provider, error) {
 // ValidKind memeriksa apakah kind provider didukung.
 func ValidKind(kind string) bool {
 	switch kind {
-	case KindOpenAI, KindAnthropic, KindDeepSeek, KindOpenRouter, KindOllama, KindOpenAICompatible:
+	case KindOpenAI, KindAnthropic, KindDeepSeek, KindOpenRouter, KindOllama, KindOpenAICompatible, KindOpenCode:
 		return true
 	}
 	return false
@@ -205,6 +213,8 @@ func DefaultBaseURL(kind string) string {
 		return "https://api.anthropic.com/v1"
 	case KindOllama:
 		return "http://localhost:11434"
+	case KindOpenCode:
+		return openCodeBaseURL
 	default:
 		return ""
 	}

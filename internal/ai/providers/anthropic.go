@@ -15,7 +15,10 @@ type anthropicProvider struct {
 	id      string
 	baseURL string
 	apiKey  string
-	t       *transport
+	// bearerAuth=true mengirim Authorization: Bearer (OpenCode Console
+	// Anthropic Messages) alih-alih x-api-key (Anthropic API langsung).
+	bearerAuth bool
+	t          *transport
 }
 
 func (p *anthropicProvider) ID() string      { return p.id }
@@ -65,7 +68,11 @@ func (p *anthropicProvider) headers(accept string) map[string]string {
 		"Accept":            accept,
 	}
 	if p.apiKey != "" {
-		h["x-api-key"] = p.apiKey
+		if p.bearerAuth {
+			h["Authorization"] = "Bearer " + p.apiKey
+		} else {
+			h["x-api-key"] = p.apiKey
+		}
 	}
 	return h
 }

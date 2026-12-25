@@ -565,3 +565,64 @@ func TestProviderChangeResetsHealthAndDeleteClearsProjectDefault(t *testing.T) {
 		t.Errorf("default model setelah provider dihapus = %+v, %v; want nil", def, err)
 	}
 }
+
+func TestOpenCodeProviderServiceModelsAndTest(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := context.Background()
+	const key = "oc-service-key-123"
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer "+key {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"error":{"message":"Invalid credential"}}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"object":"list","data":[
+			{"id":"kimi-k3","name":"Kimi K3","type":"chat","recommended_api":"chat-completions","api":{"chat-completions":{"base_url":%q}}},
+			{"id":"text-embedding-3-small","type":"embedding","recommended_api":"embeddings","api":{"embeddings":{"base_url":%q}}}
+		]}`, srv.URL+"/openai/v1", srv.URL+"/openai/v1")
+	}))
+	defer srv.Close()
+
+	created, err := svc.CreateProvider(ctx, ProviderInput{
+		Kind: "opencode", Name: "OpenCode Console", BaseURL: srv.URL, APIKey: key,
+	})
+	if err != nil {
+		t.Fatalf("CreateProvider opencode: %v", err)
+	}
+	if created.Kind != "opencode" || !created.HasKey || created.BaseURL != srv.URL {
+		t.Fatalf("created = %+v", created)
+	}
+	res, err := svc.TestProvider(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("TestProvider: %v", err)
+	}
+	if !res.OK {
+		t.Fatalf("TestProvider hasil = %+v, want OK", res)
+	}
+	models, err := svc.ListProviderModels(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("ListProviderModels: %v", err)
+	}
+	if len(models) != 1 || models[0].ID != "kimi-k3" || models[0].Name != "Kimi K3" {
+		t.Fatalf("models = %+v", models)
+	}
+	// Kind opencode tanpa key tetap boleh dibuat (key dapat diisi belakangan),
+	// tetapi TestProvider menolak dengan pesan jelas.
+	noKey, err := svc.CreateProvider(ctx, ProviderInput{Kind: "opencode", Name: "OpenCode Tanpa Key", BaseURL: srv.URL})
+	if err != nil {
+		t.Fatalf("CreateProvider tanpa key: %v", err)
+	}
+	res, err = svc.TestProvider(ctx, noKey.ID)
+	if err != nil {
+		t.Fatalf("TestProvider tanpa key: %v", err)
+	}
+	if res.OK || res.Code != apperr.CodeAIConfig {
+		t.Fatalf("TestProvider tanpa key = %+v, want OK=false MF-AI-CONFIG", res)
+	}
+}

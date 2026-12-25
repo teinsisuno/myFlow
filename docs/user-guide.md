@@ -47,7 +47,8 @@ Isi empat field wajib (yang dibangun, masalah, solusi, hasil yang diharapkan) �
 ## 4. Settings
 
 - **Umum**: tema dark/light, bahasa Indonesia/English.
-- **AI Providers**: tambah provider OpenAI-compatible / Anthropic / Ollama, base URL, API key (disimpan terenkripsi DPAPI, tidak pernah ditampilkan kembali — isi ulang hanya untuk mengganti), **Test Connection** + latency, daftar model (tambah manual atau ambil dari provider), model default proyek. Kunci API dapat dihapus kapan saja.
+- **AI Providers**: tambah provider OpenAI-compatible / Anthropic / Ollama / **OpenCode (Console)**, base URL, API key (disimpan terenkripsi DPAPI, tidak pernah ditampilkan kembali — isi ulang hanya untuk mengganti), **Test Connection** + latency, daftar model (tambah manual atau ambil dari provider; untuk OpenCode tombol **Lihat Model Provider** mengambil katalog `https://opencode.ai/inference/v1/models`), model default proyek. Kunci API dapat dihapus kapan saja.
+  - **OpenCode (Console)**: memakai API key OpenCode Console (Bearer) untuk API inference `https://opencode.ai/inference`; endpoint family (OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, Gemini generateContent) dipilih otomatis berdasarkan model yang dipilih dari katalog. Model gratis hanya dapat dipakai di dalam aplikasi OpenCode — gunakan API key berbayar/Go di MyFlow. Aksi Test Connection memverifikasi kunci lewat katalog model (kunci salah → 401).
 - **Agent & Permission**:
   - **Max auto level** L1–L3 (default L2). **L4 PROTECTED selalu butuh approval** dan tidak bisa diotomatiskan.
   - **Allowlist terminal** per proyek: entri exact (mis. `go version`) atau prefix (mis. `npm test:*`); karakter shell (`&& ; | > < $() backtick`, newline, wildcard selain `:*`) ditolak. Tanpa allowlist, perintah LEVEL 3 selalu meminta approval.
