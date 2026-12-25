@@ -8,12 +8,15 @@ package logging
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 )
 
 // RedactedValue adalah nilai pengganti untuk atribut sensitif.
@@ -210,6 +213,76 @@ func (w *RotatingWriter) Close() error {
 	return err
 }
 
+// --- Async writer (non-blocking) ---
+
+// DefaultAsyncBuffer adalah kapasitas antrean default penulis log async.
+const DefaultAsyncBuffer = 2048
+
+// asyncWriter menulis ke sink di goroutine terpisah sehingga pemanggilan log
+// tidak pernah memblokir request/task (PRD §15.1). Saat antrean penuh, entri
+// dibuang dan dihitung (dropped) lalu diringkas saat Close — backpressure
+// tidak boleh menghentikan aplikasi.
+type asyncWriter struct {
+	mu      sync.RWMutex
+	closed  bool
+	ch      chan []byte
+	done    chan struct{}
+	dropped atomic.Int64
+}
+
+func newAsyncWriter(inner io.Writer, buffer int) *asyncWriter {
+	if buffer <= 0 {
+		buffer = DefaultAsyncBuffer
+	}
+	w := &asyncWriter{ch: make(chan []byte, buffer), done: make(chan struct{})}
+	go func() {
+		defer close(w.done)
+		for buf := range w.ch {
+			_, _ = inner.Write(buf)
+		}
+		if n := w.dropped.Load(); n > 0 {
+			summary, _ := json.Marshal(map[string]any{
+				"time":  time.Now().UTC().Format(time.RFC3339Nano),
+				"level": "WARN",
+				"msg":   "log entries dropped (buffer penuh)",
+				"count": n,
+			})
+			_, _ = inner.Write(append(summary, '\n'))
+		}
+	}()
+	return w
+}
+
+// Write mengantrekan salinan p tanpa menunggu sink menulis.
+func (w *asyncWriter) Write(p []byte) (int, error) {
+	buf := make([]byte, len(p))
+	copy(buf, p)
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	if w.closed {
+		return len(p), nil
+	}
+	select {
+	case w.ch <- buf:
+	default:
+		w.dropped.Add(1)
+	}
+	return len(p), nil
+}
+
+// Close menutup antrean dan menunggu seluruh entri tertulis. Aman dipanggil
+// berulang; sink inner tidak ditutup di sini (ditutup pemiliknya).
+func (w *asyncWriter) Close() error {
+	w.mu.Lock()
+	if !w.closed {
+		w.closed = true
+		close(w.ch)
+	}
+	w.mu.Unlock()
+	<-w.done
+	return nil
+}
+
 // --- Logger constructor ---
 
 // Options mengatur pembuatan logger.
@@ -220,10 +293,13 @@ type Options struct {
 	AlsoStderr bool
 	MaxBytes   int64
 	MaxFiles   int
+	// BufferSize adalah kapasitas antrean async (default DefaultAsyncBuffer).
+	BufferSize int
 }
 
-// New membuat logger terstruktur (JSON) dengan redaksi aktif.
-// Nilai io.Closer yang dikembalikan harus ditutup saat shutdown.
+// New membuat logger terstruktur (JSON) dengan redaksi aktif dan penulisan
+// non-blocking (buffer + goroutine penulis). Nilai io.Closer yang dikembalikan
+// harus ditutup saat shutdown agar seluruh log ter-flush.
 func New(opts Options) (*slog.Logger, io.Closer, error) {
 	level := opts.Level
 	if level == nil {
@@ -231,27 +307,34 @@ func New(opts Options) (*slog.Logger, io.Closer, error) {
 	}
 	var writers []io.Writer
 	closers := []io.Closer{}
+	var rw *RotatingWriter
 
 	if opts.FilePath != "" {
-		rw, err := NewRotatingWriter(opts.FilePath, opts.MaxBytes, opts.MaxFiles)
+		var err error
+		rw, err = NewRotatingWriter(opts.FilePath, opts.MaxBytes, opts.MaxFiles)
 		if err != nil {
 			return nil, nil, err
 		}
 		writers = append(writers, rw)
-		closers = append(closers, rw)
 	}
 	if opts.AlsoStderr || opts.FilePath == "" {
 		writers = append(writers, os.Stderr)
 	}
 
-	var out io.Writer
+	var sink io.Writer
 	if len(writers) == 1 {
-		out = writers[0]
+		sink = writers[0]
 	} else {
-		out = io.MultiWriter(writers...)
+		sink = io.MultiWriter(writers...)
+	}
+	aw := newAsyncWriter(sink, opts.BufferSize)
+	closers = append(closers, aw)
+	if rw != nil {
+		// rw ditutup setelah async writer selesai menulis seluruh antrean.
+		closers = append(closers, rw)
 	}
 
-	base := slog.NewJSONHandler(out, &slog.HandlerOptions{Level: level})
+	base := slog.NewJSONHandler(aw, &slog.HandlerOptions{Level: level})
 	logger := slog.New(NewRedactingHandler(base))
 	return logger, &multiCloser{closers: closers}, nil
 }

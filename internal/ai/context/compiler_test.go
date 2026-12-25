@@ -31,7 +31,7 @@ type fixture struct {
 	now      string
 }
 
-func execExec(t *testing.T, d *db.DB, q string, args ...any) {
+func execExec(t testing.TB, d *db.DB, q string, args ...any) {
 	t.Helper()
 	if _, err := d.ExecContext(stdctx.Background(), q, args...); err != nil {
 		t.Fatalf("exec %q: %v", q, err)
@@ -53,7 +53,7 @@ func sha256Hex(content string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func seedBaseProject(t *testing.T, d *db.DB, id, name, ws string, now string) {
+func seedBaseProject(t testing.TB, d *db.DB, id, name, ws string, now string) {
 	t.Helper()
 	execExec(t, d, `INSERT INTO projects(id, name, description, status, created_at, updated_at) VALUES (?, ?, 'Deskripsi proyek', 'active', ?, ?)`, id, name, now, now)
 	if ws != "" {

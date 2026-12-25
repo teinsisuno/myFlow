@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"myflow/internal/apperr"
+	"myflow/internal/fspath"
 )
 
 const (
@@ -127,7 +128,9 @@ func resolveExistingTarget(path string) (string, error) {
 	var tail []string
 	for {
 		if _, err := os.Lstat(cur); err == nil {
-			real, rerr := filepath.EvalSymlinks(cur)
+			// fspath.ResolveReal mengikuti junction/reparse point Windows yang
+			// tidak di-resolve filepath.EvalSymlinks.
+			real, rerr := fspath.ResolveReal(cur)
 			if rerr != nil {
 				return "", errPath("Path tidak dapat diresolusi (symlink rusak/loop?).")
 			}
@@ -155,7 +158,7 @@ func resolveWorkspacePath(workspace, rawRel string) (abs string, relSlash string
 		return "", "", err
 	}
 	rootClean := filepath.Clean(workspace)
-	rootReal, rerr := filepath.EvalSymlinks(rootClean)
+	rootReal, rerr := fspath.ResolveReal(rootClean)
 	if rerr != nil {
 		rootReal = rootClean
 	}

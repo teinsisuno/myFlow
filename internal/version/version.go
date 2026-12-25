@@ -9,7 +9,7 @@ import "runtime"
 //	-X myflow/internal/version.Commit=abc1234
 //	-X myflow/internal/version.BuildDate=2026-01-02T15:04:05Z
 var (
-	Version   = "0.1.0-dev"
+	Version   = "1.0.0"
 	Commit    = "unknown"
 	BuildDate = "unknown"
 )

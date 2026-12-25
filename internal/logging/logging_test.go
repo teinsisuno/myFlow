@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestRedactingHandlerRedactsSensitiveKeys(t *testing.T) {
@@ -119,5 +121,76 @@ func TestNewCreatesLogFileAndRedacts(t *testing.T) {
 	}
 	if !strings.Contains(string(content), "hello") {
 		t.Fatalf("log tidak tertulis: %s", content)
+	}
+}
+
+func TestNewLoggerAsyncFlushesAllEntriesOnClose(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "logs", "myflow.log")
+	logger, closer, err := New(Options{FilePath: path, Level: slog.LevelInfo})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	const n = 200
+	for i := 0; i < n; i++ {
+		logger.Info("baris async", "i", i)
+	}
+	if err := closer.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("baca log: %v", err)
+	}
+	if got := strings.Count(string(content), `"msg":"baris async"`); got != n {
+		t.Fatalf("entri ter-flush = %d, want %d", got, n)
+	}
+	// Close berulang aman (idempotent).
+	_ = closer.Close()
+}
+
+type slowSink struct {
+	mu    sync.Mutex
+	lines int
+}
+
+func (s *slowSink) Write(p []byte) (int, error) {
+	time.Sleep(20 * time.Millisecond)
+	s.mu.Lock()
+	s.lines++
+	s.mu.Unlock()
+	return len(p), nil
+}
+
+func (s *slowSink) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lines
+}
+
+func TestAsyncWriterNonBlockingDropsWhenFull(t *testing.T) {
+	sink := &slowSink{}
+	w := newAsyncWriter(sink, 8)
+	start := time.Now()
+	for i := 0; i < 100; i++ {
+		if _, err := w.Write([]byte("baris\n")); err != nil {
+			t.Fatalf("Write: %v", err)
+		}
+	}
+	elapsed := time.Since(start)
+	if elapsed > 100*time.Millisecond {
+		t.Fatalf("Write memblokir selama %v (harus non-blocking)", elapsed)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if got := sink.count(); got > 10 {
+		t.Fatalf("sink menulis %d baris, want <=10 (buffer 8 + ringkasan drop)", got)
+	}
+	if w.dropped.Load() == 0 {
+		t.Fatal("tidak ada entri yang dihitung dropped saat buffer penuh")
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("Close kedua: %v", err)
 	}
 }

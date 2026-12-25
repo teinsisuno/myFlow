@@ -13,6 +13,7 @@
 - **Penamaan**: paket lowercase satu kata (`appmeta`, `uiux`, `gitx`); file `snake_case` hanya untuk migrasi (`0001_init.sql`).
 - **Binding Wails**: metode di `*App` tipis; signature `(arg) (Result, error)`. Tidak ada tipe generic di signature binding.
 - **Test**: `_test.go` di paket yang sama (white-box) untuk helper, atau `_test` package untuk API publik; gunakan `t.TempDir()`, jangan menyentuh folder data pengguna.
+- **Keamanan (sesi 19)**: path workspace wajib lewat validasi yang ada (`projects`, `agent/native.resolveWorkspacePath`, `gitx.validateRelPath`, `ai/context.safeRelPath`) dan resolusi nyata memakai `internal/fspath.ResolveReal` (junction-aware di Windows) — jangan pakai `filepath.EvalSymlinks` untuk containment. Binding publik hanya 4 metode auth; binding baru wajib lewat `a.protected*`. Jangan menambah key `app_settings` internal ke whitelist `GetSetting`/`SetSetting`. Test keamanan baru masuk `internal/security/` atau `*_security_test.go` di paket terkait, dan artefak build diperiksa `scripts/security-check.ps1`.
 
 ## TypeScript / Vue
 

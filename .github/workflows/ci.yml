@@ -8,7 +8,7 @@ on:
 jobs:
   verify:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -38,21 +38,19 @@ jobs:
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.4
 
-      - name: Frontend deps, contracts sync, unit tests & build
+      - name: Frontend deps & Playwright Chromium
         working-directory: frontend
         run: |
           npm ci
-          npm run check:contracts
-          npm run test:unit -- --run
-          npm run build
+          npx playwright install chromium
 
-      - name: Go format / vet / test
+      # verify.ps1 menjalankan seluruh suite: gofmt, contracts sync, Vitest,
+      # npm run build, go vet, go test (semua paket), Playwright E2E, wails build.
+      - name: Full verification suite (Go, Vitest, Playwright, build)
         shell: pwsh
-        run: |
-          $unformatted = gofmt -l .
-          if ($unformatted) { Write-Error "gofmt diperlukan: $unformatted"; exit 1 }
-          go vet ./...
-          go test ./...
+        run: pwsh -File scripts/verify.ps1
 
-      - name: Wails build
-        run: wails build
+      # Security gate (sesi 19): security test suite + pemindaian artefak build.
+      - name: Security check
+        shell: pwsh
+        run: pwsh -File scripts/security-check.ps1

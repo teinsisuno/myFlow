@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"myflow/internal/db"
+	"myflow/internal/fspath"
 )
 
 type gathered struct {
@@ -755,7 +756,7 @@ func (c *Compiler) gatherSourceFiles(ctx stdctx.Context, g *gathered) error {
 		maxFiles = maxSourceFiles
 	}
 	usedTotal := 0
-	resolvedFolder, rerr := filepath.EvalSymlinks(folder)
+	resolvedFolder, rerr := fspath.ResolveReal(folder)
 	if rerr != nil {
 		g.unknowns = append(g.unknowns, "source_context: folder workspace tidak dapat diresolusi.")
 		return nil
@@ -796,7 +797,7 @@ func (c *Compiler) gatherSourceFiles(ctx stdctx.Context, g *gathered) error {
 		}
 		// Resolusi symlink/junction pada komponen induk juga: target akhir wajib
 		// berada di dalam folder workspace yang sudah diresolusi.
-		resolvedFull, evalErr := filepath.EvalSymlinks(full)
+		resolvedFull, evalErr := fspath.ResolveReal(full)
 		if evalErr != nil {
 			g.unknowns = append(g.unknowns, "source_context: path file di luar folder workspace diabaikan (tidak dapat diresolusi): "+rel)
 			continue

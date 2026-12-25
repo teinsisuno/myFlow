@@ -11,6 +11,7 @@ import BackendWiringView from '../views/BackendWiringView.vue'
 import SettingsView from '../views/SettingsView.vue'
 import AgentView from '../views/AgentView.vue'
 import { installAuthGuard } from './guard'
+import { installNavigationTiming } from '../lib/perf'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -76,6 +77,8 @@ export const routes: RouteRecordRaw[] = [
  */
 export function createAppRouter(history: RouterHistory = createWebHashHistory()) {
   const router = createRouter({ history, routes })
+  // Timing dipasang sebelum guard agar durasi mencakup pengecekan sesi (AuthStatus).
+  installNavigationTiming(router)
   installAuthGuard(router)
   return router
 }

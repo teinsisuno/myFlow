@@ -98,6 +98,23 @@ func (a *App) startup(ctx context.Context) {
 	}
 }
 
+// domReady dipanggil Wails setelah aset frontend selesai dimuat dan DOM siap
+// (window siap dipakai). Log `app.ready` dipakai untuk mengukur cold start
+// (PRD §15.1, sesi 19).
+func (a *App) domReady(_ context.Context) {
+	a.mu.Lock()
+	logger := a.logger
+	a.mu.Unlock()
+	if logger == nil {
+		return
+	}
+	elapsed := time.Since(processStartedAt)
+	logger.Info("app.ready",
+		"since_start_ms", elapsed.Milliseconds(),
+		"version", version.Version,
+	)
+}
+
 // shutdown dipanggil Wails saat aplikasi keluar.
 func (a *App) shutdown(_ context.Context) {
 	a.mu.Lock()
@@ -162,6 +179,7 @@ func (a *App) emitEvent(name string, data ...any) {
 }
 
 func (a *App) init() error {
+	initStart := time.Now()
 	cfg, err := config.Resolve()
 	if err != nil {
 		return apperr.Wrap(apperr.CodeFSIO, "gagal menentukan lokasi data", err)
@@ -323,7 +341,7 @@ func (a *App) init() error {
 	a.initErr = nil
 	a.mu.Unlock()
 
-	logger.Info("myflow started", "db_path", cfg.DBPath)
+	logger.Info("myflow started", "db_path", cfg.DBPath, "init_ms", time.Since(initStart).Milliseconds())
 	return nil
 }
 
@@ -651,9 +669,32 @@ func (a *App) GetAppInfo() (info appmeta.AppInfo, err error) {
 	return info, err
 }
 
-// GetSetting membaca nilai setting global.
+// allowedPreferenceKeys adalah daftar key app_settings yang boleh dibaca/ditulis
+// lewat binding GetSetting/SetSetting. Key internal (mis. localapi.tokens,
+// mcp.enabled, backup.*, agent.allowlist) hanya boleh diakses lewat binding
+// domainnya masing-masing yang memvalidasi & mencatat audit (hardening sesi 19).
+var allowedPreferenceKeys = map[string]bool{
+	"ui.theme":           true,
+	"ui.locale":          true,
+	"ui.last_project_id": true,
+}
+
+func validatePreferenceKey(key string) error {
+	if strings.TrimSpace(key) == "" {
+		return apperr.New(apperr.CodeValInvalid, "key setting wajib diisi").WithDetail("field", "key")
+	}
+	if !allowedPreferenceKeys[key] {
+		return apperr.New(apperr.CodeValInvalid, "Key setting tidak diizinkan.").WithDetail("field", "key")
+	}
+	return nil
+}
+
+// GetSetting membaca nilai preferensi UI yang diizinkan.
 func (a *App) GetSetting(key string) (value string, err error) {
 	err = a.protected("GetSetting", func(ctx context.Context, meta *appmeta.Service, _ *auth.Service, _ *projects.Service) error {
+		if verr := validatePreferenceKey(key); verr != nil {
+			return verr
+		}
 		var e error
 		value, e = meta.GetSetting(ctx, key)
 		return e
@@ -661,9 +702,12 @@ func (a *App) GetSetting(key string) (value string, err error) {
 	return value, err
 }
 
-// SetSetting menyimpan nilai setting global.
+// SetSetting menyimpan nilai preferensi UI yang diizinkan.
 func (a *App) SetSetting(key, value string) (err error) {
 	return a.protected("SetSetting", func(ctx context.Context, meta *appmeta.Service, _ *auth.Service, _ *projects.Service) error {
+		if verr := validatePreferenceKey(key); verr != nil {
+			return verr
+		}
 		return meta.SetSetting(ctx, key, value)
 	})
 }

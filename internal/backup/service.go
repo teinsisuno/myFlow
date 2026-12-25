@@ -373,7 +373,13 @@ func (s *Service) runAuto(ctx context.Context) {
 			}
 		}
 	}
-	if _, err := s.CreateBackup(ctx, KindAuto); err != nil {
+	// Jalankan VACUUM INTO dengan context yang tidak ikut dibatalkan saat
+	// shutdown: driver SQLite dapat mengembalikan error lebih awal sementara
+	// operasi masih memegang koneksi, sehingga file DB tertahan melewati Close.
+	// Stop() menunggu goroutine ini selesai, jadi shutdown tetap graceful.
+	workCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if _, err := s.CreateBackup(workCtx, KindAuto); err != nil {
 		s.logWarn("auto backup gagal", "error", err.Error())
 	}
 }

@@ -12,8 +12,8 @@
   "info": {
     "companyName": "MyFlow",
     "productName": "MyFlow",
-    "productVersion": "0.1.0",
+    "productVersion": "1.0.0",
     "copyright": "Copyright © 2026 MyFlow",
-    "comments": "MyFlow — AI Application Engineering Workspace"
+    "comments": "MyFlow v1.0.0 — AI Application Engineering Workspace"
   }
 }

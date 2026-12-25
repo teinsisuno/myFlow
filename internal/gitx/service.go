@@ -129,6 +129,7 @@ func (s *Service) runGit(ctx context.Context, dir string, args ...string) (stdou
 		"GIT_EDITOR=true",
 		"GIT_MERGE_AUTOEDIT=no",
 		"GIT_PAGER=cat",
+		"GIT_LITERAL_PATHSPECS=1",
 		"LC_ALL=C",
 		"LANG=C",
 	)
@@ -284,18 +285,48 @@ func validateRelPath(raw string) (string, error) {
 		return "", errInvalid("path", "Path harus relatif terhadap workspace.")
 	}
 	clean := filepath.ToSlash(filepath.Clean(p))
-	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || clean == ".git" || strings.HasPrefix(clean, ".git/") {
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
 		return "", errInvalid("path", "Path di luar workspace atau pada .git ditolak.")
 	}
 	if strings.Contains(clean, "/../") || strings.HasSuffix(clean, "/..") {
 		return "", errInvalid("path", "Path tidak boleh keluar dari workspace.")
 	}
+	for _, r := range clean {
+		if r < 0x20 || r == 0x7f {
+			return "", errInvalid("path", "Path tidak valid.")
+		}
+	}
+	// Pemeriksaan .git harus case-insensitive: di Windows `.GIT/config` menunjuk
+	// folder git yang sama dengan `.git/config`.
 	for _, seg := range strings.Split(clean, "/") {
-		if seg == ".." || seg == ".git" || seg == "" {
+		if seg == ".." || seg == "" || strings.EqualFold(seg, ".git") {
 			return "", errInvalid("path", "Path di luar workspace atau pada .git ditolak.")
+		}
+		if strings.HasSuffix(seg, ".") || strings.HasSuffix(seg, " ") || isReservedWindowsDeviceName(seg) {
+			return "", errInvalid("path", "Segmen path tidak valid atau memakai nama perangkat Windows dicadangkan.")
 		}
 	}
 	return clean, nil
+}
+
+// isReservedWindowsDeviceName melaporkan apakah segmen path adalah nama
+// perangkat Windows yang dicadangkan (CON, PRN, AUX, NUL, COM1–9, LPT1–9),
+// termasuk dengan ekstensi (CON.txt) dan spasi/titik di ekor.
+func isReservedWindowsDeviceName(seg string) bool {
+	name := strings.ToUpper(strings.TrimRight(strings.TrimSpace(seg), " "))
+	if idx := strings.IndexByte(name, '.'); idx >= 0 {
+		name = name[:idx]
+	}
+	name = strings.TrimRight(name, " ")
+	switch name {
+	case "CON", "PRN", "AUX", "NUL":
+		return true
+	}
+	if len(name) == 4 && (strings.HasPrefix(name, "COM") || strings.HasPrefix(name, "LPT")) {
+		c := name[3]
+		return c >= '1' && c <= '9'
+	}
+	return false
 }
 
 func validateTaskID(taskID string) (string, error) {
