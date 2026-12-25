@@ -112,7 +112,7 @@ for ($i = 1; $i -le $Runs; $i++) {
         $obj = $readyLine | ConvertFrom-Json
         $ms = [double]$obj.since_start_ms
         $results += $ms
-        Write-Host ("Run {0}: app.ready since_start_ms = {1:N0} ms ({2})" -f $i, $ms, $obj.time)
+        Write-Host ("Run {0}: app.ready since_start_ms = {1:F0} ms ({2})" -f $i, $ms, $obj.time)
     }
     Remove-Item -Recurse -Force $dataRoot -ErrorAction SilentlyContinue
 }
@@ -126,7 +126,7 @@ $sorted = @($values | Sort-Object)
 $median = $sorted[[int][Math]::Floor($sorted.Count / 2)]
 $avg = ($values | Measure-Object -Average).Average
 $max = ($values | Measure-Object -Maximum).Maximum
-Write-Host ("Cold start: runs={0} median={1:N0} ms avg={2:N0} ms max={3:N0} ms (target <= {4:N0} ms)" -f $Runs, $median, $avg, $max, $TargetMs)
+Write-Host ("Cold start: runs={0} median={1:F0} ms avg={2:F0} ms max={3:F0} ms (target <= {4:F0} ms)" -f $Runs, $median, $avg, $max, $TargetMs)
 if ($median -gt $TargetMs) {
     Write-Host 'STARTUP BENCHMARK GAGAL: median melebihi target' -ForegroundColor Red
     exit 1

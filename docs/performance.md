@@ -20,7 +20,7 @@ PRD mendefinisikan perangkat referensi sebagai Windows 10/11 x64, 4 core, RAM 8 
 
 | Metrik | Target (PRD §15.1 / AC-015) | Hasil terukur | Status |
 |---|---|---|---|
-| Cold start (proses → `app.ready`) | ≤ 5000 ms | **median 571 ms** (560–608 ms, 3 run; build rilis) | LULUS |
+| Cold start (proses → `app.ready`) | ≤ 5000 ms | **median 571–656 ms** (build rilis; run terburuk 1892 ms saat profil WebView2 benar-benar dingin) | LULUS |
 | Navigasi halaman internal | ≤ 300 ms | **router 0,6–1,5 ms; klik → konten tampil 24–103 ms** (6 route) | LULUS |
 | Context Compiler (fixture 500 node) | ≤ 1 detik | **19,0–21,8 ms** (3 run; benchmark 17,6 ms/op) | LULUS |
 | Klik INSPECT node kanvas | ≤ 100 ms | **median 29,5 ms** (5 klik: 27,8–58,5 ms) | LULUS |
@@ -32,17 +32,19 @@ PRD mendefinisikan perangkat referensi sebagai Windows 10/11 x64, 4 core, RAM 8 
 
 - `main.go` mencatat `processStartedAt` saat proses mulai; `App.domReady` (callback `OnDomReady` Wails, setelah aset frontend siap & DOM terbentuk) menulis log `{"msg":"app.ready","since_start_ms":...}`.
 - Script menjalankan `build/bin/myflow.exe` dengan `MYFLOW_DATA_DIR` sementara (root data bersih) 3 kali, membaca baris `app.ready` (berbagi file `ReadWrite/Delete`), lalu melaporkan median/avg/max. Target default 5000 ms (exit 1 bila median melebihi).
-- Hasil (2026-12-26, build rilis `1.0.0`, commit `9cdc500`):
+- Hasil (2026-12-26, build rilis `1.0.0`):
+  - commit `9cdc500` (build awal sesi 19): `571, 608, 560 ms` → median **571 ms**, avg 580 ms, max 608 ms.
+  - commit `54fc4c8` (artefak final): `1892, 656, 612 ms` → median **656 ms**, max 1892 ms (run pertama memuat inisialisasi WebView2/profil yang lebih dingin; dua run berikut 612–656 ms). Semua jauh di bawah target 5000 ms.
 
 ```text
-Run 1: app.ready since_start_ms = 571 ms
-Run 2: app.ready since_start_ms = 608 ms
-Run 3: app.ready since_start_ms = 560 ms
-Cold start: runs=3 median=571 ms avg=580 ms max=608 ms (target <= 5.000 ms)
+Run 1: app.ready since_start_ms = 1892 ms (final build)
+Run 2: app.ready since_start_ms = 656 ms
+Run 3: app.ready since_start_ms = 612 ms
+Cold start: runs=3 median=656 ms avg=1053 ms max=1892 ms (target <= 5000 ms)
 STARTUP BENCHMARK LULUS
 ```
 
-- Catatan: log `myflow started` juga memuat `init_ms` (≈107–159 ms untuk config→logging→DB→migrasi→service init). Run pertama setelah instalasi bersih (profil WebView2 baru) terukur 1181 ms pada smoke test installer — tetap jauh di bawah target. Perintah: `pwsh -File scripts/measure-startup.ps1 -Runs 3`.
+- Catatan: log `myflow started` juga memuat `init_ms` (≈107–159 ms untuk config→logging→DB→migrasi→service init). Run pertama setelah instalasi bersih (profil WebView2 baru) terukur 1181 ms pada smoke test installer — tetap jauh di bawah target. Script memformat angka tanpa pemisah ribuan (`F0`) agar tidak ambigu di locale Indonesia. Perintah: `pwsh -File scripts/measure-startup.ps1 -Runs 3`.
 
 ### 3.2 Navigasi halaman internal — E2E `frontend/e2e/performance.spec.ts`
 
