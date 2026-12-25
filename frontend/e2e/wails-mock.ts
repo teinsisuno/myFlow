@@ -240,6 +240,83 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       css: string
     }
 
+    interface MockEndpoint {
+      id: string
+      projectId: string
+      method: string
+      route: string
+      summary: string
+      description: string
+      authRulesJson: string
+      status: string
+      version: number
+      createdAt: string
+      updatedAt: string
+    }
+
+    interface MockSchemaColumn {
+      id: string
+      schemaId: string
+      name: string
+      dataType: string
+      nullable: boolean
+      locked: boolean
+      notes: string
+      position: number
+      createdAt: string
+      updatedAt: string
+    }
+
+    interface MockDbSchema {
+      id: string
+      projectId: string
+      tableName: string
+      description: string
+      columns: MockSchemaColumn[]
+      createdAt: string
+      updatedAt: string
+    }
+
+    interface MockBackendBinding {
+      id: string
+      projectId: string
+      nodeId: string
+      endpointId: string
+      requestSchemaJson: string
+      responseSchemaJson: string
+      dbMappingJson: string
+      validationJson: string
+      errorHandlingJson: string
+      status: string
+      version: number
+      createdAt: string
+      updatedAt: string
+    }
+
+    interface MockValidationRule {
+      id: string
+      projectId: string
+      bindingId: string
+      endpointId: string
+      field: string
+      rule: string
+      value: string
+      message: string
+      createdAt: string
+      updatedAt: string
+    }
+
+    interface MockResponseSchema {
+      id: string
+      projectId: string
+      endpointId: string
+      bindingId: string
+      name: string
+      schemaJson: string
+      createdAt: string
+      updatedAt: string
+    }
+
     interface MockDebugLog {
       id: string
       projectId: string
@@ -367,6 +444,12 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       uiInteractions: MockUiInteraction[]
       uiVersions: Record<string, MockUiVersion[]>
       debugLogs: MockDebugLog[]
+      apiEndpoints: MockEndpoint[]
+      backendBindings: MockBackendBinding[]
+      dbSchemas: MockDbSchema[]
+      validationRules: MockValidationRule[]
+      responseSchemas: MockResponseSchema[]
+      endpointAllowlist?: string[]
     }
 
     interface PersistedState {
@@ -427,6 +510,12 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       uiInteractions: [],
       uiVersions: {},
       debugLogs: [],
+      apiEndpoints: [],
+      backendBindings: [],
+      dbSchemas: [],
+      validationRules: [],
+      responseSchemas: [],
+      endpointAllowlist: ['http://localhost', 'http://127.0.0.1'],
     })
 
     const persist = () => {
@@ -604,6 +693,12 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       d.uiInteractions ??= []
       d.uiVersions ??= {}
       d.debugLogs ??= []
+      d.apiEndpoints ??= []
+      d.backendBindings ??= []
+      d.dbSchemas ??= []
+      d.validationRules ??= []
+      d.responseSchemas ??= []
+      d.endpointAllowlist ??= ['http://localhost', 'http://127.0.0.1']
       return d
     }
 
@@ -641,7 +736,11 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         { key: 'architecture', weight: 10, achieved: lockedDecisions >= 1 },
         { key: 'designSystem', weight: 10, achieved: d.tokens >= 1 && d.components >= 1 },
         { key: 'uiux', weight: 20, achieved: d.pages >= 1 && missingNodeKeys === 0 },
-        { key: 'backend', weight: 15, achieved: d.bindings >= 1 },
+        {
+          key: 'backend',
+          weight: 15,
+          achieved: d.bindings + (d.backendBindings ?? []).length >= 1,
+        },
         { key: 'aiTasks', weight: 15, achieved: completedTasks >= 1 },
         { key: 'git', weight: 10, achieved: d.gitRepos >= 1 && d.gitCommits >= 1 },
       ]
@@ -653,7 +752,11 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
         architecture: { decisions: d.decisions.length, locked: lockedDecisions },
         designSystem: { tokens: d.tokens, components: d.components },
         uiux: { pages: d.pages, nodes: d.nodes.length, missingNodeKeys },
-        backend: { endpoints: d.endpoints, bindings: d.bindings, connectedBindings: d.bindings },
+        backend: {
+          endpoints: d.endpoints + (d.apiEndpoints ?? []).length,
+          bindings: d.bindings + (d.backendBindings ?? []).length,
+          connectedBindings: d.bindings + (d.backendBindings ?? []).length,
+        },
         ai: { tasks: d.tasks.length, running: runningTasks, waitingApproval: waitingTasks, completed: completedTasks },
         git: { repositories: d.gitRepos, commits: d.gitCommits },
         recentActivities: clone(activities[project.id] ?? []).slice(0, 10),
@@ -1500,6 +1603,192 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
       d.debugLogs.unshift(log)
       persist()
       return log
+    }
+
+    // --- Backend Wiring: endpoint, bindings, skema, validasi & tester (sesi 11) ---
+    const backendNodeFor = (d: MockDomain, nodeId: string): { node: MockUiNode; page: MockUiPage | null } => {
+      const node = d.uiNodes.find((n) => n.id === nodeId)
+      if (!node) fail('MF-VAL-400', 'Node tidak ditemukan di proyek.', { field: 'nodeId' })
+      const page = d.uiPages.find((pg) => pg.id === node.pageId) ?? null
+      return { node, page }
+    }
+    const bindingViewMock = (d: MockDomain, b: MockBackendBinding): Record<string, unknown> => {
+      const node = d.uiNodes.find((n) => n.id === b.nodeId) ?? null
+      const page = node ? d.uiPages.find((pg) => pg.id === node.pageId) ?? null : null
+      const ep = b.endpointId ? d.apiEndpoints.find((e) => e.id === b.endpointId) ?? null : null
+      return {
+        ...clone(b),
+        nodeKey: node?.nodeKey ?? '',
+        nodeTag: node?.tag ?? '',
+        nodeLabel: node?.label ?? '',
+        pageId: node?.pageId ?? '',
+        pageName: page?.name ?? '',
+        endpointMethod: ep?.method ?? '',
+        endpointRoute: ep?.route ?? '',
+        endpointStatus: ep?.status ?? '',
+      }
+    }
+    const normalizeSchemaMock = (raw: unknown, field: string): string => {
+      const v = trimText(raw)
+      if (!v) return '{}'
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(v)
+      } catch {
+        fail('MF-VAL-400', 'Skema JSON tidak valid: JSON tidak dapat dibaca.', { field })
+      }
+      if (typeof parsed === 'boolean') return JSON.stringify(parsed)
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        fail('MF-VAL-400', 'Skema JSON harus berupa objek atau boolean.', { field })
+      }
+      const obj = parsed as Record<string, unknown>
+      if ('type' in obj) {
+        const ty = obj.type
+        const allowed = ['string', 'number', 'integer', 'boolean', 'object', 'array', 'null']
+        if (typeof ty === 'string' && !allowed.includes(ty)) {
+          fail('MF-VAL-400', 'Skema JSON tidak valid: tipe tidak dikenal.', { field })
+        }
+        if (Array.isArray(ty) && ty.some((t) => typeof t !== 'string' || !allowed.includes(t as string))) {
+          fail('MF-VAL-400', 'Skema JSON tidak valid: tipe tidak dikenal.', { field })
+        }
+      }
+      return JSON.stringify(obj)
+    }
+    const endpointPayloadMock = (input: Record<string, unknown>) => {
+      const method = trimText(input.method).toUpperCase()
+      if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+        fail('MF-VAL-400', 'Method harus GET, POST, PUT, PATCH, atau DELETE.', { field: 'method' })
+      }
+      const route = trimText(input.route)
+      if (!route || !/^\/[A-Za-z0-9/_\-.{}:]*$/.test(route)) {
+        fail('MF-VAL-400', 'Route tidak valid.', { field: 'route' })
+      }
+      const status = (trimText(input.status) || 'draft').toLowerCase()
+      if (!['draft', 'locked'].includes(status)) {
+        fail('MF-VAL-400', 'Status harus draft atau locked.', { field: 'status' })
+      }
+      let authRulesJson = '{}'
+      const rawAuth = trimText(input.authRulesJson)
+      if (rawAuth) {
+        try {
+          const parsed = JSON.parse(rawAuth)
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('bukan objek')
+          authRulesJson = JSON.stringify(parsed)
+        } catch {
+          fail('MF-VAL-400', 'Auth rules harus berupa objek JSON.', { field: 'authRulesJson' })
+        }
+      }
+      return {
+        method,
+        route,
+        summary: trimText(input.summary),
+        description: trimText(input.description),
+        authRulesJson,
+        status,
+      }
+    }
+    const dbMappingPayloadMock = (d: MockDomain, raw: unknown): string => {
+      const v = trimText(raw)
+      if (!v) return '{}'
+      let parsed: Record<string, unknown>
+      try {
+        const p = JSON.parse(v)
+        if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('x')
+        parsed = p as Record<string, unknown>
+      } catch {
+        fail('MF-VAL-400', 'Format database mapping tidak valid.', { field: 'dbMappingJson' })
+      }
+      const table = trimText(parsed.table)
+      const colsRaw = Array.isArray(parsed.columns) ? (parsed.columns as Array<Record<string, unknown>>) : []
+      if (!table) {
+        if (colsRaw.length > 0) fail('MF-VAL-400', 'table wajib diisi bila columns diisi.', { field: 'dbMappingJson' })
+        return '{}'
+      }
+      const schema = d.dbSchemas.find((sc) => sc.tableName.toLowerCase() === table.toLowerCase())
+      if (!schema) {
+        fail('MF-VAL-400', `Tabel '${table}' tidak ditemukan di skema database.`, { field: 'dbMappingJson' })
+      }
+      const cols = colsRaw.map((c) => {
+        const name = trimText(c.name)
+        const col = schema.columns.find((x) => x.name.toLowerCase() === name.toLowerCase())
+        if (!col) {
+          fail('MF-VAL-400', `Kolom '${name}' tidak ditemukan pada tabel '${schema.tableName}'.`, { field: 'dbMappingJson' })
+        }
+        if (trimText(c.type) && trimText(c.type) !== col.dataType) {
+          fail('MF-VAL-400', `Tipe kolom '${name}' tidak sesuai skema.`, { field: 'dbMappingJson' })
+        }
+        return { name: col.name, type: col.dataType, nullable: col.nullable, locked: col.locked }
+      })
+      return JSON.stringify({ table: schema.tableName, columns: cols })
+    }
+    const bindingPayloadMock = (d: MockDomain, input: Record<string, unknown>) => {
+      const nodeId = trimText(input.nodeId)
+      if (!nodeId) fail('MF-VAL-400', 'Node wajib dipilih.', { field: 'nodeId' })
+      backendNodeFor(d, nodeId)
+      const endpointId = trimText(input.endpointId)
+      if (endpointId && !d.apiEndpoints.some((e) => e.id === endpointId)) {
+        fail('MF-VAL-400', 'Endpoint tidak ditemukan di proyek.', { field: 'endpointId' })
+      }
+      const requestSchemaJson = normalizeSchemaMock(input.requestSchemaJson, 'requestSchemaJson')
+      const responseSchemaJson = normalizeSchemaMock(input.responseSchemaJson, 'responseSchemaJson')
+      const dbMappingJson = dbMappingPayloadMock(d, input.dbMappingJson)
+      let validationJson = '[]'
+      const rawVal = trimText(input.validationJson)
+      if (rawVal) {
+        try {
+          const p = JSON.parse(rawVal)
+          if (!Array.isArray(p)) throw new Error('bukan array')
+          validationJson = JSON.stringify(p)
+        } catch {
+          fail('MF-VAL-400', 'Validation JSON harus berupa array JSON.', { field: 'validationJson' })
+        }
+      }
+      let errorHandlingJson = '{}'
+      const rawErr = trimText(input.errorHandlingJson)
+      if (rawErr) {
+        try {
+          const p = JSON.parse(rawErr)
+          if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('bukan objek')
+          errorHandlingJson = JSON.stringify(p)
+        } catch {
+          fail('MF-VAL-400', 'Error handling harus berupa objek JSON.', { field: 'errorHandlingJson' })
+        }
+      }
+      const status = (trimText(input.status) || 'draft').toLowerCase()
+      if (!['draft', 'locked'].includes(status)) {
+        fail('MF-VAL-400', 'Status harus draft atau locked.', { field: 'status' })
+      }
+      return {
+        nodeId,
+        endpointId,
+        requestSchemaJson,
+        responseSchemaJson,
+        dbMappingJson,
+        validationJson,
+        errorHandlingJson,
+        status,
+      }
+    }
+    const allowlistOriginMock = (u: URL): string => {
+      const scheme = u.protocol.replace(':', '').toLowerCase()
+      let host = u.hostname.toLowerCase()
+      if (host.includes(':')) host = `[${host}]`
+      return `${scheme}://${host}${u.port ? ':' + u.port : ''}`
+    }
+    const originAllowedMock = (d: MockDomain, u: URL): boolean => {
+      const scheme = u.protocol.replace(':', '').toLowerCase()
+      const host = u.hostname.toLowerCase()
+      const port = u.port
+      return (d.endpointAllowlist ?? []).some((raw) => {
+        try {
+          const e = new URL(raw)
+          const es = e.protocol.replace(':', '').toLowerCase()
+          if (es !== scheme || e.hostname.toLowerCase() !== host) return false
+          return !e.port || e.port === port
+        } catch {
+          return false
+        }
+      })
     }
 
     const api = {
@@ -2362,6 +2651,549 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
           lines.push(`### ${dg.title} (${dg.kind})`, '', `~~~${dg.kind}`, dg.source, '~~~', '')
         }
         return { format: 'markdown', filename: `arsitektur-${slug}.md`, content: lines.join('\n') + '\n' }
+      },
+
+      // --- Backend Wiring: endpoint, bindings, skema, rules & tester (sesi 11) ---
+      ProjectAllowlistGet: async (projectId: string) => {
+        const p = findProject(projectId)
+        return clone(domainFor(p).endpointAllowlist ?? ['http://localhost', 'http://127.0.0.1'])
+      },
+      ProjectAllowlistUpdate: async (projectId: string, allowlist: string[]) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        if (!Array.isArray(allowlist)) fail('MF-VAL-400', 'Allowlist harus array.', { field: 'allowlist' })
+        const seen = new Set<string>()
+        const out: string[] = []
+        for (const raw of allowlist) {
+          const v = trimText(raw)
+          if (!v || v.includes('*') || /[\s]/.test(v)) {
+            fail('MF-VAL-400', 'Entri allowlist tidak valid.', { field: 'allowlist' })
+          }
+          let u: URL
+          try {
+            u = new URL(v)
+          } catch {
+            fail('MF-VAL-400', 'Entri allowlist tidak valid: URL tidak valid.', { field: 'allowlist' })
+          }
+          const scheme = u.protocol.replace(':', '').toLowerCase()
+          if (scheme !== 'http' && scheme !== 'https') {
+            fail('MF-VAL-400', 'Entri allowlist harus http atau https.', { field: 'allowlist' })
+          }
+          if (u.username || u.password || (u.pathname && u.pathname !== '/') || u.search || u.hash) {
+            fail('MF-VAL-400', 'Entri allowlist harus berupa origin tanpa path/query.', { field: 'allowlist' })
+          }
+          const norm = allowlistOriginMock(u)
+          if (!seen.has(norm)) {
+            seen.add(norm)
+            out.push(norm)
+          }
+        }
+        d.endpointAllowlist = out
+        addActivity(p.id, 'backend.allowlist.update')
+        persist()
+        return clone(out)
+      },
+      ApiEndpointsList: async (projectId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        return clone([...d.apiEndpoints].sort((a, b) => a.method.localeCompare(b.method) || a.route.localeCompare(b.route)))
+      },
+      ApiEndpointsCreate: async (projectId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const data = endpointPayloadMock(input ?? {})
+        if (d.apiEndpoints.some((e) => e.method === data.method && e.route === data.route)) {
+          fail('MF-DB-409', 'Method dan route sudah digunakan di proyek ini.', { field: 'route' })
+        }
+        const now = nowIso()
+        const ep: MockEndpoint = {
+          id: nextId('apiendpoint'),
+          projectId: p.id,
+          ...data,
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+        }
+        d.apiEndpoints.push(ep)
+        addActivity(p.id, 'backend.endpoint.create')
+        persist()
+        return clone(ep)
+      },
+      ApiEndpointsUpdate: async (projectId: string, id: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const ep = d.apiEndpoints.find((e) => e.id === id)
+        if (!ep) fail('MF-DB-404', 'Endpoint tidak ditemukan.')
+        if (ep.status === 'locked') {
+          fail('MF-VAL-400', 'Endpoint dalam status terkunci. Buka kunci secara eksplisit terlebih dahulu.', {
+            field: 'status',
+          })
+        }
+        const data = endpointPayloadMock(input ?? {})
+        if (d.apiEndpoints.some((e) => e.id !== id && e.method === data.method && e.route === data.route)) {
+          fail('MF-DB-409', 'Method dan route sudah digunakan di proyek ini.', { field: 'route' })
+        }
+        ep.method = data.method
+        ep.route = data.route
+        ep.summary = data.summary
+        ep.description = data.description
+        ep.authRulesJson = data.authRulesJson
+        ep.status = data.status
+        ep.version += 1
+        ep.updatedAt = nowIso()
+        addActivity(p.id, 'backend.endpoint.update')
+        persist()
+        return clone(ep)
+      },
+      ApiEndpointsDelete: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const ep = d.apiEndpoints.find((e) => e.id === id)
+        if (!ep) fail('MF-DB-404', 'Endpoint tidak ditemukan.')
+        if (ep.status === 'locked') {
+          fail('MF-VAL-400', 'Endpoint dalam status terkunci. Buka kunci secara eksplisit terlebih dahulu.', {
+            field: 'status',
+          })
+        }
+        d.apiEndpoints = d.apiEndpoints.filter((e) => e.id !== id)
+        for (const b of d.backendBindings) {
+          if (b.endpointId === id) b.endpointId = ''
+        }
+        addActivity(p.id, 'backend.endpoint.delete')
+        persist()
+      },
+      ApiEndpointsUnlock: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const ep = d.apiEndpoints.find((e) => e.id === id)
+        if (!ep) fail('MF-DB-404', 'Endpoint tidak ditemukan.')
+        if (ep.status === 'locked') {
+          ep.status = 'draft'
+          ep.updatedAt = nowIso()
+          addActivity(p.id, 'backend.endpoint.unlock')
+          persist()
+        }
+        return clone(ep)
+      },
+      DatabaseSchemaList: async (projectId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        return clone([...d.dbSchemas].sort((a, b) => a.tableName.localeCompare(b.tableName)))
+      },
+      DatabaseSchemaSave: async (projectId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const id = trimText(input.id)
+        const tableName = trimText(input.tableName)
+        if (!tableName || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(tableName)) {
+          fail('MF-VAL-400', 'Nama tabel tidak valid.', { field: 'tableName' })
+        }
+        if (d.dbSchemas.some((s) => s.id !== id && s.tableName.toLowerCase() === tableName.toLowerCase())) {
+          fail('MF-DB-409', 'Nama tabel sudah digunakan di proyek ini.', { field: 'tableName' })
+        }
+        const colsIn = Array.isArray(input.columns) ? (input.columns as Array<Record<string, unknown>>) : []
+        const now = nowIso()
+        const existing = id ? d.dbSchemas.find((s) => s.id === id) : null
+        if (id && !existing) fail('MF-DB-404', 'Skema database tidak ditemukan.')
+        if (existing) {
+          for (const old of existing.columns) {
+            if (!old.locked) continue
+            const ci = colsIn.find((c) => trimText(c.name).toLowerCase() === old.name.toLowerCase())
+            if (
+              !ci ||
+              !ci.locked ||
+              trimText(ci.name) !== old.name ||
+              trimText(ci.dataType) !== old.dataType ||
+              Boolean(ci.nullable) !== old.nullable ||
+              trimText(ci.notes) !== old.notes
+            ) {
+              fail('MF-VAL-400', `Kolom '${old.name}' terkunci dan tidak dapat diubah atau dihapus.`, {
+                field: 'columns',
+                column: old.name,
+              })
+            }
+          }
+        }
+        const newCols: MockSchemaColumn[] = []
+        const seen = new Set<string>()
+        colsIn.forEach((c, idx) => {
+          const name = trimText(c.name)
+          if (!name || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+            fail('MF-VAL-400', 'Nama kolom tidak valid.', { field: 'columns', index: idx })
+          }
+          if (seen.has(name.toLowerCase())) fail('MF-VAL-400', 'Nama kolom duplikat.', { field: 'columns', index: idx })
+          seen.add(name.toLowerCase())
+          const dataType = trimText(c.dataType) || 'TEXT'
+          const old = existing?.columns.find((x) => x.name.toLowerCase() === name.toLowerCase())
+          newCols.push({
+            id: old?.id ?? nextId('dbcol'),
+            schemaId: existing?.id ?? '',
+            name,
+            dataType,
+            nullable: Boolean(c.nullable),
+            locked: Boolean(c.locked),
+            notes: trimText(c.notes),
+            position: idx,
+            createdAt: old?.createdAt ?? now,
+            updatedAt: now,
+          })
+        })
+        if (existing) {
+          existing.tableName = tableName
+          existing.description = trimText(input.description)
+          existing.columns = newCols.map((c) => ({ ...c, schemaId: existing.id }))
+          existing.updatedAt = now
+          addActivity(p.id, 'backend.schema.update')
+          persist()
+          return clone(existing)
+        }
+        const schemaId = nextId('dbschema')
+        const schema: MockDbSchema = {
+          id: schemaId,
+          projectId: p.id,
+          tableName,
+          description: trimText(input.description),
+          columns: newCols.map((c) => ({ ...c, schemaId })),
+          createdAt: now,
+          updatedAt: now,
+        }
+        d.dbSchemas.push(schema)
+        addActivity(p.id, 'backend.schema.create')
+        persist()
+        return clone(schema)
+      },
+      DatabaseSchemaDelete: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const schema = d.dbSchemas.find((s) => s.id === id)
+        if (!schema) fail('MF-DB-404', 'Skema database tidak ditemukan.')
+        const referenced = d.backendBindings.some((b) => {
+          try {
+            const m = JSON.parse(b.dbMappingJson) as { table?: string }
+            return m && typeof m.table === 'string' && m.table.toLowerCase() === schema.tableName.toLowerCase()
+          } catch {
+            return false
+          }
+        })
+        if (referenced) fail('MF-DB-409', 'Tabel masih direferensikan oleh binding backend.', { field: 'tableName' })
+        d.dbSchemas = d.dbSchemas.filter((s) => s.id !== id)
+        addActivity(p.id, 'backend.schema.delete')
+        persist()
+      },
+      BackendBindingsList: async (projectId: string, nodeId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const filterNode = trimText(nodeId)
+        return clone(
+          d.backendBindings
+            .filter((b) => !filterNode || b.nodeId === filterNode)
+            .map((b) => bindingViewMock(d, b)),
+        )
+      },
+      BackendBindingsCreate: async (projectId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const data = bindingPayloadMock(d, input ?? {})
+        const now = nowIso()
+        const b: MockBackendBinding = {
+          id: nextId('backendbinding'),
+          projectId: p.id,
+          ...data,
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+        }
+        d.backendBindings.push(b)
+        addActivity(p.id, 'backend.binding.create')
+        persist()
+        return clone(bindingViewMock(d, b))
+      },
+      BackendBindingsUpdate: async (projectId: string, id: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const b = d.backendBindings.find((x) => x.id === id)
+        if (!b) fail('MF-DB-404', 'Binding backend tidak ditemukan.')
+        if (b.status === 'locked') {
+          fail('MF-VAL-400', 'Binding dalam status terkunci. Buka kunci secara eksplisit terlebih dahulu.', {
+            field: 'status',
+          })
+        }
+        const data = bindingPayloadMock(d, input ?? {})
+        Object.assign(b, data)
+        b.version += 1
+        b.updatedAt = nowIso()
+        addActivity(p.id, 'backend.binding.update')
+        persist()
+        return clone(bindingViewMock(d, b))
+      },
+      BackendBindingsDelete: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const b = d.backendBindings.find((x) => x.id === id)
+        if (!b) fail('MF-DB-404', 'Binding backend tidak ditemukan.')
+        if (b.status === 'locked') {
+          fail('MF-VAL-400', 'Binding dalam status terkunci. Buka kunci secara eksplisit terlebih dahulu.', {
+            field: 'status',
+          })
+        }
+        d.backendBindings = d.backendBindings.filter((x) => x.id !== id)
+        d.validationRules = d.validationRules.filter((r) => r.bindingId !== id)
+        d.responseSchemas = d.responseSchemas.filter((r) => r.bindingId !== id)
+        addActivity(p.id, 'backend.binding.delete')
+        persist()
+      },
+      BackendBindingsUnlock: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const b = d.backendBindings.find((x) => x.id === id)
+        if (!b) fail('MF-DB-404', 'Binding backend tidak ditemukan.')
+        if (b.status === 'locked') {
+          b.status = 'draft'
+          b.updatedAt = nowIso()
+          addActivity(p.id, 'backend.binding.unlock')
+          persist()
+        }
+        return clone(bindingViewMock(d, b))
+      },
+      BackendBindingGet: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const b = d.backendBindings.find((x) => x.id === id)
+        if (!b) fail('MF-DB-404', 'Binding backend tidak ditemukan.')
+        return clone({
+          binding: bindingViewMock(d, b),
+          validationRules: d.validationRules.filter((r) => r.bindingId === id),
+          responseSchemas: d.responseSchemas.filter((r) => r.bindingId === id),
+        })
+      },
+      ValidationRulesList: async (projectId: string, bindingId: string, endpointId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const fb = trimText(bindingId)
+        const fe = trimText(endpointId)
+        return clone(
+          d.validationRules.filter(
+            (r) => (!fb || r.bindingId === fb) && (!fe || r.endpointId === fe),
+          ),
+        )
+      },
+      ValidationRulesSave: async (projectId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const id = trimText(input.id)
+        const bindingId = trimText(input.bindingId)
+        const endpointId = trimText(input.endpointId)
+        if (!bindingId && !endpointId) {
+          fail('MF-VAL-400', 'Aturan validasi harus terkait binding atau endpoint.', { field: 'bindingId' })
+        }
+        if (bindingId && !d.backendBindings.some((b) => b.id === bindingId)) {
+          fail('MF-VAL-400', 'Binding tidak ditemukan di proyek.', { field: 'bindingId' })
+        }
+        if (endpointId && !d.apiEndpoints.some((e) => e.id === endpointId)) {
+          fail('MF-VAL-400', 'Endpoint tidak ditemukan di proyek.', { field: 'endpointId' })
+        }
+        const field = trimText(input.field)
+        if (!field) fail('MF-VAL-400', 'Field wajib diisi.', { field: 'field' })
+        const rule = trimText(input.rule).toLowerCase()
+        if (!['required', 'string', 'numeric', 'integer', 'min', 'max', 'regex', 'enum'].includes(rule)) {
+          fail('MF-VAL-400', 'Rule tidak valid.', { field: 'rule' })
+        }
+        const now = nowIso()
+        if (id) {
+          const cur = d.validationRules.find((r) => r.id === id)
+          if (!cur) fail('MF-DB-404', 'Aturan validasi tidak ditemukan.')
+          cur.bindingId = bindingId
+          cur.endpointId = endpointId
+          cur.field = field
+          cur.rule = rule
+          cur.value = trimText(input.value)
+          cur.message = trimText(input.message)
+          cur.updatedAt = now
+          addActivity(p.id, 'backend.rule.update')
+          persist()
+          return clone(cur)
+        }
+        const ruleObj: MockValidationRule = {
+          id: nextId('validationrule'),
+          projectId: p.id,
+          bindingId,
+          endpointId,
+          field,
+          rule,
+          value: trimText(input.value),
+          message: trimText(input.message),
+          createdAt: now,
+          updatedAt: now,
+        }
+        d.validationRules.push(ruleObj)
+        addActivity(p.id, 'backend.rule.create')
+        persist()
+        return clone(ruleObj)
+      },
+      ValidationRulesDelete: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        if (!d.validationRules.some((r) => r.id === id)) fail('MF-DB-404', 'Aturan validasi tidak ditemukan.')
+        d.validationRules = d.validationRules.filter((r) => r.id !== id)
+        addActivity(p.id, 'backend.rule.delete')
+        persist()
+      },
+      ResponseSchemasList: async (projectId: string, bindingId: string, endpointId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const fb = trimText(bindingId)
+        const fe = trimText(endpointId)
+        return clone(
+          d.responseSchemas.filter((r) => (!fb || r.bindingId === fb) && (!fe || r.endpointId === fe)),
+        )
+      },
+      ResponseSchemasSave: async (projectId: string, input: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const id = trimText(input.id)
+        const bindingId = trimText(input.bindingId)
+        const endpointId = trimText(input.endpointId)
+        if (!bindingId && !endpointId) {
+          fail('MF-VAL-400', 'Response schema harus terkait binding atau endpoint.', { field: 'bindingId' })
+        }
+        const name = trimText(input.name)
+        if (!name) fail('MF-VAL-400', 'Nama wajib diisi.', { field: 'name' })
+        const schemaJson = normalizeSchemaMock(input.schemaJson, 'schemaJson')
+        const now = nowIso()
+        if (id) {
+          const cur = d.responseSchemas.find((r) => r.id === id)
+          if (!cur) fail('MF-DB-404', 'Response schema tidak ditemukan.')
+          cur.bindingId = bindingId
+          cur.endpointId = endpointId
+          cur.name = name
+          cur.schemaJson = schemaJson
+          cur.updatedAt = now
+          persist()
+          return clone(cur)
+        }
+        const rs: MockResponseSchema = {
+          id: nextId('responseschema'),
+          projectId: p.id,
+          endpointId,
+          bindingId,
+          name,
+          schemaJson,
+          createdAt: now,
+          updatedAt: now,
+        }
+        d.responseSchemas.push(rs)
+        persist()
+        return clone(rs)
+      },
+      ResponseSchemasDelete: async (projectId: string, id: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        if (!d.responseSchemas.some((r) => r.id === id)) fail('MF-DB-404', 'Response schema tidak ditemukan.')
+        d.responseSchemas = d.responseSchemas.filter((r) => r.id !== id)
+        persist()
+      },
+      EndpointTest: async (projectId: string, request: Record<string, unknown>) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const method = trimText(request.method).toUpperCase() || 'GET'
+        if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+          fail('MF-VAL-400', 'Method tidak valid.', { field: 'method' })
+        }
+        const rawUrl = trimText(request.url)
+        let u: URL
+        try {
+          u = new URL(rawUrl)
+        } catch {
+          fail('MF-VAL-400', 'URL tidak valid.', { field: 'url' })
+        }
+        if (!['http:', 'https:'].includes(u.protocol)) {
+          fail('MF-VAL-400', 'URL harus memakai http atau https.', { field: 'url' })
+        }
+        if (!originAllowedMock(d, u)) {
+          fail('MF-PERM-NETWORK', 'Target tidak diizinkan allowlist endpoint tester.', {
+            origin: allowlistOriginMock(u),
+          })
+        }
+        const bindingId = trimText(request.bindingId)
+        let binding: MockBackendBinding | null = null
+        if (bindingId) {
+          binding = d.backendBindings.find((b) => b.id === bindingId) ?? null
+          if (!binding) fail('MF-VAL-400', 'Binding tidak ditemukan di proyek.', { field: 'bindingId' })
+        }
+        const failing = u.pathname.includes('gagal') || u.pathname.includes('error')
+        const status = failing ? 500 : 200
+        const body = failing
+          ? JSON.stringify({ error: 'gagal' })
+          : JSON.stringify({ ok: true, method, path: u.pathname })
+        if (failing && binding) {
+          const node = d.uiNodes.find((n) => n.id === binding.nodeId)
+          debugSaveMock(
+            p,
+            d,
+            {
+              pageId: node?.pageId ?? '',
+              nodeKey: node?.nodeKey ?? '',
+              severity: 'error',
+              source: 'api',
+              message: `HTTP 500 dari ${method} ${allowlistOriginMock(u)}${u.pathname}`,
+              metaJson: JSON.stringify({ method, target: `${allowlistOriginMock(u)}${u.pathname}`, status: 500, bindingId }),
+            },
+          )
+        }
+        return {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+          body,
+          durationMs: 5,
+          sizeBytes: body.length,
+          truncated: false,
+          mock: false,
+        }
+      },
+      EndpointMockOutcome: async (bindingId: string, scenarioRaw: string) => {
+        const id = trimText(bindingId)
+        let foundProject = ''
+        let found: MockBackendBinding | null = null
+        for (const pid of Object.keys(domain)) {
+          const b = (domain[pid].backendBindings ?? []).find((x) => x.id === id)
+          if (b) {
+            found = b
+            foundProject = pid
+            break
+          }
+        }
+        if (!found) fail('MF-DB-404', 'Binding backend tidak ditemukan.')
+        findProject(foundProject)
+        const scenario = trimText(scenarioRaw).toLowerCase()
+        if (scenario !== 'success' && scenario !== 'error') {
+          fail('MF-VAL-400', 'Skenario harus success atau error.', { field: 'scenario' })
+        }
+        let status = 200
+        let body = '{"id":0}'
+        if (scenario === 'error') {
+          status = 500
+          let message = 'Terjadi kesalahan pada server.'
+          let bodyValue: unknown = null
+          try {
+            const parsed = JSON.parse(found.errorHandlingJson) as Record<string, unknown>
+            const s = Number(parsed.errorStatus ?? parsed.status)
+            if (Number.isInteger(s) && s >= 400 && s <= 599) status = s
+            if (typeof parsed.message === 'string' && parsed.message.trim()) message = parsed.message.trim()
+            if (parsed.body !== undefined) bodyValue = parsed.body
+          } catch {
+            // default
+          }
+          body = JSON.stringify(bodyValue ?? { error: message })
+        }
+        return {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+          body,
+          durationMs: 0,
+          sizeBytes: body.length,
+          truncated: false,
+          mock: true,
+        }
       },
 
       // --- Debug logs (mode DEBUG kanvas & Error History — sesi 10) ---
