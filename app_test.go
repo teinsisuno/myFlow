@@ -11,6 +11,7 @@ import (
 	"myflow/internal/apperr"
 	"myflow/internal/architecture"
 	"myflow/internal/auth"
+	"myflow/internal/debugx"
 	"myflow/internal/design"
 	"myflow/internal/idea"
 	"myflow/internal/projects"
@@ -1015,8 +1016,12 @@ func TestUiUxBindingsFlow(t *testing.T) {
 	if err != nil || !strings.Contains(preview, "connect-src 'none'") || !strings.Contains(preview, "var MODE = 'preview';") {
 		t.Fatalf("UiPagePreviewHtml preview gagal: %v", err)
 	}
-	if _, err := app.UiPagePreviewHtml(pID, page.ID, "debug"); err == nil {
-		t.Fatal("mode debug harus ditolak di sesi 09")
+	debugDoc, err := app.UiPagePreviewHtml(pID, page.ID, "debug")
+	if err != nil || !strings.Contains(debugDoc, "<!--myflow-canvas-runtime-->") {
+		t.Fatalf("UiPagePreviewHtml debug = %v", err)
+	}
+	if _, err := app.UiPagePreviewHtml(pID, page.ID, "bogus"); err == nil {
+		t.Fatal("mode tak dikenal harus ditolak")
 	} else {
 		requireCode(t, err, apperr.CodeValInvalid)
 	}
@@ -1161,4 +1166,112 @@ func envNodeByKey(t *testing.T, detail uiux.PageDetail, key string) uiux.Node {
 	}
 	t.Fatalf("node %s tidak ada di detail", key)
 	return uiux.Node{}
+}
+
+func TestDebugBindingsRequireAuth(t *testing.T) {
+	app := newTestApp(t)
+
+	calls := []struct {
+		name string
+		call func() error
+	}{
+		{"DebugErrorsList", func() error { _, err := app.DebugErrorsList("p", debugx.ErrorFilter{}); return err }},
+		{"DebugErrorSave", func() error { _, err := app.DebugErrorSave("p", debugx.ErrorInput{}); return err }},
+		{"DebugErrorResolve", func() error { _, err := app.DebugErrorResolve("p", "id", "resolved"); return err }},
+	}
+	for _, c := range calls {
+		if err := c.call(); err == nil {
+			t.Errorf("%s harus ditolak sebelum login", c.name)
+		} else {
+			requireCode(t, err, apperr.CodeAuthUnauthorized)
+		}
+	}
+}
+
+func TestDebugBindingsFlow(t *testing.T) {
+	app := newTestApp(t)
+	if _, err := app.AuthSetup("tengku", "rahasia-kuat-123"); err != nil {
+		t.Fatalf("AuthSetup: %v", err)
+	}
+	created, err := app.ProjectCreate(projects.ProjectInput{Name: "Toko Online"})
+	if err != nil {
+		t.Fatalf("ProjectCreate: %v", err)
+	}
+	pID := created.Project.ID
+	page, err := app.UiPagesCreate(pID, uiux.PageInput{Name: "Produk", Route: "/produk"})
+	if err != nil {
+		t.Fatalf("UiPagesCreate: %v", err)
+	}
+	if _, err := app.UiPageSave(pID, page.ID,
+		`<main data-myflow-id="dbg-main-01"><button data-myflow-id="dbg-btn-01">Beli</button></main>`, "", nil); err != nil {
+		t.Fatalf("UiPageSave: %v", err)
+	}
+
+	// Simpan error kanvas + dedupe dalam jendela satu jam.
+	saved, err := app.DebugErrorSave(pID, debugx.ErrorInput{
+		PageID:     page.ID,
+		NodeKey:    "dbg-btn-01",
+		Message:    "TypeError: beli bukan fungsi",
+		StackTrace: "at onclick (about:srcdoc:2:1)",
+		MetaJSON:   `{"event":"click"}`,
+	})
+	if err != nil {
+		t.Fatalf("DebugErrorSave: %v", err)
+	}
+	if saved.ID == "" || saved.NodeKey != "dbg-btn-01" || saved.PageID != page.ID ||
+		saved.Severity != debugx.SeverityError || saved.Source != debugx.SourceCanvas ||
+		saved.Occurrences != 1 || saved.ResolutionStatus != debugx.StatusOpen {
+		t.Fatalf("saved = %+v", saved)
+	}
+	repeated, err := app.DebugErrorSave(pID, debugx.ErrorInput{
+		PageID: page.ID, NodeKey: "dbg-btn-01", Message: "TypeError: beli bukan fungsi",
+	})
+	if err != nil || repeated.ID != saved.ID || repeated.Occurrences != 2 {
+		t.Fatalf("dedupe = %+v, %v", repeated, err)
+	}
+	// node_key harus ada di proyek.
+	_, err = app.DebugErrorSave(pID, debugx.ErrorInput{NodeKey: "tidak-ada-01", Message: "x"})
+	requireCode(t, err, apperr.CodeValInvalid)
+
+	// List + filter.
+	openList, err := app.DebugErrorsList(pID, debugx.ErrorFilter{Status: debugx.StatusOpen, Severity: debugx.SeverityError, NodeKey: "dbg-btn-01"})
+	if err != nil || len(openList) != 1 || openList[0].Occurrences != 2 {
+		t.Fatalf("DebugErrorsList open = %+v, %v", openList, err)
+	}
+
+	// Dashboard Open Issues mengikuti debug_logs open.
+	summary, err := app.DashboardSummary(pID)
+	if err != nil || summary.OpenIssues != 1 {
+		t.Fatalf("OpenIssues awal = %d, %v", summary.OpenIssues, err)
+	}
+
+	// Resolve eksplisit → hilang dari open issues; audit tercatat.
+	resolved, err := app.DebugErrorResolve(pID, saved.ID, debugx.StatusResolved)
+	if err != nil || resolved.ResolutionStatus != debugx.StatusResolved || resolved.ResolvedAt == "" {
+		t.Fatalf("DebugErrorResolve = %+v, %v", resolved, err)
+	}
+	summary, err = app.DashboardSummary(pID)
+	if err != nil || summary.OpenIssues != 0 {
+		t.Fatalf("OpenIssues setelah resolve = %d, %v", summary.OpenIssues, err)
+	}
+	if list, err := app.DebugErrorsList(pID, debugx.ErrorFilter{Status: debugx.StatusOpen}); err != nil || len(list) != 0 {
+		t.Fatalf("list open setelah resolve = %+v, %v", list, err)
+	}
+	if list, err := app.DebugErrorsList(pID, debugx.ErrorFilter{Status: debugx.StatusResolved}); err != nil || len(list) != 1 {
+		t.Fatalf("list resolved = %+v, %v", list, err)
+	}
+	reopened, err := app.DebugErrorResolve(pID, saved.ID, debugx.StatusOpen)
+	if err != nil || reopened.ResolutionStatus != debugx.StatusOpen || reopened.ResolvedAt != "" {
+		t.Fatalf("DebugErrorResolve reopen = %+v, %v", reopened, err)
+	}
+
+	// Setelah logout, binding ditolak.
+	if err := app.AuthLogout(); err != nil {
+		t.Fatalf("AuthLogout: %v", err)
+	}
+	if _, err := app.DebugErrorsList(pID, debugx.ErrorFilter{}); err == nil {
+		t.Fatal("DebugErrorsList harus ditolak setelah logout")
+	} else {
+		requireCode(t, err, apperr.CodeAuthUnauthorized)
+	}
 }

@@ -341,6 +341,95 @@ export namespace auth {
 
 }
 
+export namespace debugx {
+	
+	export class DebugLog {
+	    id: string;
+	    projectId: string;
+	    pageId: string;
+	    nodeKey: string;
+	    taskId: string;
+	    severity: string;
+	    source: string;
+	    message: string;
+	    stackTrace: string;
+	    metaJson: string;
+	    resolutionStatus: string;
+	    occurrences: number;
+	    createdAt: string;
+	    updatedAt: string;
+	    resolvedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DebugLog(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.pageId = source["pageId"];
+	        this.nodeKey = source["nodeKey"];
+	        this.taskId = source["taskId"];
+	        this.severity = source["severity"];
+	        this.source = source["source"];
+	        this.message = source["message"];
+	        this.stackTrace = source["stackTrace"];
+	        this.metaJson = source["metaJson"];
+	        this.resolutionStatus = source["resolutionStatus"];
+	        this.occurrences = source["occurrences"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	        this.resolvedAt = source["resolvedAt"];
+	    }
+	}
+	export class ErrorFilter {
+	    status: string;
+	    severity: string;
+	    pageId: string;
+	    nodeKey: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ErrorFilter(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.severity = source["severity"];
+	        this.pageId = source["pageId"];
+	        this.nodeKey = source["nodeKey"];
+	    }
+	}
+	export class ErrorInput {
+	    pageId: string;
+	    nodeKey: string;
+	    taskId: string;
+	    severity: string;
+	    source: string;
+	    message: string;
+	    stackTrace: string;
+	    metaJson: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ErrorInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.pageId = source["pageId"];
+	        this.nodeKey = source["nodeKey"];
+	        this.taskId = source["taskId"];
+	        this.severity = source["severity"];
+	        this.source = source["source"];
+	        this.message = source["message"];
+	        this.stackTrace = source["stackTrace"];
+	        this.metaJson = source["metaJson"];
+	    }
+	}
+
+}
+
 export namespace design {
 	
 	export class ComponentSpec {

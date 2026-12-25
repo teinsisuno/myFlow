@@ -4,6 +4,7 @@ import {idea} from '../models';
 import {architecture} from '../models';
 import {auth} from '../models';
 import {projects} from '../models';
+import {debugx} from '../models';
 import {design} from '../models';
 import {appmeta} from '../models';
 import {knowledge} from '../models';
@@ -48,6 +49,12 @@ export function AuthSetup(arg1:string,arg2:string):Promise<auth.StatusResult>;
 export function AuthStatus():Promise<auth.StatusResult>;
 
 export function DashboardSummary(arg1:string):Promise<projects.DashboardSummary>;
+
+export function DebugErrorResolve(arg1:string,arg2:string,arg3:string):Promise<debugx.DebugLog>;
+
+export function DebugErrorSave(arg1:string,arg2:debugx.ErrorInput):Promise<debugx.DebugLog>;
+
+export function DebugErrorsList(arg1:string,arg2:debugx.ErrorFilter):Promise<Array<debugx.DebugLog>>;
 
 export function DecisionsCompare(arg1:string,arg2:Array<string>):Promise<architecture.DecisionComparison>;
 

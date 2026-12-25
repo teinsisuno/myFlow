@@ -95,9 +95,39 @@ func TestPreviewHTMLInjectsCSPTokensAndBridge(t *testing.T) {
 	if err != nil || !strings.Contains(defaultHTML, "var MODE = 'preview';") {
 		t.Errorf("mode kosong harus default preview: %v", err)
 	}
+	// Mode DEBUG: dokumen memuat penanda runtime (disuntik oleh frontend) &
+	// tidak memuat bridge PREVIEW/INSPECT; CSP, token, dan pembersihan tetap jalan.
+	debugHTML, err := env.svc.PreviewHTML(env.ctx, projectID, page.ID, "DEBUG")
+	if err != nil {
+		t.Fatalf("PreviewHTML debug: %v", err)
+	}
+	if !strings.Contains(debugHTML, "<!--myflow-canvas-runtime-->") {
+		t.Errorf("preview debug tidak memuat penanda runtime")
+	}
+	if strings.Contains(debugHTML, "var SOURCE = 'myflow-canvas';") {
+		t.Errorf("preview debug tidak boleh memuat bridge mode preview/inspect")
+	}
+	if strings.Count(debugHTML, `http-equiv="Content-Security-Policy"`) != 1 || !strings.Contains(debugHTML, "connect-src 'none'") {
+		t.Errorf("CSP preview debug hilang")
+	}
+	if !strings.Contains(debugHTML, "--color-primary: #3b82f6;") {
+		t.Errorf("token preview debug hilang")
+	}
+	if strings.Contains(debugHTML, "url=https://evil.test") {
+		t.Errorf("meta refresh pengguna lolos di mode debug")
+	}
+	markerPos := strings.Index(debugHTML, "<!--myflow-canvas-runtime-->")
+	mainPos := strings.Index(debugHTML, `data-myflow-id="pv-main-01"`)
+	if markerPos < 0 || mainPos < 0 || markerPos > mainPos {
+		t.Errorf("penanda runtime harus sebelum konten halaman (marker=%d main=%d)", markerPos, mainPos)
+	}
+	if !strings.Contains(debugHTML, "window.__mfTest = 1;") {
+		t.Errorf("script halaman hilang di mode debug")
+	}
+
 	// Mode tak dikenal ditolak.
-	if _, err := env.svc.PreviewHTML(env.ctx, projectID, page.ID, "debug"); err == nil {
-		t.Fatal("mode debug belum didukung di sesi 09")
+	if _, err := env.svc.PreviewHTML(env.ctx, projectID, page.ID, "bogus"); err == nil {
+		t.Fatal("mode tak dikenal harus ditolak")
 	} else {
 		ae := requireCode(t, err, apperr.CodeValInvalid)
 		if ae.Details["field"] != "mode" {

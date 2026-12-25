@@ -17,10 +17,12 @@ import (
 	"myflow/internal/db"
 )
 
-// Mode kanvas yang didukung sesi 09 (DEBUG menyusul di sesi 10).
+// Mode kanvas: PREVIEW, INSPECT, dan DEBUG (runtime error disuntikkan
+// frontend lewat lib/canvasRuntime.ts pada penanda dokumen mode debug).
 const (
 	ModePreview = "preview"
 	ModeInspect = "inspect"
+	ModeDebug   = "debug"
 )
 
 // Relasi node (CHECK ui_node_relationships.relation).

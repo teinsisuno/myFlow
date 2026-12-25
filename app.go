@@ -14,6 +14,7 @@ import (
 	"myflow/internal/auth"
 	"myflow/internal/config"
 	"myflow/internal/db"
+	"myflow/internal/debugx"
 	"myflow/internal/design"
 	"myflow/internal/idea"
 	"myflow/internal/knowledge"
@@ -41,6 +42,7 @@ type App struct {
 	architecture *architecture.Service
 	design       *design.Service
 	uiux         *uiux.Service
+	debugx       *debugx.Service
 }
 
 // NewApp membuat App baru (belum diinisialisasi).
@@ -131,6 +133,7 @@ func (a *App) init() error {
 	designSvc.SetIndexer(knowledgeSvc)
 	uiuxSvc := uiux.New(database, logger)
 	uiuxSvc.SetIndexer(knowledgeSvc)
+	debugxSvc := debugx.New(database, logger)
 
 	a.mu.Lock()
 	a.cfg = cfg
@@ -145,6 +148,7 @@ func (a *App) init() error {
 	a.architecture = archSvc
 	a.design = designSvc
 	a.uiux = uiuxSvc
+	a.debugx = debugxSvc
 	a.initErr = nil
 	a.mu.Unlock()
 
@@ -162,6 +166,7 @@ type services struct {
 	architecture *architecture.Service
 	design       *design.Service
 	uiux         *uiux.Service
+	debugx       *debugx.Service
 	logger       *slog.Logger
 }
 
@@ -173,12 +178,13 @@ func (a *App) appServices() (*services, error) {
 		return nil, apperr.Wrap(apperr.CodeAppInternal, "aplikasi gagal diinisialisasi", a.initErr)
 	}
 	if a.meta == nil || a.auth == nil || a.projects == nil || a.idea == nil ||
-		a.knowledge == nil || a.architecture == nil || a.design == nil || a.uiux == nil {
+		a.knowledge == nil || a.architecture == nil || a.design == nil || a.uiux == nil || a.debugx == nil {
 		return nil, apperr.New(apperr.CodeAppInternal, "aplikasi belum diinisialisasi")
 	}
 	return &services{
 		meta: a.meta, auth: a.auth, projects: a.projects, idea: a.idea,
-		knowledge: a.knowledge, architecture: a.architecture, design: a.design, uiux: a.uiux, logger: a.logger,
+		knowledge: a.knowledge, architecture: a.architecture, design: a.design, uiux: a.uiux,
+		debugx: a.debugx, logger: a.logger,
 	}, nil
 }
 
@@ -245,6 +251,13 @@ func (a *App) protectedDesign(op string, fn func(ctx context.Context, svc *desig
 func (a *App) protectedUiUx(op string, fn func(ctx context.Context, svc *uiux.Service) error) error {
 	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
 		return fn(ctx, s.uiux)
+	})
+}
+
+// protectedDebugx menjalankan binding debug logs dengan auth guard.
+func (a *App) protectedDebugx(op string, fn func(ctx context.Context, svc *debugx.Service) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.debugx)
 	})
 }
 
@@ -1196,6 +1209,38 @@ func (a *App) UiNodeRelations(nodeID string) (res []uiux.NodeRelation, err error
 	err = a.protectedUiUx("UiNodeRelations", func(ctx context.Context, svc *uiux.Service) error {
 		var e error
 		res, e = svc.ListNodeRelations(ctx, nodeID)
+		return e
+	})
+	return res, err
+}
+
+// --- Binding Debug Logs (semua terproteksi) ---
+
+// DebugErrorsList mengembalikan log error proyek dengan filter status/severity/halaman/node.
+func (a *App) DebugErrorsList(projectID string, filter debugx.ErrorFilter) (res []debugx.DebugLog, err error) {
+	err = a.protectedDebugx("DebugErrorsList", func(ctx context.Context, svc *debugx.Service) error {
+		var e error
+		res, e = svc.ListErrors(ctx, projectID, filter)
+		return e
+	})
+	return res, err
+}
+
+// DebugErrorSave mencatat error ke debug_logs (dedupe error open identik dalam satu jam).
+func (a *App) DebugErrorSave(projectID string, input debugx.ErrorInput) (res debugx.DebugLog, err error) {
+	err = a.protectedDebugx("DebugErrorSave", func(ctx context.Context, svc *debugx.Service) error {
+		var e error
+		res, e = svc.SaveError(ctx, projectID, input)
+		return e
+	})
+	return res, err
+}
+
+// DebugErrorResolve mengubah status resolusi error lewat aksi eksplisit pengguna.
+func (a *App) DebugErrorResolve(projectID, id, status string) (res debugx.DebugLog, err error) {
+	err = a.protectedDebugx("DebugErrorResolve", func(ctx context.Context, svc *debugx.Service) error {
+		var e error
+		res, e = svc.SetResolution(ctx, projectID, id, status)
 		return e
 	})
 	return res, err

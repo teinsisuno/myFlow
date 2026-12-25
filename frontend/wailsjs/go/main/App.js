@@ -82,6 +82,18 @@ export function DashboardSummary(arg1) {
   return window['go']['main']['App']['DashboardSummary'](arg1);
 }
 
+export function DebugErrorResolve(arg1, arg2, arg3) {
+  return window['go']['main']['App']['DebugErrorResolve'](arg1, arg2, arg3);
+}
+
+export function DebugErrorSave(arg1, arg2) {
+  return window['go']['main']['App']['DebugErrorSave'](arg1, arg2);
+}
+
+export function DebugErrorsList(arg1, arg2) {
+  return window['go']['main']['App']['DebugErrorsList'](arg1, arg2);
+}
+
 export function DecisionsCompare(arg1, arg2) {
   return window['go']['main']['App']['DecisionsCompare'](arg1, arg2);
 }

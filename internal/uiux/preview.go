@@ -11,8 +11,15 @@ import (
 // Berkas ini menyusun dokumen srcdoc untuk kanvas UI/UX (PRD §7.3):
 // CSP ketat, variabel CSS dari design token proyek, HTML halaman tersimpan,
 // dan script bridge postMessage yang berperilaku sesuai mode (PREVIEW /
-// INSPECT). Iframe dirender frontend dengan sandbox="allow-scripts" tanpa
-// allow-same-origin sehingga dokumen ini tidak punya akses ke runtime Wails.
+// INSPECT). Mode DEBUG menyediakan penanda `<!--myflow-canvas-runtime-->` agar
+// frontend (lib/canvasRuntime.ts) menyuntikkan runtime error/console/highlight
+// sebagai <script> inline. Iframe dirender frontend dengan
+// sandbox="allow-scripts" tanpa allow-same-origin sehingga dokumen ini tidak
+// punya akses ke runtime Wails.
+
+// previewRuntimeMarker adalah penanda posisi runtime kanvas mode DEBUG; harus
+// sama dengan CANVAS_RUNTIME_MARKER di frontend/src/lib/canvasRuntime.ts.
+const previewRuntimeMarker = "<!--myflow-canvas-runtime-->"
 
 const previewCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'; font-src 'none'"
 
@@ -91,10 +98,10 @@ func normalizeMode(mode string) (string, error) {
 	switch m {
 	case "":
 		return ModePreview, nil
-	case ModePreview, ModeInspect:
+	case ModePreview, ModeInspect, ModeDebug:
 		return m, nil
 	default:
-		return "", errInvalidField("mode", "Mode kanvas tidak valid (preview|inspect).")
+		return "", errInvalidField("mode", "Mode kanvas tidak valid (preview|inspect|debug).")
 	}
 }
 
@@ -234,8 +241,15 @@ func buildPreviewDocument(pageHTML string, tokens []previewToken, mode string) s
 		}
 		pagePart.WriteString(sanitized[tok.start:tok.end])
 	}
-	script := "<script>\n" + bridgeScript(mode) + "\n</script>\n"
 	part := pagePart.String()
+	if mode == ModeDebug {
+		// Runtime debug/highlight disuntikkan frontend di posisi penanda ini
+		// (sebelum konten halaman agar handler error terpasang lebih awal).
+		b.WriteString(previewRuntimeMarker + "\n")
+		b.WriteString(part)
+		return b.String()
+	}
+	script := "<script>\n" + bridgeScript(mode) + "\n</script>\n"
 	if bodyClose >= 0 {
 		b.WriteString(part[:bodyClose])
 		b.WriteString(script)
