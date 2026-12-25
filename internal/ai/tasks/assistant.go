@@ -84,6 +84,7 @@ func (m *Manager) RunAssistantTask(ctx context.Context, spec TaskSpec) (*Assista
 			SupportsJSONSchema: model.SupportsJSONSchema,
 			MaxTokens:          model.MaxOutputTokens,
 			Language:           compRes.Language,
+			SessionID:          "myflow-task-" + task.ID,
 			Extra: validator.ExtraChecks{
 				DB:        m.db,
 				ProjectID: spec.ProjectID,

@@ -88,6 +88,10 @@ type ChatRequest struct {
 	JSONSchema *JSONSchemaSpec
 	// SupportsJSONSchema berasal dari konfigurasi model (ai_models).
 	SupportsJSONSchema bool
+	// SessionID adalah identitas percakapan yang stabil untuk prompt caching
+	// dan routing provider (dikirim sebagai x-opencode-session oleh provider
+	// OpenCode). Opsional; provider memakai fallback stabil bila kosong.
+	SessionID string
 }
 
 // Usage adalah pemakaian token yang dilaporkan provider.

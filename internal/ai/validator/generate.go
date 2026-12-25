@@ -24,6 +24,9 @@ type Options struct {
 	// MaxRetries: 0 = default 2; negatif = tanpa retry; dibatasi maksimal 2.
 	MaxRetries int
 	Extra      ExtraChecks
+	// SessionID diteruskan ke ChatRequest.SessionID (identitas percakapan
+	// stabil untuk provider yang mendukungnya, mis. OpenCode).
+	SessionID string
 }
 
 // GenerateResult adalah hasil upaya terstruktur. OK=false berarti tidak ada
@@ -92,6 +95,7 @@ func GenerateStructured(
 			Strict: true,
 		},
 		SupportsJSONSchema: opts.SupportsJSONSchema,
+		SessionID:          opts.SessionID,
 	}
 
 	result := &GenerateResult{Errors: []string{}}

@@ -160,6 +160,7 @@ func (r *runner) makePlan(ctx context.Context) (*planDoc, error) {
 		SupportsJSONSchema: model.SupportsJSONSchema,
 		MaxTokens:          model.MaxOutputTokens,
 		Language:           language,
+		SessionID:          "myflow-task-" + r.req.TaskID,
 	})
 	if res != nil {
 		cost := costOfUsage(model, res.Usage)

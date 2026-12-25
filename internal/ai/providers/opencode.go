@@ -2,6 +2,8 @@ package providers
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -20,6 +22,11 @@ const (
 	openCodeBaseURL = "https://opencode.ai/inference"
 
 	openCodeModelsPath = "/v1/models"
+
+	// openCodeSessionHeader membawa ID sesi percakapan yang stabil. OpenCode
+	// Console meminta header ini untuk inference (optimasi routing & prompt
+	// caching); tanpa header, permintaan ditolak HTTP 400.
+	openCodeSessionHeader = "x-opencode-session"
 
 	// Family API chat yang didukung adapter MyFlow.
 	ocFamilyChat      = "chat-completions"
@@ -94,10 +101,34 @@ type openCodeProvider struct {
 	baseURL string
 	apiKey  string
 	t       *transport
+	// fallbackSession dipakai bila ChatRequest.SessionID kosong, agar
+	// permintaan tetap membawa x-opencode-session yang stabil per instance.
+	fallbackSession string
 }
 
 func newOpenCodeProvider(id, baseURL, apiKey string, t *transport) *openCodeProvider {
-	return &openCodeProvider{id: id, baseURL: strings.TrimRight(baseURL, "/"), apiKey: apiKey, t: t}
+	return &openCodeProvider{
+		id:              id,
+		baseURL:         strings.TrimRight(baseURL, "/"),
+		apiKey:          apiKey,
+		t:               t,
+		fallbackSession: newOpenCodeSessionID(),
+	}
+}
+
+func newOpenCodeSessionID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err == nil {
+		return "myflow-" + hex.EncodeToString(b[:])
+	}
+	return "myflow-" + time.Now().UTC().Format("20060102150405.000000000")
+}
+
+func (p *openCodeProvider) sessionID(requested string) string {
+	if s := strings.TrimSpace(requested); s != "" {
+		return s
+	}
+	return p.fallbackSession
 }
 
 func (p *openCodeProvider) ID() string      { return p.id }
@@ -255,8 +286,38 @@ func (p *openCodeProvider) familyBaseURL(family string, m openCodeModel) string 
 	return openCodeBaseURL + suffix
 }
 
+// sessionRoundTripper menyisipkan header sesi pada setiap permintaan keluar
+// tanpa mengubah http.Client/transport asli milik provider.
+type sessionRoundTripper struct {
+	base  http.RoundTripper
+	key   string
+	value string
+}
+
+func (h sessionRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	if clone.Header.Get(h.key) == "" {
+		clone.Header.Set(h.key, h.value)
+	}
+	return h.base.RoundTrip(clone)
+}
+
+// withSessionHeader mengembalikan salinan transport yang mengirim header sesi
+// pada setiap permintaan.
+func withSessionHeader(t *transport, sessionID string) *transport {
+	base := t.client.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	clientCopy := *t.client
+	clientCopy.Transport = sessionRoundTripper{base: base, key: openCodeSessionHeader, value: sessionID}
+	tCopy := *t
+	tCopy.client = &clientCopy
+	return &tCopy
+}
+
 // route memetakan model → adapter family yang tepat.
-func (p *openCodeProvider) route(ctx context.Context, modelID string) (Provider, error) {
+func (p *openCodeProvider) route(ctx context.Context, modelID, requestSessionID string) (Provider, error) {
 	modelID = strings.TrimSpace(modelID)
 	if modelID == "" {
 		return nil, apperr.New(apperr.CodeAIConfig, "Model AI wajib dipilih.").WithDetail("field", "model")
@@ -292,22 +353,23 @@ func (p *openCodeProvider) route(ctx context.Context, modelID string) (Provider,
 			modelID, m.RecommendedAPI).WithDetail("model", modelID)
 	}
 	baseURL := p.familyBaseURL(family, m)
+	t := withSessionHeader(p.t, p.sessionID(requestSessionID))
 	switch family {
 	case ocFamilyChat:
-		return &openAICompat{id: p.id, kind: KindOpenCode, baseURL: baseURL, apiKey: p.apiKey, t: p.t}, nil
+		return &openAICompat{id: p.id, kind: KindOpenCode, baseURL: baseURL, apiKey: p.apiKey, t: t}, nil
 	case ocFamilyMessages:
-		return &anthropicProvider{id: p.id, baseURL: baseURL, apiKey: p.apiKey, t: p.t, bearerAuth: true}, nil
+		return &anthropicProvider{id: p.id, baseURL: baseURL, apiKey: p.apiKey, t: t, bearerAuth: true}, nil
 	case ocFamilyResponses:
-		return &responsesProvider{id: p.id, baseURL: baseURL, apiKey: p.apiKey, t: p.t}, nil
+		return &responsesProvider{id: p.id, baseURL: baseURL, apiKey: p.apiKey, t: t}, nil
 	case ocFamilyGemini:
-		return &geminiProvider{id: p.id, baseURL: baseURL, apiKey: p.apiKey, t: p.t}, nil
+		return &geminiProvider{id: p.id, baseURL: baseURL, apiKey: p.apiKey, t: t}, nil
 	default:
 		return nil, apperr.Newf(apperr.CodeAIUnsupported, "API family %q tidak didukung.", family)
 	}
 }
 
 func (p *openCodeProvider) ChatStream(ctx context.Context, req ChatRequest, emit func(Chunk) error) (*ChatResult, error) {
-	delegate, err := p.route(ctx, req.Model)
+	delegate, err := p.route(ctx, req.Model, req.SessionID)
 	if err != nil {
 		return nil, err
 	}

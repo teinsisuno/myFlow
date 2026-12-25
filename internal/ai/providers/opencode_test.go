@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -179,8 +180,8 @@ func TestOpenCodeListModelsAndCatalog(t *testing.T) {
 // kustom (suffix family) dan menguji keempat family + parameter request.
 func TestOpenCodeRoutesByModelFamily(t *testing.T) {
 	type call struct {
-		path, query, auth, xAPIKey, version, accept string
-		body                                        map[string]any
+		path, query, auth, xAPIKey, version, accept, xSession string
+		body                                                  map[string]any
 	}
 	calls := make(chan call, 8)
 	modelsHits := atomic.Int32{}
@@ -188,7 +189,8 @@ func TestOpenCodeRoutesByModelFamily(t *testing.T) {
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec := call{path: r.URL.Path, query: r.URL.RawQuery, auth: r.Header.Get("Authorization"),
-			xAPIKey: r.Header.Get("x-api-key"), version: r.Header.Get("anthropic-version"), accept: r.Header.Get("Accept")}
+			xAPIKey: r.Header.Get("x-api-key"), version: r.Header.Get("anthropic-version"), accept: r.Header.Get("Accept"),
+			xSession: r.Header.Get("x-opencode-session")}
 		_ = json.NewDecoder(r.Body).Decode(&rec.body)
 		calls <- rec
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -241,7 +243,7 @@ func TestOpenCodeRoutesByModelFamily(t *testing.T) {
 		t.Fatalf("katalog call = %+v", c)
 	}
 	c = <-calls
-	if c.path != "/custom/openai/v1/chat/completions" || c.auth != "Bearer "+testOpenCodeKey {
+	if c.path != "/custom/openai/v1/chat/completions" || c.auth != "Bearer "+testOpenCodeKey || c.xSession == "" {
 		t.Fatalf("chat-completions call = %+v", c)
 	}
 	if c.body["model"] != "kimi-k3" || c.body["stream"] != true || c.body["max_tokens"] != float64(100) {
@@ -265,8 +267,8 @@ func TestOpenCodeRoutesByModelFamily(t *testing.T) {
 		t.Fatalf("messages: %v", err)
 	}
 	c = <-calls
-	if c.path != "/custom/anthropic/v1/messages" {
-		t.Fatalf("messages path = %q", c.path)
+	if c.path != "/custom/anthropic/v1/messages" || c.xSession == "" {
+		t.Fatalf("messages path = %q x-opencode-session = %q", c.path, c.xSession)
 	}
 	if c.auth != "Bearer "+testOpenCodeKey || c.xAPIKey != "" {
 		t.Errorf("messages auth: Authorization=%q x-api-key=%q", c.auth, c.xAPIKey)
@@ -295,7 +297,7 @@ func TestOpenCodeRoutesByModelFamily(t *testing.T) {
 		t.Fatalf("responses: %v", err)
 	}
 	c = <-calls
-	if c.path != "/custom/openai/v1/responses" || c.auth != "Bearer "+testOpenCodeKey {
+	if c.path != "/custom/openai/v1/responses" || c.auth != "Bearer "+testOpenCodeKey || c.xSession == "" {
 		t.Fatalf("responses call = %+v", c)
 	}
 	if c.body["model"] != "gpt-5" || c.body["stream"] != true || c.body["max_output_tokens"] != float64(256) || c.body["temperature"] != 0.2 {
@@ -333,7 +335,7 @@ func TestOpenCodeRoutesByModelFamily(t *testing.T) {
 		t.Fatalf("gemini: %v", err)
 	}
 	c = <-calls
-	if c.path != "/custom/google/v1beta/models/gemini-4-argon:streamGenerateContent" || c.query != "alt=sse" || c.auth != "Bearer "+testOpenCodeKey {
+	if c.path != "/custom/google/v1beta/models/gemini-4-argon:streamGenerateContent" || c.query != "alt=sse" || c.auth != "Bearer "+testOpenCodeKey || c.xSession == "" {
 		t.Fatalf("gemini call = %+v", c)
 	}
 	contents, _ := c.body["contents"].([]any)
@@ -374,6 +376,62 @@ func TestOpenCodeRoutesByModelFamily(t *testing.T) {
 	for _, id := range []string{"text-embedding-3-small", "jev-1.13", "gpt-live-1"} {
 		_, _, err = collect(t, p, ChatRequest{Model: id, Messages: []Message{{Role: "user", Content: "x"}}})
 		requireCode(t, err, apperr.CodeAIUnsupported)
+	}
+}
+
+// TestOpenCodeSendsStableSessionHeader memastikan setiap permintaan inference
+// OpenCode membawa x-opencode-session: memakai SessionID dari ChatRequest bila
+// ada, atau ID fallback stabil per provider bila tidak diisi.
+func TestOpenCodeSendsStableSessionHeader(t *testing.T) {
+	resetOpenCodeCatalogCache()
+	var mu sync.Mutex
+	var got []string
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, openCodeModelsJSON(srv.URL))
+		case "/openai/v1/chat/completions":
+			mu.Lock()
+			got = append(got, r.Header.Get("x-opencode-session"))
+			mu.Unlock()
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	p, err := New(Config{ID: "oc", Kind: KindOpenCode, BaseURL: srv.URL, APIKey: testOpenCodeKey, Timeout: 3 * time.Second, RetryBaseDelay: time.Millisecond})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	msgs := []Message{{Role: "user", Content: "Halo"}}
+	if _, _, err := collect(t, p, ChatRequest{Model: "kimi-k3", SessionID: "percakapan-42", Messages: msgs}); err != nil {
+		t.Fatalf("ChatStream dengan SessionID: %v", err)
+	}
+	if _, _, err := collect(t, p, ChatRequest{Model: "kimi-k3", Messages: msgs}); err != nil {
+		t.Fatalf("ChatStream tanpa SessionID #1: %v", err)
+	}
+	if _, _, err := collect(t, p, ChatRequest{Model: "kimi-k3", Messages: msgs}); err != nil {
+		t.Fatalf("ChatStream tanpa SessionID #2: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 3 {
+		t.Fatalf("jumlah request inference = %d, want 3", len(got))
+	}
+	if got[0] != "percakapan-42" {
+		t.Errorf("x-opencode-session = %q, want %q", got[0], "percakapan-42")
+	}
+	if got[1] == "" {
+		t.Error("x-opencode-session fallback kosong")
+	}
+	if got[1] != got[2] {
+		t.Errorf("fallback session tidak stabil: %q vs %q", got[1], got[2])
 	}
 }
 

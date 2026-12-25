@@ -99,6 +99,9 @@ func (m *Manager) RunAssistantChat(ctx context.Context, spec TaskSpec, onDelta f
 			System:    system,
 			Messages:  []providers.Message{{Role: "user", Content: prompt}},
 			MaxTokens: model.MaxOutputTokens,
+			// Percakapan arsitektur satu proyek berbagi sesi stabil agar
+			// routing/prompt caching provider (mis. OpenCode) optimal.
+			SessionID: "myflow-chat-" + spec.ProjectID,
 		}, streamEmit)
 		if err != nil {
 			streamErr = apperr.From(err)
