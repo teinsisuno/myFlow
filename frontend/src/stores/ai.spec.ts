@@ -241,3 +241,50 @@ describe('useAiStore', () => {
     expect(store.testResults).toEqual({})
   })
 })
+
+describe('useAiStore test result lifecycle', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    vi.mocked(AIProvidersList).mockResolvedValue([])
+    vi.mocked(AIModelsList).mockResolvedValue([])
+  })
+
+  it('menghapus hasil test lama saat provider diubah/di-clear dan mencatat error binding', async () => {
+    const p1 = provider('p1', 'OpenAI')
+    vi.mocked(AIProvidersList).mockResolvedValue([p1])
+    vi.mocked(AIProviderTest).mockResolvedValue({
+      ok: true,
+      code: '',
+      message: 'Koneksi berhasil.',
+      latencyMs: 10,
+      testedAt: '2026-01-01T00:00:00Z',
+    } as unknown as ai.TestResult)
+    const store = useAiStore()
+    await store.testProvider('p1')
+    expect(store.testResults.p1?.ok).toBe(true)
+
+    vi.mocked(AIProviderUpdate).mockResolvedValue(p1)
+    await store.updateProvider('p1', {
+      kind: 'openai',
+      name: 'OpenAI',
+      baseUrl: 'https://contoh',
+      apiKey: '',
+      clearKey: false,
+      extra: {},
+    })
+    expect(store.testResults.p1).toBeUndefined()
+
+    await store.testProvider('p1')
+    vi.mocked(AIProviderClearKey).mockResolvedValue(p1)
+    await store.clearProviderKey('p1')
+    expect(store.testResults.p1).toBeUndefined()
+
+    vi.mocked(AIProviderTest).mockRejectedValueOnce(
+      JSON.stringify({ code: 'MF-AI-404', message: 'Provider AI tidak ditemukan.' }),
+    )
+    await expect(store.testProvider('p1')).rejects.toBeTruthy()
+    expect(store.testErrors.p1).toContain('tidak ditemukan')
+    expect(store.testingId).toBeNull()
+  })
+})

@@ -474,7 +474,9 @@ func (t *transport) attempt(
 		}
 		var re *requestError
 		if errors.As(err, &re) {
-			return re.retryAfter, re
+			// Error setelah status 2xx/stream dimulai tidak boleh di-retry:
+			// delta parsial mungkin sudah terkirim ke pemanggil.
+			return re.retryAfter, midStreamError(re)
 		}
 		// Error dari emit pemanggil: hormati tanpa retry.
 		return 0, err

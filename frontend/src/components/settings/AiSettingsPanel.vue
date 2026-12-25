@@ -174,6 +174,14 @@ async function submitProvider() {
 }
 
 // --- Provider actions ---
+async function runProviderTest(providerId: string) {
+  try {
+    await store.testProvider(providerId)
+  } catch {
+    // Pesan error binding sudah dicatat store.testErrors dan ditampilkan di kartu provider.
+  }
+}
+
 const remoteOpenId = ref<string | null>(null)
 
 async function toggleRemoteModels(provider: ai.Provider) {
@@ -503,7 +511,7 @@ onMounted(() => {
                   data-action="ai-test-provider"
                   class="inline-flex items-center gap-1 rounded-md border border-mf-border px-2.5 py-1 text-[12px] font-medium text-mf-text transition-colors hover:bg-mf-app disabled:opacity-60"
                   :disabled="store.testingId !== null"
-                  @click="store.testProvider(provider.id).catch(() => undefined)"
+                  @click="runProviderTest(provider.id)"
                 >
                   <i
                     class="bx text-sm"
@@ -576,6 +584,9 @@ onMounted(() => {
               </span>
             </div>
             <p v-else class="mt-3 text-[12px] text-mf-muted">{{ t('settings.ai.healthNever') }}</p>
+            <p v-if="store.testErrors[provider.id]" role="alert" class="mt-2 text-[12px] text-mf-danger">
+              {{ store.testErrors[provider.id] }}
+            </p>
 
             <div
               v-if="remoteOpenId === provider.id"

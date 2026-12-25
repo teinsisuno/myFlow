@@ -48,6 +48,7 @@ export const useAiStore = defineStore('ai', () => {
 
   const testingId = ref<string | null>(null)
   const testResults = ref<Record<string, ai.TestResult>>({})
+  const testErrors = ref<Record<string, string>>({})
   const remoteModels = ref<Record<string, ai.ProviderModel[]>>({})
   const remoteModelsLoading = ref<Record<string, boolean>>({})
   const remoteModelsError = ref<Record<string, string>>({})
@@ -99,6 +100,8 @@ export const useAiStore = defineStore('ai', () => {
 
   async function updateProvider(id: string, input: ProviderFormInput): Promise<ai.Provider> {
     const updated = await call(AIProviderUpdate, id, input as unknown as ai.ProviderInput)
+    delete testResults.value[id]
+    delete testErrors.value[id]
     await Promise.all([reloadProviders(), reloadModels()])
     return updated
   }
@@ -106,6 +109,7 @@ export const useAiStore = defineStore('ai', () => {
   async function deleteProvider(id: string): Promise<void> {
     await call(AIProviderDelete, id)
     delete testResults.value[id]
+    delete testErrors.value[id]
     delete remoteModels.value[id]
     delete remoteModelsError.value[id]
     await Promise.all([reloadProviders(), reloadModels()])
@@ -113,6 +117,8 @@ export const useAiStore = defineStore('ai', () => {
 
   async function clearProviderKey(id: string): Promise<ai.Provider> {
     const updated = await call(AIProviderClearKey, id)
+    delete testResults.value[id]
+    delete testErrors.value[id]
     await reloadProviders()
     return updated
   }
@@ -123,8 +129,14 @@ export const useAiStore = defineStore('ai', () => {
     try {
       const result = await call(AIProviderTest, id)
       testResults.value = { ...testResults.value, [id]: result }
+      const remainingErrors = { ...testErrors.value }
+      delete remainingErrors[id]
+      testErrors.value = remainingErrors
       await reloadProviders()
       return result
+    } catch (e) {
+      testErrors.value = { ...testErrors.value, [id]: toApiError(e).message }
+      throw e
     } finally {
       if (testingId.value === id) {
         testingId.value = previous && previous !== id ? previous : null
@@ -184,6 +196,7 @@ export const useAiStore = defineStore('ai', () => {
     error.value = null
     testingId.value = null
     testResults.value = {}
+    testErrors.value = {}
     remoteModels.value = {}
     remoteModelsLoading.value = {}
     remoteModelsError.value = {}
@@ -197,6 +210,7 @@ export const useAiStore = defineStore('ai', () => {
     error,
     testingId,
     testResults,
+    testErrors,
     remoteModels,
     remoteModelsLoading,
     remoteModelsError,

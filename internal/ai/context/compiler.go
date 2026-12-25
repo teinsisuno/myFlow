@@ -244,13 +244,17 @@ type unit struct {
 }
 
 func (g *gathered) baseContext(maxTokens int) Context {
+	var architecture *Architecture
+	if len(g.lockedDecisions) > 0 {
+		architecture = &Architecture{Locked: true, Decisions: cloneSlice(g.lockedDecisions)}
+	}
 	c := Context{
 		ContextVersion:     ContextVersion,
 		Language:           g.language,
 		Project:            g.project,
 		Task:               g.task,
 		Selection:          cloneSelection(g.selection),
-		Architecture:       cloneArchitecture(g.architecture),
+		Architecture:       architecture,
 		Constraints:        cloneStrings(g.constraints),
 		AcceptanceCriteria: cloneSlice(g.acceptanceCriteria),
 		ValidationRules:    cloneSlice(g.validationRules),
@@ -269,6 +273,23 @@ func (g *gathered) baseContext(maxTokens int) Context {
 
 func (g *gathered) units() []unit {
 	var us []unit
+	if len(g.approvedDecisions) > 0 {
+		approved := cloneSlice(g.approvedDecisions)
+		us = append(us, unit{
+			section: "architecture",
+			item:    "approved_decisions",
+			apply: func(c *Context) {
+				if c.Architecture == nil {
+					c.Architecture = &Architecture{Locked: false, Decisions: cloneSlice(approved)}
+					return
+				}
+				merged := make([]DecisionRef, 0, len(c.Architecture.Decisions)+len(approved))
+				merged = append(merged, cloneSlice(c.Architecture.Decisions)...)
+				merged = append(merged, cloneSlice(approved)...)
+				c.Architecture = &Architecture{Locked: c.Architecture.Locked, Decisions: merged}
+			},
+		})
+	}
 	if len(g.requirements) > 0 {
 		reqs := cloneSlice(g.requirements)
 		us = append(us, unit{

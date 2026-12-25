@@ -378,7 +378,8 @@ func (s *Service) CreateProvider(ctx context.Context, input ProviderInput) (Prov
 // UpdateProvider mengubah provider. APIKey kosong mempertahankan key lama;
 // ClearKey menghapus key tersimpan; APIKey baru mengganti blob terenkripsi.
 func (s *Service) UpdateProvider(ctx context.Context, id string, input ProviderInput) (Provider, error) {
-	if _, err := s.getProvider(ctx, id); err != nil {
+	existing, err := s.getProvider(ctx, id)
+	if err != nil {
 		return Provider{}, err
 	}
 	if strings.TrimSpace(input.APIKey) != "" && input.ClearKey {
@@ -430,7 +431,18 @@ func (s *Service) UpdateProvider(ctx context.Context, id string, input ProviderI
 	if err != nil {
 		return Provider{}, db.MapError(err)
 	}
-	details := map[string]any{"kind": clean.Kind, "name": clean.Name, "keyChanged": hasKeyChange != -1}
+	resetHealth := clean.Kind != existing.Kind || clean.BaseURL != existing.BaseURL || hasKeyChange != -1
+	if resetHealth {
+		// Konfigurasi koneksi/kredensial berubah: hasil test lama tidak berlaku.
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE ai_providers SET health_json = '{}', last_tested_at = NULL WHERE id = ?`, id); err != nil {
+			return Provider{}, db.MapError(err)
+		}
+	}
+	details := map[string]any{
+		"kind": clean.Kind, "name": clean.Name,
+		"keyChanged": hasKeyChange != -1, "healthReset": resetHealth,
+	}
 	if hasKeyChange == 0 {
 		details["keyCleared"] = true
 	}
@@ -445,12 +457,32 @@ func (s *Service) UpdateProvider(ctx context.Context, id string, input ProviderI
 	return s.getProvider(ctx, id)
 }
 
-// DeleteProvider menghapus provider (model ikut terhapus via cascade).
+// DeleteProvider menghapus provider (model ikut terhapus via cascade) dan
+// membersihkan referensi model default proyek yang menunjuk model provider ini.
 func (s *Service) DeleteProvider(ctx context.Context, id string) error {
 	existing, err := s.getProvider(ctx, id)
 	if err != nil {
 		return err
 	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM ai_models WHERE provider_id = ?`, id)
+	if err != nil {
+		return db.MapError(err)
+	}
+	var modelIDs []string
+	for rows.Next() {
+		var mid string
+		if err := rows.Scan(&mid); err != nil {
+			rows.Close()
+			return db.MapError(err)
+		}
+		modelIDs = append(modelIDs, mid)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return db.MapError(err)
+	}
+	rows.Close()
+
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return db.MapError(err)
@@ -458,6 +490,14 @@ func (s *Service) DeleteProvider(ctx context.Context, id string) error {
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `DELETE FROM ai_providers WHERE id = ?`, id); err != nil {
 		return db.MapError(err)
+	}
+	for _, mid := range modelIDs {
+		encoded, _ := json.Marshal(mid)
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM project_settings WHERE key = ? AND value_json = ?`,
+			SettingDefaultModelID, string(encoded)); err != nil {
+			return db.MapError(err)
+		}
 	}
 	if err := audit.Log(ctx, tx, audit.Entry{
 		Action: actionProviderDelete, EntityType: "ai_provider", EntityID: id,
@@ -483,7 +523,8 @@ func (s *Service) ClearProviderKey(ctx context.Context, id string) (Provider, er
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE ai_providers SET api_key_enc = NULL, has_key = 0, updated_at = ? WHERE id = ?`,
+		UPDATE ai_providers SET api_key_enc = NULL, has_key = 0, health_json = '{}',
+		       last_tested_at = NULL, updated_at = ? WHERE id = ?`,
 		db.NowUTC(), id); err != nil {
 		return Provider{}, db.MapError(err)
 	}

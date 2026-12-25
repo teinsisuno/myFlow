@@ -76,6 +76,20 @@ func TestValidateSchemaAndMalformedJSON(t *testing.T) {
 		t.Fatalf("JSON rusak harus invalid: %+v", res)
 	}
 
+	// Data tambahan setelah objek JSON valid (termasuk teks non-JSON) ditolak.
+	for _, raw := range []string{
+		`{"title":"T","description":"D","kind":"functional"} tambahan`,
+		`{"title":"T","description":"D","kind":"functional"}{"x":1}`,
+	} {
+		res, err = Validate(ctx, "requirement_draft", raw, ExtraChecks{})
+		if err != nil {
+			t.Fatalf("trailing data harus Valid=false, bukan error: %v", err)
+		}
+		if res.Valid {
+			t.Errorf("data setelah JSON harus ditolak: %s", raw)
+		}
+	}
+
 	// Schema asing → error.
 	if _, err := Validate(ctx, "tidak_ada", `{}`, ExtraChecks{}); err == nil {
 		t.Fatal("schema asing harus error")
@@ -138,6 +152,14 @@ func TestValidateDecisionLockedConstraint(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(res.Errors, " "), "locked") {
 		t.Errorf("errors harus menyebut locked: %v", res.Errors)
+	}
+
+	// ClearKey-style slice kosong non-nil tidak boleh mematikan pemeriksaan DB.
+	res, _ = Validate(ctx, "decision_extraction", lockedEdit, ExtraChecks{
+		DB: d, ProjectID: projectID, LockedDecisionIDs: []string{},
+	})
+	if res.Valid {
+		t.Fatal("LockedDecisionIDs kosong non-nil tidak boleh meloloskan edit keputusan locked")
 	}
 
 	// Update target draft boleh.
@@ -241,6 +263,14 @@ func TestValidateUIPageGenerationNodeKeys(t *testing.T) {
 		fmt.Sprintf(`{"page_id":"page-1","html":%q,"removed_node_keys":["produk-input-nama-01"]}`, dropOne), extra)
 	if !res.Valid {
 		t.Fatalf("hapus eksplisit harus valid: %v", res.Errors)
+	}
+
+	// PageNodeKeys kosong non-nil tidak boleh mematikan pemeriksaan DB.
+	res, _ = Validate(ctx, "ui_page_generation", fmt.Sprintf(`{"page_id":"page-1","html":%q}`, dropOne), ExtraChecks{
+		DB: d, ProjectID: projectID, PageNodeKeys: []string{},
+	})
+	if res.Valid {
+		t.Fatal("PageNodeKeys kosong non-nil tidak boleh meloloskan ID node hilang")
 	}
 
 	// Format salah.
@@ -476,6 +506,23 @@ func TestGenerateStructuredRetriesInvalidThenSucceeds(t *testing.T) {
 	content, _ := last["content"].(string)
 	if last["role"] != "user" || !strings.Contains(content, "tidak valid") {
 		t.Errorf("pesan perbaikan = %+v", last)
+	}
+}
+
+func TestGenerateStructuredRejectsTrailingCommentaryAndRetries(t *testing.T) {
+	m, p, _ := newMock(t,
+		`{"title":"Login","description":"Masuk","kind":"functional"} catatan tambahan`,
+		`{"title":"Login","description":"Masuk","kind":"functional"}`,
+	)
+	res, err := GenerateStructured(context.Background(), p, "m-test", "Buat requirement", "requirement_draft", Options{})
+	if err != nil {
+		t.Fatalf("GenerateStructured: %v", err)
+	}
+	if !res.OK || res.Attempts != 2 {
+		t.Fatalf("output dengan teks setelah JSON harus di-retry lalu valid: %+v", res)
+	}
+	if m.hits != 2 {
+		t.Errorf("hits = %d, want 2", m.hits)
 	}
 }
 

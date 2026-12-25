@@ -580,3 +580,97 @@ func TestEmitErrorStopsStream(t *testing.T) {
 }
 
 var _ = io.Discard
+
+type timeoutNetErr struct{}
+
+func (timeoutNetErr) Error() string   { return "i/o timeout" }
+func (timeoutNetErr) Timeout() bool   { return true }
+func (timeoutNetErr) Temporary() bool { return true }
+
+type flakyBody struct {
+	sent bool
+}
+
+func (b *flakyBody) Read(p []byte) (int, error) {
+	if !b.sent {
+		b.sent = true
+		data := []byte("data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n")
+		n := copy(p, data)
+		return n, nil
+	}
+	return 0, timeoutNetErr{}
+}
+
+func (b *flakyBody) Close() error { return nil }
+
+type scriptedTransport struct {
+	calls atomic.Int32
+}
+
+func (s *scriptedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	n := s.calls.Add(1)
+	var body io.ReadCloser
+	if n == 1 {
+		body = &flakyBody{}
+	} else {
+		body = io.NopCloser(strings.NewReader(
+			"data: {\"choices\":[{\"delta\":{\"content\":\"b\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+		))
+	}
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+		Body:       body,
+		Request:    req,
+	}, nil
+}
+
+func TestNoRetryAfterStreamStarted(t *testing.T) {
+	tr := &scriptedTransport{}
+	cfg := testConfig("openai_compatible", "http://mock.invalid", "k")
+	cfg.HTTPClient = &http.Client{Transport: tr}
+	p, err := New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	res, chunks, err := collect(t, p, ChatRequest{Model: "m", Messages: []Message{{Role: "user", Content: "x"}}})
+	requireCode(t, err, apperr.CodeAITimeout)
+	if res != nil {
+		t.Errorf("hasil tidak boleh dikembalikan saat stream gagal: %+v", res)
+	}
+	if tr.calls.Load() != 1 {
+		t.Errorf("koneksi di-retry setelah delta terkirim: calls=%d, want 1 (duplikat delta)", tr.calls.Load())
+	}
+	if len(chunks) > 1 {
+		t.Errorf("delta terkirim ulang: %+v", chunks)
+	}
+}
+
+func TestTimeoutBeforeResponseIsRetried(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(200 * time.Millisecond):
+			}
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	cfg := testConfig("openai_compatible", srv.URL, "k")
+	cfg.Timeout = 40 * time.Millisecond
+	p, err := New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	res, _, err := collect(t, p, ChatRequest{Model: "m", Messages: []Message{{Role: "user", Content: "x"}}})
+	if err != nil {
+		t.Fatalf("ChatStream: %v", err)
+	}
+	if res.Text != "ok" || hits.Load() != 2 {
+		t.Fatalf("Text=%q hits=%d, want ok/2", res.Text, hits.Load())
+	}
+}

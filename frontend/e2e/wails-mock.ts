@@ -3886,6 +3886,9 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
         if (aiProviders.some((p) => p.id !== id && p.kind === clean.kind && p.name === clean.name)) {
           fail('MF-VAL-400', 'Provider dengan jenis dan nama yang sama sudah ada.', { field: 'name' })
         }
+        const beforeKind = provider.kind
+        const beforeBaseUrl = provider.baseUrl
+        const beforeHasKey = provider.hasKey
         provider.kind = clean.kind
         provider.name = clean.name
         provider.baseUrl = clean.baseUrl
@@ -3894,6 +3897,14 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
           provider.hasKey = true
         } else if (clean.clearKey) {
           provider.hasKey = false
+        }
+        if (
+          provider.kind !== beforeKind ||
+          provider.baseUrl !== beforeBaseUrl ||
+          provider.hasKey !== beforeHasKey
+        ) {
+          provider.health = blankHealth()
+          provider.lastTestedAt = ''
         }
         provider.updatedAt = nowIso()
         persist()
@@ -3915,6 +3926,8 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
         const provider = aiProviders.find((p) => p.id === id)
         if (!provider) fail('MF-DB-404', 'Provider AI tidak ditemukan.')
         provider.hasKey = false
+        provider.health = blankHealth()
+        provider.lastTestedAt = ''
         provider.updatedAt = nowIso()
         persist()
         return publicAiProvider(provider)

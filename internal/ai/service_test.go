@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -466,5 +467,101 @@ func TestProviderKeyEncryptedWithDPAPIOnWindows(t *testing.T) {
 	}
 	if string(plain) != "sk-dpapi-test" {
 		t.Errorf("plain = %q", plain)
+	}
+}
+
+func TestProviderChangeResetsHealthAndDeleteClearsProjectDefault(t *testing.T) {
+	svc, d := newTestService(t)
+	ctx := context.Background()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"data":[{"id":"m-1"}]}`)
+	}))
+	defer srv.Close()
+
+	prov, err := svc.CreateProvider(ctx, ProviderInput{
+		Kind: "openai_compatible", Name: "Mock", BaseURL: srv.URL, APIKey: "sk-1",
+	})
+	if err != nil {
+		t.Fatalf("CreateProvider: %v", err)
+	}
+	if res, err := svc.TestProvider(ctx, prov.ID); err != nil || !res.OK {
+		t.Fatalf("TestProvider: %+v, %v", res, err)
+	}
+	var healthRaw string
+	var lastTested sql.NullString
+	_ = d.QueryRowContext(ctx, `SELECT health_json, last_tested_at FROM ai_providers WHERE id = ?`, prov.ID).Scan(&healthRaw, &lastTested)
+	if !strings.Contains(healthRaw, `"ok":true`) || !lastTested.Valid {
+		t.Fatalf("health awal = %s, last=%v", healthRaw, lastTested)
+	}
+
+	// Rename saja tidak mereset hasil test.
+	renamed, err := svc.UpdateProvider(ctx, prov.ID, ProviderInput{
+		Kind: "openai_compatible", Name: "Mock Baru", BaseURL: srv.URL,
+	})
+	if err != nil || !renamed.Health.OK || renamed.LastTestedAt == "" {
+		t.Fatalf("rename tidak boleh mereset health: %+v, %v", renamed, err)
+	}
+
+	// Ganti base URL mereset health & last_tested_at.
+	updated, err := svc.UpdateProvider(ctx, prov.ID, ProviderInput{
+		Kind: "openai_compatible", Name: "Mock Baru", BaseURL: srv.URL + "/v2",
+	})
+	if err != nil {
+		t.Fatalf("UpdateProvider base URL: %v", err)
+	}
+	if updated.Health.OK || updated.LastTestedAt != "" {
+		t.Errorf("health harus reset setelah base URL berubah: %+v", updated)
+	}
+	_ = d.QueryRowContext(ctx, `SELECT health_json, last_tested_at FROM ai_providers WHERE id = ?`, prov.ID).Scan(&healthRaw, &lastTested)
+	if healthRaw != "{}" || lastTested.Valid {
+		t.Errorf("DB health setelah update = %s, last=%v; want {}, NULL", healthRaw, lastTested)
+	}
+
+	// Test ulang lalu ClearKey juga mereset health.
+	// Ganti kembali base URL ke server mock yang valid.
+	if _, err := svc.UpdateProvider(ctx, prov.ID, ProviderInput{
+		Kind: "openai_compatible", Name: "Mock Baru", BaseURL: srv.URL,
+	}); err != nil {
+		t.Fatalf("UpdateProvider restore URL: %v", err)
+	}
+	if res, err := svc.TestProvider(ctx, prov.ID); err != nil || !res.OK {
+		t.Fatalf("TestProvider ulang: %+v, %v", res, err)
+	}
+	cleared, err := svc.ClearProviderKey(ctx, prov.ID)
+	if err != nil {
+		t.Fatalf("ClearProviderKey: %v", err)
+	}
+	if cleared.Health.OK || cleared.LastTestedAt != "" {
+		t.Errorf("health harus reset setelah ClearKey: %+v", cleared)
+	}
+
+	// Default model proyek yang menunjuk model provider ikut dibersihkan saat provider dihapus.
+	m, err := svc.CreateModel(ctx, ModelInput{ProviderID: prov.ID, ModelID: "m-1"})
+	if err != nil {
+		t.Fatalf("CreateModel: %v", err)
+	}
+	now := db.NowUTC()
+	if _, err := d.ExecContext(ctx,
+		`INSERT INTO projects(id, name, description, status, created_at, updated_at) VALUES (?, ?, '', 'active', ?, ?)`,
+		"proj-del", "Proyek Del", now, now); err != nil {
+		t.Fatalf("insert project: %v", err)
+	}
+	if err := svc.SetProjectDefaultModel(ctx, "proj-del", m.ID); err != nil {
+		t.Fatalf("SetProjectDefaultModel: %v", err)
+	}
+	if err := svc.DeleteProvider(ctx, prov.ID); err != nil {
+		t.Fatalf("DeleteProvider: %v", err)
+	}
+	var n int
+	if err := d.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM project_settings WHERE project_id = ? AND key = ?`, "proj-del", SettingDefaultModelID).Scan(&n); err != nil {
+		t.Fatalf("query project_settings: %v", err)
+	}
+	if n != 0 {
+		t.Errorf("project_settings default model tersisa setelah DeleteProvider: %d", n)
+	}
+	if def, err := svc.GetProjectDefaultModel(ctx, "proj-del"); err != nil || def != nil {
+		t.Errorf("default model setelah provider dihapus = %+v, %v; want nil", def, err)
 	}
 }

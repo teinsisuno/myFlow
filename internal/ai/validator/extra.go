@@ -81,14 +81,12 @@ func (c *checkContext) tokenExists(tokenKey string) (bool, error) {
 }
 
 func (c *checkContext) loadLockedDecisions() error {
-	if c.extra.LockedDecisionIDs != nil {
-		c.locked = map[string]bool{}
-		for _, id := range c.extra.LockedDecisionIDs {
-			c.locked[strings.TrimSpace(id)] = true
-		}
-		return nil
-	}
 	c.locked = map[string]bool{}
+	for _, id := range c.extra.LockedDecisionIDs {
+		if id = strings.TrimSpace(id); id != "" {
+			c.locked[id] = true
+		}
+	}
 	if !c.dbReady() {
 		return nil
 	}
@@ -255,13 +253,21 @@ func stringSet(values []string) map[string]bool {
 }
 
 func (c *checkContext) pageNodeKeys(pageID string) ([]string, error) {
-	if c.extra.PageNodeKeys != nil {
-		out := make([]string, 0, len(c.extra.PageNodeKeys))
-		out = append(out, c.extra.PageNodeKeys...)
-		return out, nil
+	seen := map[string]bool{}
+	var keys []string
+	add := func(k string) {
+		k = strings.TrimSpace(k)
+		if k == "" || seen[k] {
+			return
+		}
+		seen[k] = true
+		keys = append(keys, k)
+	}
+	for _, k := range c.extra.PageNodeKeys {
+		add(k)
 	}
 	if !c.dbReady() || pageID == "" {
-		return nil, nil
+		return keys, nil
 	}
 	rows, err := c.d.QueryContext(c.ctx,
 		`SELECT node_key FROM ui_nodes WHERE project_id = ? AND page_id = ? ORDER BY node_key ASC`,
@@ -270,13 +276,12 @@ func (c *checkContext) pageNodeKeys(pageID string) ([]string, error) {
 		return nil, db.MapError(err)
 	}
 	defer rows.Close()
-	var keys []string
 	for rows.Next() {
 		var k string
 		if err := rows.Scan(&k); err != nil {
 			return nil, db.MapError(err)
 		}
-		keys = append(keys, k)
+		add(k)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, db.MapError(err)

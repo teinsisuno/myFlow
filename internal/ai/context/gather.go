@@ -24,7 +24,8 @@ type gathered struct {
 	selection          *Selection
 	idea               *IdeaRef
 	requirements       []RequirementRef
-	architecture       *Architecture
+	lockedDecisions    []DecisionRef
+	approvedDecisions  []DecisionRef
 	designSystem       *DesignSystem
 	uiSpecs            []UISpecification
 	bindings           []BindingRef
@@ -225,7 +226,8 @@ func (c *Compiler) gatherUISpecs(ctx stdctx.Context, g *gathered) error {
 		relRows, err := c.db.QueryContext(ctx, `
 			SELECT r.id, r.from_node_id, r.to_node_id, r.relation
 			FROM ui_node_relationships r
-			JOIN ui_nodes n ON n.id = r.from_node_id
+			JOIN ui_nodes n ON n.id = r.from_node_id AND n.project_id = r.project_id
+			JOIN ui_nodes tn ON tn.id = r.to_node_id AND tn.project_id = r.project_id
 			WHERE r.project_id = ? AND n.page_id = ?
 			ORDER BY r.id ASC`, projectID, pageID)
 		if err != nil {
@@ -268,7 +270,7 @@ func (c *Compiler) appendNodeInteractionsAndStates(ctx stdctx.Context, projectID
 		rows, err = c.db.QueryContext(ctx, `
 			SELECT i.id, i.node_id, i.event, i.effect_type, COALESCE(i.target, ''), COALESCE(i.spec_json, '{}')
 			FROM ui_interactions i
-			JOIN ui_nodes n ON n.id = i.node_id
+			JOIN ui_nodes n ON n.id = i.node_id AND n.project_id = i.project_id
 			WHERE i.project_id = ? AND n.page_id = ? ORDER BY i.id ASC`, projectID, pageID)
 	} else {
 		rows, err = c.db.QueryContext(ctx, `
@@ -300,7 +302,7 @@ func (c *Compiler) appendNodeInteractionsAndStates(ctx stdctx.Context, projectID
 		rows, err = c.db.QueryContext(ctx, `
 			SELECT s.id, s.node_id, s.state, COALESCE(s.spec_json, '{}')
 			FROM ui_states s
-			JOIN ui_nodes n ON n.id = s.node_id
+			JOIN ui_nodes n ON n.id = s.node_id AND n.project_id = s.project_id
 			WHERE s.project_id = ? AND n.page_id = ? ORDER BY s.id ASC`, projectID, pageID)
 	} else {
 		rows, err = c.db.QueryContext(ctx, `
@@ -342,7 +344,6 @@ func (c *Compiler) gatherDecisions(ctx stdctx.Context, g *gathered) error {
 	}
 	defer rows.Close()
 	var decisions []DecisionRef
-	anyLocked := false
 	for rows.Next() {
 		var d DecisionRef
 		var altsRaw string
@@ -354,9 +355,6 @@ func (c *Compiler) gatherDecisions(ctx stdctx.Context, g *gathered) error {
 			d.Alternatives = alts
 		}
 		d.Locked = d.Status == "locked"
-		if d.Locked {
-			anyLocked = true
-		}
 		decisions = append(decisions, d)
 	}
 	if err := rows.Err(); err != nil {
@@ -366,7 +364,13 @@ func (c *Compiler) gatherDecisions(ctx stdctx.Context, g *gathered) error {
 		g.unknowns = append(g.unknowns, "architecture: belum ada keputusan arsitektur approved/locked.")
 		return nil
 	}
-	g.architecture = &Architecture{Locked: anyLocked, Decisions: decisions}
+	for _, d := range decisions {
+		if d.Locked {
+			g.lockedDecisions = append(g.lockedDecisions, d)
+		} else {
+			g.approvedDecisions = append(g.approvedDecisions, d)
+		}
+	}
 	return nil
 }
 
@@ -558,26 +562,26 @@ func (c *Compiler) gatherBindings(ctx stdctx.Context, g *gathered) error {
 	)
 	if related {
 		rows, err = c.db.QueryContext(ctx, `
-			SELECT b.id, b.node_id, COALESCE(n.node_key, ''), COALESCE(b.endpoint_id, ''),
+			SELECT b.id, b.node_id, COALESCE(n.node_key, ''), COALESCE(e.id, ''),
 			       COALESCE(e.method, ''), COALESCE(e.route, ''), b.status,
 			       COALESCE(b.request_schema_json, '{}'), COALESCE(b.response_schema_json, '{}'),
 			       COALESCE(b.db_mapping_json, '{}'), COALESCE(b.validation_json, '[]'),
 			       COALESCE(b.error_handling_json, '{}')
 			FROM backend_bindings b
-			JOIN ui_nodes n ON n.id = b.node_id
-			LEFT JOIN api_endpoints e ON e.id = b.endpoint_id
+			JOIN ui_nodes n ON n.id = b.node_id AND n.project_id = b.project_id
+			LEFT JOIN api_endpoints e ON e.id = b.endpoint_id AND e.project_id = b.project_id
 			WHERE b.project_id = ? AND (n.page_id = ? OR b.node_id = ?)
 			ORDER BY b.id ASC`, g.project.ID, pageID, nodeID)
 	} else {
 		rows, err = c.db.QueryContext(ctx, `
-			SELECT b.id, b.node_id, COALESCE(n.node_key, ''), COALESCE(b.endpoint_id, ''),
+			SELECT b.id, b.node_id, COALESCE(n.node_key, ''), COALESCE(e.id, ''),
 			       COALESCE(e.method, ''), COALESCE(e.route, ''), b.status,
 			       COALESCE(b.request_schema_json, '{}'), COALESCE(b.response_schema_json, '{}'),
 			       COALESCE(b.db_mapping_json, '{}'), COALESCE(b.validation_json, '[]'),
 			       COALESCE(b.error_handling_json, '{}')
 			FROM backend_bindings b
-			LEFT JOIN ui_nodes n ON n.id = b.node_id
-			LEFT JOIN api_endpoints e ON e.id = b.endpoint_id
+			LEFT JOIN ui_nodes n ON n.id = b.node_id AND n.project_id = b.project_id
+			LEFT JOIN api_endpoints e ON e.id = b.endpoint_id AND e.project_id = b.project_id
 			WHERE b.project_id = ?
 			ORDER BY b.id ASC`, g.project.ID)
 	}
@@ -751,6 +755,11 @@ func (c *Compiler) gatherSourceFiles(ctx stdctx.Context, g *gathered) error {
 		maxFiles = maxSourceFiles
 	}
 	usedTotal := 0
+	resolvedFolder, rerr := filepath.EvalSymlinks(folder)
+	if rerr != nil {
+		g.unknowns = append(g.unknowns, "source_context: folder workspace tidak dapat diresolusi.")
+		return nil
+	}
 
 	for _, rel := range relPaths {
 		cleaned, safe := safeRelPath(rel)
@@ -785,7 +794,25 @@ func (c *Compiler) gatherSourceFiles(ctx stdctx.Context, g *gathered) error {
 			g.unknowns = append(g.unknowns, "source_context: file dilewati (bukan file biasa): "+rel)
 			continue
 		}
-		f, oerr := os.Open(full)
+		// Resolusi symlink/junction pada komponen induk juga: target akhir wajib
+		// berada di dalam folder workspace yang sudah diresolusi.
+		resolvedFull, evalErr := filepath.EvalSymlinks(full)
+		if evalErr != nil {
+			g.unknowns = append(g.unknowns, "source_context: path file di luar folder workspace diabaikan (tidak dapat diresolusi): "+rel)
+			continue
+		}
+		relToRoot, relErr := filepath.Rel(resolvedFolder, resolvedFull)
+		if relErr != nil || relToRoot == "." || relToRoot == ".." ||
+			strings.HasPrefix(relToRoot, ".."+string(filepath.Separator)) || filepath.IsAbs(relToRoot) {
+			g.unknowns = append(g.unknowns, "source_context: path file di luar folder workspace diabaikan: "+rel)
+			continue
+		}
+		targetInfo, statErr := os.Stat(resolvedFull)
+		if statErr != nil || !targetInfo.Mode().IsRegular() {
+			g.unknowns = append(g.unknowns, "source_context: file dilewati (bukan file biasa): "+rel)
+			continue
+		}
+		f, oerr := os.Open(resolvedFull)
 		if oerr != nil {
 			g.unknowns = append(g.unknowns, "source_context: file tidak dapat dibaca: "+rel)
 			continue

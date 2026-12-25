@@ -105,6 +105,8 @@ test('AI providers: tambah provider → test koneksi → model → default proye
   await clearDialog.locator('[data-action="ai-confirm-action"]').click()
   await expect(clearDialog).toBeHidden()
   await expect(renamedRow).toContainText('Tanpa API key')
+  await expect(renamedRow).toContainText('Belum diuji')
+  await expect(renamedRow).not.toContainText('Koneksi berhasil')
 
   // Reload: konfigurasi & default model bertahan.
   await page.reload()

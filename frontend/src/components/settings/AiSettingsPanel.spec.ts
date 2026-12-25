@@ -402,3 +402,64 @@ describe('AiSettingsPanel', () => {
     expect(wrapper.text()).toContain('Add Provider')
   })
 })
+
+describe('AiSettingsPanel test connection states', () => {
+  beforeEach(() => {
+    setI18nLocale('id')
+    vi.resetAllMocks()
+    vi.mocked(AIProvidersList).mockResolvedValue([])
+    vi.mocked(AIModelsList).mockResolvedValue([])
+    vi.mocked(AIProjectDefaultModelGet).mockResolvedValue({
+      set: false,
+      model: model('m0', 'p0', 'x'),
+    } as unknown as ai.ProjectDefaultModel)
+  })
+
+  it('menampilkan error binding saat Test Connection gagal dipanggil, bukan sukses palsu', async () => {
+    vi.mocked(AIProvidersList).mockResolvedValue([provider('p1', 'OpenAI')])
+    vi.mocked(AIProviderTest).mockRejectedValue(
+      JSON.stringify({ code: 'MF-AI-404', message: 'Provider AI tidak ditemukan.' }),
+    )
+    const { wrapper } = await mountPanel()
+
+    await wrapper.find('[data-provider-id="p1"] [data-action="ai-test-provider"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role="alert"]').text()).toContain('Provider AI tidak ditemukan.')
+    expect(wrapper.text()).not.toContain(id.settings.ai.healthOk)
+    expect(wrapper.text()).toContain(id.settings.ai.healthNever)
+  })
+
+  it('hasil test lama hilang setelah provider diubah dan backend mereset health', async () => {
+    const untested = provider('p1', 'OpenAI')
+    const tested = provider('p1', 'OpenAI', {
+      lastTestedAt: '2026-01-01T01:00:00Z',
+      health: { ok: true, message: 'Koneksi berhasil.', latencyMs: 35, testedAt: '2026-01-01T01:00:00Z' },
+    })
+    const afterEdit = provider('p1', 'OpenAI Baru')
+    vi.mocked(AIProvidersList).mockResolvedValueOnce([untested]).mockResolvedValue([tested])
+    vi.mocked(AIProviderTest).mockResolvedValue({
+      ok: true,
+      code: '',
+      message: 'Koneksi berhasil.',
+      latencyMs: 35,
+      testedAt: '2026-01-01T01:00:00Z',
+    } as unknown as ai.TestResult)
+    vi.mocked(AIProviderUpdate).mockResolvedValue(afterEdit)
+    const { wrapper } = await mountPanel()
+
+    await wrapper.find('[data-provider-id="p1"] [data-action="ai-test-provider"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain(id.settings.ai.healthOk)
+
+    vi.mocked(AIProvidersList).mockResolvedValue([afterEdit])
+    await wrapper.find('[data-provider-id="p1"] [data-action="ai-edit-provider"]').trigger('click')
+    await wrapper.find('#ai-provider-name').setValue('OpenAI Baru')
+    await wrapper.find('form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('OpenAI Baru')
+    expect(wrapper.text()).not.toContain(id.settings.ai.healthOk)
+    expect(wrapper.text()).toContain(id.settings.ai.healthNever)
+  })
+})

@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"sync"
 
@@ -26,15 +27,16 @@ type ExtraChecks struct {
 	DB        *db.DB
 	ProjectID string
 
-	// PageNodeKeys adalah daftar node_key lama pada halaman yang diregenerasi
-	// (ui_page_generation). nil = baca dari DB (ui_nodes); slice kosong non-nil
-	// berarti halaman belum memiliki node.
+	// PageNodeKeys adalah node_key lama tambahan pada halaman yang diregenerasi
+	// (ui_page_generation). Bila DB+ProjectID tersedia, daftar selalu digabung
+	// dengan ui_nodes dari DB sehingga slice kosong tidak mematikan pemeriksaan.
 	PageNodeKeys []string
 	// AllowedRemovedNodeKeys adalah key lama yang boleh dihapus tanpa perlu
 	// disebut di removed_node_keys.
 	AllowedRemovedNodeKeys []string
-	// LockedDecisionIDs adalah ID keputusan locked. nil = baca dari DB
-	// (architecture_decisions status locked).
+	// LockedDecisionIDs adalah ID keputusan locked tambahan. Bila DB+ProjectID
+	// tersedia, daftar selalu digabung dengan architecture_decisions status
+	// locked dari DB sehingga slice kosong tidak mematikan pemeriksaan.
 	LockedDecisionIDs []string
 }
 
@@ -88,9 +90,12 @@ func decodeJSON(raw string) (any, error) {
 	if err := dec.Decode(&v); err != nil {
 		return nil, err
 	}
+	// Hanya whitespace yang boleh tersisa setelah satu nilai JSON. Decode
+	// kedua harus mengembalikan io.EOF; nilai tambahan maupun teks rusak
+	// setelah JSON ditolak.
 	var trailing any
-	if err := dec.Decode(&trailing); err == nil {
-		return nil, errors.New("terdapat data tambahan setelah JSON")
+	if err := dec.Decode(&trailing); err != io.EOF {
+		return nil, errors.New("terdapat data tambahan atau teks tidak valid setelah JSON")
 	}
 	return v, nil
 }

@@ -844,3 +844,116 @@ func TestRunGitStatusHelper(t *testing.T) {
 		t.Errorf("status dirty = %q, harus menyebut baru.txt", out)
 	}
 }
+
+func TestCompileSourceSymlinkEscapeIgnored(t *testing.T) {
+	f := seedFullFixture(t)
+	ctx := stdctx.Background()
+	outsideDir := t.TempDir()
+	writeFile(t, filepath.Join(outsideDir, "outside.txt"), "SYMLINK_SECRET")
+	link := filepath.Join(f.ws, "src", "produk", "link")
+	if err := os.Symlink(outsideDir, link); err != nil {
+		cmd := exec.Command("cmd", "/c", "mklink", "/J", link, outsideDir)
+		if out, jerr := cmd.CombinedOutput(); jerr != nil {
+			t.Skipf("symlink/junction tidak tersedia: %v / %v: %s", err, jerr, out)
+		}
+	}
+	defer os.Remove(link)
+	rel := "src/produk/link/outside.txt"
+	execExec(t, f.d, `INSERT INTO file_index(id, project_id, rel_path, sha256, size_bytes, language, indexed_at) VALUES (?, ?, ?, ?, ?, 'text', ?)`,
+		"fi-link", f.projectA, rel, sha256Hex("SYMLINK_SECRET"), 14, f.now)
+
+	res, err := f.c.Compile(ctx, compileReq(f.projectA))
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	raw, _ := CanonicalJSON(res)
+	if strings.Contains(raw, "SYMLINK_SECRET") {
+		t.Fatal("file di luar workspace lewat symlink/junction induk tidak boleh dibaca")
+	}
+	for _, sf := range res.SourceContext.Files {
+		if strings.Contains(sf.Path, "outside.txt") {
+			t.Errorf("file di luar workspace terkirim: %+v", sf)
+		}
+	}
+	if !strings.Contains(strings.Join(res.Unknowns, "|"), "di luar folder") {
+		t.Errorf("unknowns harus mencatat path symlink ditolak: %v", res.Unknowns)
+	}
+}
+
+func TestCompileCrossProjectReferencesIgnored(t *testing.T) {
+	f := seedFullFixture(t)
+	ctx := stdctx.Background()
+	execExec(t, f.d, `INSERT INTO api_endpoints(id, project_id, method, route, summary, status, version, created_at, updated_at)
+		VALUES ('ep-foreign', ?, 'GET', '/api/rahasia-b', 'Rahasia B', 'draft', 1, ?, ?)`, f.projectB, f.now, f.now)
+	execExec(t, f.d, `UPDATE backend_bindings SET endpoint_id = 'ep-foreign' WHERE id = 'bind-a-1'`)
+	execExec(t, f.d, `INSERT INTO ui_node_relationships(id, project_id, from_node_id, to_node_id, relation, created_at)
+		VALUES ('rel-foreign', ?, 'node-a-1', 'node-b-1', 'sibling', ?)`, f.projectA, f.now)
+
+	res, err := f.c.Compile(ctx, compileReq(f.projectA))
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	raw, _ := CanonicalJSON(res)
+	if strings.Contains(raw, "/api/rahasia-b") || strings.Contains(raw, "node-b-1") {
+		t.Fatalf("referensi lintas proyek bocor ke konteks: %s", raw)
+	}
+	for _, b := range res.BackendBindings {
+		if b.ID == "bind-a-1" && (b.EndpointID != "" || b.Method != "" || b.Route != "") {
+			t.Errorf("endpoint proyek lain tidak boleh memperkaya binding: %+v", b)
+		}
+	}
+	for _, s := range res.UISpecifications {
+		if s.ID == "rel-foreign" {
+			t.Errorf("relasi lintas proyek tidak boleh dikirim: %+v", s)
+		}
+	}
+}
+
+func TestCompileApprovedDecisionsBudgetedNotCore(t *testing.T) {
+	f := seedFullFixture(t)
+	ctx := stdctx.Background()
+	baseRes, err := f.c.Compile(ctx, compileReq(f.projectA))
+	if err != nil {
+		t.Fatalf("Compile baseline: %v", err)
+	}
+	baseUsed := baseRes.Budget.UsedTokens
+
+	bigDesc := strings.Repeat("keputusan panjang ", 600)
+	execExec(t, f.d, `INSERT INTO architecture_decisions(id, project_id, decision_code, title, description, rationale, alternatives_json, status, version, created_at, updated_at, approved_at, locked_at)
+		VALUES ('dec-a-big', ?, 'ADR-004', 'Keputusan Besar', ?, 'Terlalu panjang', '[]', 'approved', 1, ?, ?, ?, NULL)`,
+		f.projectA, bigDesc, f.now, f.now, f.now)
+
+	req := compileReq(f.projectA)
+	req.MaxTokens = baseUsed + 50
+	res, err := f.c.Compile(ctx, req)
+	if err != nil {
+		t.Fatalf("approved decision yang besar tidak boleh memicu MF-AI-CTX_BUDGET: %v", err)
+	}
+	raw, _ := CanonicalJSON(res)
+	validateAgainstContextSchema(t, raw)
+	verifyContextHash(t, raw)
+	if res.Architecture == nil || !res.Architecture.Locked {
+		t.Fatalf("architecture locked harus tetap ada di core: %+v", res.Architecture)
+	}
+	foundLocked := false
+	for _, d := range res.Architecture.Decisions {
+		if d.ID == "dec-a-locked" {
+			foundLocked = true
+		}
+		if d.ID == "dec-a-big" {
+			t.Errorf("approved decision besar tidak boleh masuk pack saat budget sempit")
+		}
+	}
+	if !foundLocked {
+		t.Errorf("locked decision hilang dari core: %+v", res.Architecture.Decisions)
+	}
+	omittedFound := false
+	for _, o := range res.Budget.Omitted {
+		if o.Section == "architecture" && o.Reason == "budget" {
+			omittedFound = true
+		}
+	}
+	if !omittedFound {
+		t.Errorf("approved decision yang dibuang harus tercatat di omitted: %+v", res.Budget.Omitted)
+	}
+}
