@@ -18,6 +18,26 @@ export function AcceptanceCriteriaUpdate(arg1, arg2, arg3) {
   return window['go']['main']['App']['AcceptanceCriteriaUpdate'](arg1, arg2, arg3);
 }
 
+export function ApiEndpointsCreate(arg1, arg2) {
+  return window['go']['main']['App']['ApiEndpointsCreate'](arg1, arg2);
+}
+
+export function ApiEndpointsDelete(arg1, arg2) {
+  return window['go']['main']['App']['ApiEndpointsDelete'](arg1, arg2);
+}
+
+export function ApiEndpointsList(arg1) {
+  return window['go']['main']['App']['ApiEndpointsList'](arg1);
+}
+
+export function ApiEndpointsUnlock(arg1, arg2) {
+  return window['go']['main']['App']['ApiEndpointsUnlock'](arg1, arg2);
+}
+
+export function ApiEndpointsUpdate(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ApiEndpointsUpdate'](arg1, arg2, arg3);
+}
+
 export function ArchitectureDiagramCreate(arg1, arg2) {
   return window['go']['main']['App']['ArchitectureDiagramCreate'](arg1, arg2);
 }
@@ -78,8 +98,44 @@ export function AuthStatus() {
   return window['go']['main']['App']['AuthStatus']();
 }
 
+export function BackendBindingGet(arg1, arg2) {
+  return window['go']['main']['App']['BackendBindingGet'](arg1, arg2);
+}
+
+export function BackendBindingsCreate(arg1, arg2) {
+  return window['go']['main']['App']['BackendBindingsCreate'](arg1, arg2);
+}
+
+export function BackendBindingsDelete(arg1, arg2) {
+  return window['go']['main']['App']['BackendBindingsDelete'](arg1, arg2);
+}
+
+export function BackendBindingsList(arg1, arg2) {
+  return window['go']['main']['App']['BackendBindingsList'](arg1, arg2);
+}
+
+export function BackendBindingsUnlock(arg1, arg2) {
+  return window['go']['main']['App']['BackendBindingsUnlock'](arg1, arg2);
+}
+
+export function BackendBindingsUpdate(arg1, arg2, arg3) {
+  return window['go']['main']['App']['BackendBindingsUpdate'](arg1, arg2, arg3);
+}
+
 export function DashboardSummary(arg1) {
   return window['go']['main']['App']['DashboardSummary'](arg1);
+}
+
+export function DatabaseSchemaDelete(arg1, arg2) {
+  return window['go']['main']['App']['DatabaseSchemaDelete'](arg1, arg2);
+}
+
+export function DatabaseSchemaList(arg1) {
+  return window['go']['main']['App']['DatabaseSchemaList'](arg1);
+}
+
+export function DatabaseSchemaSave(arg1, arg2) {
+  return window['go']['main']['App']['DatabaseSchemaSave'](arg1, arg2);
 }
 
 export function DebugErrorResolve(arg1, arg2, arg3) {
@@ -178,6 +234,14 @@ export function DesignTokensUpdate(arg1, arg2, arg3) {
   return window['go']['main']['App']['DesignTokensUpdate'](arg1, arg2, arg3);
 }
 
+export function EndpointMockOutcome(arg1, arg2) {
+  return window['go']['main']['App']['EndpointMockOutcome'](arg1, arg2);
+}
+
+export function EndpointTest(arg1, arg2) {
+  return window['go']['main']['App']['EndpointTest'](arg1, arg2);
+}
+
 export function FileIndexRefresh(arg1) {
   return window['go']['main']['App']['FileIndexRefresh'](arg1);
 }
@@ -212,6 +276,14 @@ export function KnowledgeReindex(arg1) {
 
 export function KnowledgeSearch(arg1, arg2, arg3) {
   return window['go']['main']['App']['KnowledgeSearch'](arg1, arg2, arg3);
+}
+
+export function ProjectAllowlistGet(arg1) {
+  return window['go']['main']['App']['ProjectAllowlistGet'](arg1);
+}
+
+export function ProjectAllowlistUpdate(arg1, arg2) {
+  return window['go']['main']['App']['ProjectAllowlistUpdate'](arg1, arg2);
 }
 
 export function ProjectArchive(arg1) {
@@ -296,6 +368,18 @@ export function RequirementsSetStatus(arg1, arg2, arg3) {
 
 export function RequirementsUpdate(arg1, arg2, arg3) {
   return window['go']['main']['App']['RequirementsUpdate'](arg1, arg2, arg3);
+}
+
+export function ResponseSchemasDelete(arg1, arg2) {
+  return window['go']['main']['App']['ResponseSchemasDelete'](arg1, arg2);
+}
+
+export function ResponseSchemasList(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ResponseSchemasList'](arg1, arg2, arg3);
+}
+
+export function ResponseSchemasSave(arg1, arg2) {
+  return window['go']['main']['App']['ResponseSchemasSave'](arg1, arg2);
 }
 
 export function SetSetting(arg1, arg2) {
@@ -388,4 +472,16 @@ export function UserStoriesList(arg1) {
 
 export function UserStoriesUpdate(arg1, arg2, arg3) {
   return window['go']['main']['App']['UserStoriesUpdate'](arg1, arg2, arg3);
+}
+
+export function ValidationRulesDelete(arg1, arg2) {
+  return window['go']['main']['App']['ValidationRulesDelete'](arg1, arg2);
+}
+
+export function ValidationRulesList(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ValidationRulesList'](arg1, arg2, arg3);
+}
+
+export function ValidationRulesSave(arg1, arg2) {
+  return window['go']['main']['App']['ValidationRulesSave'](arg1, arg2);
 }

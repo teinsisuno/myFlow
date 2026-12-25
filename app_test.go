@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"myflow/internal/apperr"
 	"myflow/internal/architecture"
 	"myflow/internal/auth"
+	"myflow/internal/backend"
 	"myflow/internal/debugx"
 	"myflow/internal/design"
 	"myflow/internal/idea"
@@ -1271,6 +1274,253 @@ func TestDebugBindingsFlow(t *testing.T) {
 	}
 	if _, err := app.DebugErrorsList(pID, debugx.ErrorFilter{}); err == nil {
 		t.Fatal("DebugErrorsList harus ditolak setelah logout")
+	} else {
+		requireCode(t, err, apperr.CodeAuthUnauthorized)
+	}
+}
+
+func TestBackendBindingsRequireAuth(t *testing.T) {
+	app := newTestApp(t)
+
+	calls := []struct {
+		name string
+		call func() error
+	}{
+		{"ApiEndpointsList", func() error { _, err := app.ApiEndpointsList("p"); return err }},
+		{"ApiEndpointsCreate", func() error { _, err := app.ApiEndpointsCreate("p", backend.EndpointInput{}); return err }},
+		{"ApiEndpointsUpdate", func() error {
+			_, err := app.ApiEndpointsUpdate("p", "id", backend.EndpointInput{})
+			return err
+		}},
+		{"ApiEndpointsDelete", func() error { return app.ApiEndpointsDelete("p", "id") }},
+		{"ApiEndpointsUnlock", func() error { _, err := app.ApiEndpointsUnlock("p", "id"); return err }},
+		{"BackendBindingsList", func() error { _, err := app.BackendBindingsList("p", ""); return err }},
+		{"BackendBindingsCreate", func() error { _, err := app.BackendBindingsCreate("p", backend.BindingInput{}); return err }},
+		{"BackendBindingsUpdate", func() error {
+			_, err := app.BackendBindingsUpdate("p", "id", backend.BindingInput{})
+			return err
+		}},
+		{"BackendBindingsDelete", func() error { return app.BackendBindingsDelete("p", "id") }},
+		{"BackendBindingsUnlock", func() error { _, err := app.BackendBindingsUnlock("p", "id"); return err }},
+		{"BackendBindingGet", func() error { _, err := app.BackendBindingGet("p", "id"); return err }},
+		{"DatabaseSchemaList", func() error { _, err := app.DatabaseSchemaList("p"); return err }},
+		{"DatabaseSchemaSave", func() error { _, err := app.DatabaseSchemaSave("p", backend.SchemaInput{}); return err }},
+		{"DatabaseSchemaDelete", func() error { return app.DatabaseSchemaDelete("p", "id") }},
+		{"ValidationRulesList", func() error { _, err := app.ValidationRulesList("p", "", ""); return err }},
+		{"ValidationRulesSave", func() error { _, err := app.ValidationRulesSave("p", backend.RuleInput{}); return err }},
+		{"ValidationRulesDelete", func() error { return app.ValidationRulesDelete("p", "id") }},
+		{"ResponseSchemasList", func() error { _, err := app.ResponseSchemasList("p", "", ""); return err }},
+		{"ResponseSchemasSave", func() error {
+			_, err := app.ResponseSchemasSave("p", backend.ResponseSchemaInput{})
+			return err
+		}},
+		{"ResponseSchemasDelete", func() error { return app.ResponseSchemasDelete("p", "id") }},
+		{"EndpointTest", func() error { _, err := app.EndpointTest("p", backend.TestRequest{}); return err }},
+		{"EndpointMockOutcome", func() error { _, err := app.EndpointMockOutcome("id", "success"); return err }},
+		{"ProjectAllowlistGet", func() error { _, err := app.ProjectAllowlistGet("p"); return err }},
+		{"ProjectAllowlistUpdate", func() error { _, err := app.ProjectAllowlistUpdate("p", nil); return err }},
+	}
+	for _, c := range calls {
+		if err := c.call(); err == nil {
+			t.Errorf("%s harus ditolak sebelum login", c.name)
+		} else {
+			requireCode(t, err, apperr.CodeAuthUnauthorized)
+		}
+	}
+}
+
+func TestBackendBindingsFlow(t *testing.T) {
+	app := newTestApp(t)
+	if _, err := app.AuthSetup("tengku", "rahasia-kuat-123"); err != nil {
+		t.Fatalf("AuthSetup: %v", err)
+	}
+	created, err := app.ProjectCreate(projects.ProjectInput{Name: "Toko Online"})
+	if err != nil {
+		t.Fatalf("ProjectCreate: %v", err)
+	}
+	pID := created.Project.ID
+	page, err := app.UiPagesCreate(pID, uiux.PageInput{Name: "Produk", Route: "/produk"})
+	if err != nil {
+		t.Fatalf("UiPagesCreate: %v", err)
+	}
+	if _, err := app.UiPageSave(pID, page.ID,
+		`<main data-myflow-id="produk-main-01"><button data-myflow-id="produk-btn-simpan-01">Simpan</button></main>`, "", nil); err != nil {
+		t.Fatalf("UiPageSave: %v", err)
+	}
+	detail, err := app.UiPageGet(pID, page.ID)
+	if err != nil {
+		t.Fatalf("UiPageGet: %v", err)
+	}
+	node := envNodeByKey(t, detail, "produk-btn-simpan-01")
+
+	// Skema database.
+	if list, err := app.DatabaseSchemaList(pID); err != nil || len(list) != 0 {
+		t.Fatalf("DatabaseSchemaList awal = %+v, %v", list, err)
+	}
+	schema, err := app.DatabaseSchemaSave(pID, backend.SchemaInput{
+		TableName: "products", Description: "Katalog",
+		Columns: []backend.ColumnInput{
+			{Name: "id", DataType: "INTEGER", Nullable: false, Locked: true},
+			{Name: "name", DataType: "TEXT", Nullable: false},
+			{Name: "price", DataType: "NUMERIC", Nullable: true},
+		},
+	})
+	if err != nil || len(schema.Columns) != 3 {
+		t.Fatalf("DatabaseSchemaSave = %+v, %v", schema, err)
+	}
+
+	// Endpoint + lock/unlock.
+	ep, err := app.ApiEndpointsCreate(pID, backend.EndpointInput{Method: "POST", Route: "/api/v1/products", Summary: "Buat produk"})
+	if err != nil || ep.Status != "draft" || ep.Version != 1 {
+		t.Fatalf("ApiEndpointsCreate = %+v, %v", ep, err)
+	}
+	lockedEp, err := app.ApiEndpointsUpdate(pID, ep.ID, backend.EndpointInput{
+		Method: "POST", Route: "/api/v1/products", Summary: "Buat produk", Status: "locked",
+	})
+	if err != nil || lockedEp.Status != "locked" || lockedEp.Version != 2 {
+		t.Fatalf("ApiEndpointsUpdate lock = %+v, %v", lockedEp, err)
+	}
+	if err := app.ApiEndpointsDelete(pID, ep.ID); err == nil {
+		t.Fatal("delete endpoint locked harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodeValInvalid)
+	}
+	unlockedEp, err := app.ApiEndpointsUnlock(pID, ep.ID)
+	if err != nil || unlockedEp.Status != "draft" {
+		t.Fatalf("ApiEndpointsUnlock = %+v, %v", unlockedEp, err)
+	}
+
+	// Binding backend.
+	binding, err := app.BackendBindingsCreate(pID, backend.BindingInput{
+		NodeID:             node.ID,
+		EndpointID:         ep.ID,
+		RequestSchemaJSON:  `{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}`,
+		ResponseSchemaJSON: `{"type":"object","properties":{"id":{"type":"integer"},"name":{"type":"string"}}}`,
+		DBMappingJSON: `{"table":"products","columns":[` +
+			`{"name":"id","type":"INTEGER","nullable":false,"locked":true},` +
+			`{"name":"name","type":"TEXT","nullable":false},` +
+			`{"name":"price","type":"NUMERIC","nullable":true}]}`,
+		ErrorHandlingJSON: `{"errorStatus":422,"message":"Validasi gagal","body":{"errors":["name wajib"]}}`,
+	})
+	if err != nil || binding.NodeKey != "produk-btn-simpan-01" || binding.Version != 1 || binding.Status != "draft" {
+		t.Fatalf("BackendBindingsCreate = %+v, %v", binding, err)
+	}
+	if list, err := app.BackendBindingsList(pID, node.ID); err != nil || len(list) != 1 {
+		t.Fatalf("BackendBindingsList = %+v, %v", list, err)
+	}
+	if got, err := app.BackendBindingGet(pID, binding.ID); err != nil || got.Binding.ID != binding.ID {
+		t.Fatalf("BackendBindingGet = %+v, %v", got, err)
+	}
+
+	// Aturan validasi & response schema.
+	rule, err := app.ValidationRulesSave(pID, backend.RuleInput{BindingID: binding.ID, Field: "name", Rule: "required", Message: "Nama wajib"})
+	if err != nil || rule.ID == "" {
+		t.Fatalf("ValidationRulesSave = %+v, %v", rule, err)
+	}
+	if rules, err := app.ValidationRulesList(pID, binding.ID, ""); err != nil || len(rules) != 1 {
+		t.Fatalf("ValidationRulesList = %+v, %v", rules, err)
+	}
+	if err := app.ValidationRulesDelete(pID, rule.ID); err != nil {
+		t.Fatalf("ValidationRulesDelete: %v", err)
+	}
+	rs, err := app.ResponseSchemasSave(pID, backend.ResponseSchemaInput{BindingID: binding.ID, Name: "ProdukDetail", SchemaJSON: `{"type":"object"}`})
+	if err != nil || rs.ID == "" {
+		t.Fatalf("ResponseSchemasSave = %+v, %v", rs, err)
+	}
+	if list, err := app.ResponseSchemasList(pID, binding.ID, ""); err != nil || len(list) != 1 {
+		t.Fatalf("ResponseSchemasList = %+v, %v", list, err)
+	}
+	if err := app.ResponseSchemasDelete(pID, rs.ID); err != nil {
+		t.Fatalf("ResponseSchemasDelete: %v", err)
+	}
+
+	// Lock binding → update/delete ditolak; unlock eksplisit.
+	lockPayload := backend.BindingInput{
+		NodeID: node.ID, EndpointID: ep.ID, Status: "locked",
+		ResponseSchemaJSON: `{"type":"object","properties":{"id":{"type":"integer"}}}`,
+		ErrorHandlingJSON:  `{"errorStatus":422,"message":"Validasi gagal","body":{"errors":["name wajib"]}}`,
+	}
+	lockedBinding, err := app.BackendBindingsUpdate(pID, binding.ID, lockPayload)
+	if err != nil || lockedBinding.Status != "locked" || lockedBinding.Version != 2 {
+		t.Fatalf("BackendBindingsUpdate lock = %+v, %v", lockedBinding, err)
+	}
+	if _, err := app.BackendBindingsUpdate(pID, binding.ID, backend.BindingInput{NodeID: node.ID}); err == nil {
+		t.Fatal("update binding locked harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodeValInvalid)
+	}
+	if err := app.BackendBindingsDelete(pID, binding.ID); err == nil {
+		t.Fatal("delete binding locked harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodeValInvalid)
+	}
+	if _, err := app.BackendBindingsUnlock(pID, binding.ID); err != nil {
+		t.Fatalf("BackendBindingsUnlock: %v", err)
+	}
+
+	// Mock outcome (tanpa jaringan, berlabel mock).
+	mockOK, err := app.EndpointMockOutcome(binding.ID, "success")
+	if err != nil || !mockOK.Mock || mockOK.Status != 200 || !strings.Contains(mockOK.Body, `"id":0`) {
+		t.Fatalf("EndpointMockOutcome success = %+v, %v", mockOK, err)
+	}
+	mockErr, err := app.EndpointMockOutcome(binding.ID, "error")
+	if err != nil || !mockErr.Mock || mockErr.Status != 422 || !strings.Contains(mockErr.Body, "name wajib") {
+		t.Fatalf("EndpointMockOutcome error = %+v, %v", mockErr, err)
+	}
+
+	// Allowlist & endpoint tester ke httptest lokal.
+	if allow, err := app.ProjectAllowlistGet(pID); err != nil || len(allow) != 2 {
+		t.Fatalf("ProjectAllowlistGet default = %v, %v", allow, err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/products" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":1,"name":"Produk"}`))
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"gagal"}`))
+	}))
+	defer server.Close()
+	if _, err := app.ProjectAllowlistUpdate(pID, []string{server.URL}); err != nil {
+		t.Fatalf("ProjectAllowlistUpdate: %v", err)
+	}
+	tested, err := app.EndpointTest(pID, backend.TestRequest{
+		Method: "POST", URL: server.URL + "/api/v1/products", Body: `{"name":"Produk"}`, BindingID: binding.ID,
+	})
+	if err != nil || tested.Status != http.StatusCreated || tested.Mock || !strings.Contains(tested.Body, `"id":1`) {
+		t.Fatalf("EndpointTest sukses = %+v, %v", tested, err)
+	}
+	failed, err := app.EndpointTest(pID, backend.TestRequest{Method: "GET", URL: server.URL + "/gagal", BindingID: binding.ID})
+	if err != nil || failed.Status != http.StatusInternalServerError {
+		t.Fatalf("EndpointTest 500 = %+v, %v", failed, err)
+	}
+	logs, err := app.DebugErrorsList(pID, debugx.ErrorFilter{Severity: "error"})
+	if err != nil || len(logs) != 1 || logs[0].Source != "api" || logs[0].NodeKey != "produk-btn-simpan-01" {
+		t.Fatalf("debug log tester api = %+v, %v", logs, err)
+	}
+
+	// Bersihkan: binding draft dihapus, skema & endpoint dapat dihapus.
+	if err := app.BackendBindingsDelete(pID, binding.ID); err != nil {
+		t.Fatalf("BackendBindingsDelete: %v", err)
+	}
+	if err := app.DatabaseSchemaDelete(pID, schema.ID); err != nil {
+		t.Fatalf("DatabaseSchemaDelete: %v", err)
+	}
+	if err := app.ApiEndpointsDelete(pID, ep.ID); err != nil {
+		t.Fatalf("ApiEndpointsDelete: %v", err)
+	}
+	if list, err := app.ApiEndpointsList(pID); err != nil || len(list) != 0 {
+		t.Fatalf("ApiEndpointsList akhir = %+v, %v", list, err)
+	}
+
+	// Setelah logout, binding ditolak.
+	if err := app.AuthLogout(); err != nil {
+		t.Fatalf("AuthLogout: %v", err)
+	}
+	if _, err := app.ApiEndpointsList(pID); err == nil {
+		t.Fatal("ApiEndpointsList harus ditolak setelah logout")
 	} else {
 		requireCode(t, err, apperr.CodeAuthUnauthorized)
 	}

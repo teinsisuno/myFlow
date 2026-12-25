@@ -341,6 +341,452 @@ export namespace auth {
 
 }
 
+export namespace backend {
+	
+	export class Binding {
+	    id: string;
+	    projectId: string;
+	    nodeId: string;
+	    nodeKey: string;
+	    nodeTag: string;
+	    nodeLabel: string;
+	    pageId: string;
+	    pageName: string;
+	    endpointId: string;
+	    endpointMethod: string;
+	    endpointRoute: string;
+	    endpointStatus: string;
+	    requestSchemaJson: string;
+	    responseSchemaJson: string;
+	    dbMappingJson: string;
+	    validationJson: string;
+	    errorHandlingJson: string;
+	    status: string;
+	    version: number;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Binding(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.nodeId = source["nodeId"];
+	        this.nodeKey = source["nodeKey"];
+	        this.nodeTag = source["nodeTag"];
+	        this.nodeLabel = source["nodeLabel"];
+	        this.pageId = source["pageId"];
+	        this.pageName = source["pageName"];
+	        this.endpointId = source["endpointId"];
+	        this.endpointMethod = source["endpointMethod"];
+	        this.endpointRoute = source["endpointRoute"];
+	        this.endpointStatus = source["endpointStatus"];
+	        this.requestSchemaJson = source["requestSchemaJson"];
+	        this.responseSchemaJson = source["responseSchemaJson"];
+	        this.dbMappingJson = source["dbMappingJson"];
+	        this.validationJson = source["validationJson"];
+	        this.errorHandlingJson = source["errorHandlingJson"];
+	        this.status = source["status"];
+	        this.version = source["version"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class ResponseSchema {
+	    id: string;
+	    projectId: string;
+	    endpointId: string;
+	    bindingId: string;
+	    name: string;
+	    schemaJson: string;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ResponseSchema(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.endpointId = source["endpointId"];
+	        this.bindingId = source["bindingId"];
+	        this.name = source["name"];
+	        this.schemaJson = source["schemaJson"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class ValidationRule {
+	    id: string;
+	    projectId: string;
+	    bindingId: string;
+	    endpointId: string;
+	    field: string;
+	    rule: string;
+	    value: string;
+	    message: string;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ValidationRule(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.bindingId = source["bindingId"];
+	        this.endpointId = source["endpointId"];
+	        this.field = source["field"];
+	        this.rule = source["rule"];
+	        this.value = source["value"];
+	        this.message = source["message"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class BindingDetail {
+	    binding: Binding;
+	    validationRules: ValidationRule[];
+	    responseSchemas: ResponseSchema[];
+	
+	    static createFrom(source: any = {}) {
+	        return new BindingDetail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.binding = this.convertValues(source["binding"], Binding);
+	        this.validationRules = this.convertValues(source["validationRules"], ValidationRule);
+	        this.responseSchemas = this.convertValues(source["responseSchemas"], ResponseSchema);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class BindingInput {
+	    nodeId: string;
+	    endpointId: string;
+	    requestSchemaJson: string;
+	    responseSchemaJson: string;
+	    dbMappingJson: string;
+	    validationJson: string;
+	    errorHandlingJson: string;
+	    status: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new BindingInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.nodeId = source["nodeId"];
+	        this.endpointId = source["endpointId"];
+	        this.requestSchemaJson = source["requestSchemaJson"];
+	        this.responseSchemaJson = source["responseSchemaJson"];
+	        this.dbMappingJson = source["dbMappingJson"];
+	        this.validationJson = source["validationJson"];
+	        this.errorHandlingJson = source["errorHandlingJson"];
+	        this.status = source["status"];
+	    }
+	}
+	export class Column {
+	    id: string;
+	    projectId: string;
+	    schemaId: string;
+	    name: string;
+	    dataType: string;
+	    nullable: boolean;
+	    locked: boolean;
+	    notes: string;
+	    position: number;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Column(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.schemaId = source["schemaId"];
+	        this.name = source["name"];
+	        this.dataType = source["dataType"];
+	        this.nullable = source["nullable"];
+	        this.locked = source["locked"];
+	        this.notes = source["notes"];
+	        this.position = source["position"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class ColumnInput {
+	    name: string;
+	    dataType: string;
+	    nullable: boolean;
+	    locked: boolean;
+	    notes: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ColumnInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.dataType = source["dataType"];
+	        this.nullable = source["nullable"];
+	        this.locked = source["locked"];
+	        this.notes = source["notes"];
+	    }
+	}
+	export class Endpoint {
+	    id: string;
+	    projectId: string;
+	    method: string;
+	    route: string;
+	    summary: string;
+	    description: string;
+	    authRulesJson: string;
+	    status: string;
+	    version: number;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Endpoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.method = source["method"];
+	        this.route = source["route"];
+	        this.summary = source["summary"];
+	        this.description = source["description"];
+	        this.authRulesJson = source["authRulesJson"];
+	        this.status = source["status"];
+	        this.version = source["version"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class EndpointInput {
+	    method: string;
+	    route: string;
+	    summary: string;
+	    description: string;
+	    authRulesJson: string;
+	    status: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new EndpointInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.method = source["method"];
+	        this.route = source["route"];
+	        this.summary = source["summary"];
+	        this.description = source["description"];
+	        this.authRulesJson = source["authRulesJson"];
+	        this.status = source["status"];
+	    }
+	}
+	
+	export class ResponseSchemaInput {
+	    id: string;
+	    endpointId: string;
+	    bindingId: string;
+	    name: string;
+	    schemaJson: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ResponseSchemaInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.endpointId = source["endpointId"];
+	        this.bindingId = source["bindingId"];
+	        this.name = source["name"];
+	        this.schemaJson = source["schemaJson"];
+	    }
+	}
+	export class RuleInput {
+	    id: string;
+	    bindingId: string;
+	    endpointId: string;
+	    field: string;
+	    rule: string;
+	    value: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RuleInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.bindingId = source["bindingId"];
+	        this.endpointId = source["endpointId"];
+	        this.field = source["field"];
+	        this.rule = source["rule"];
+	        this.value = source["value"];
+	        this.message = source["message"];
+	    }
+	}
+	export class Schema {
+	    id: string;
+	    projectId: string;
+	    tableName: string;
+	    description: string;
+	    columns: Column[];
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Schema(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.tableName = source["tableName"];
+	        this.description = source["description"];
+	        this.columns = this.convertValues(source["columns"], Column);
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class SchemaInput {
+	    id: string;
+	    tableName: string;
+	    description: string;
+	    columns: ColumnInput[];
+	
+	    static createFrom(source: any = {}) {
+	        return new SchemaInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.tableName = source["tableName"];
+	        this.description = source["description"];
+	        this.columns = this.convertValues(source["columns"], ColumnInput);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class TestRequest {
+	    method: string;
+	    url: string;
+	    headers: Record<string, string>;
+	    body: string;
+	    bindingId: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TestRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.method = source["method"];
+	        this.url = source["url"];
+	        this.headers = source["headers"];
+	        this.body = source["body"];
+	        this.bindingId = source["bindingId"];
+	    }
+	}
+	export class TestResult {
+	    status: number;
+	    headers: Record<string, string>;
+	    body: string;
+	    durationMs: number;
+	    sizeBytes: number;
+	    truncated: boolean;
+	    mock: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new TestResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.headers = source["headers"];
+	        this.body = source["body"];
+	        this.durationMs = source["durationMs"];
+	        this.sizeBytes = source["sizeBytes"];
+	        this.truncated = source["truncated"];
+	        this.mock = source["mock"];
+	    }
+	}
+
+}
+
 export namespace debugx {
 	
 	export class DebugLog {

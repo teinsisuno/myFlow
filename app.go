@@ -12,6 +12,7 @@ import (
 	"myflow/internal/appmeta"
 	"myflow/internal/architecture"
 	"myflow/internal/auth"
+	"myflow/internal/backend"
 	"myflow/internal/config"
 	"myflow/internal/db"
 	"myflow/internal/debugx"
@@ -43,6 +44,7 @@ type App struct {
 	design       *design.Service
 	uiux         *uiux.Service
 	debugx       *debugx.Service
+	backend      *backend.Service
 }
 
 // NewApp membuat App baru (belum diinisialisasi).
@@ -134,6 +136,9 @@ func (a *App) init() error {
 	uiuxSvc := uiux.New(database, logger)
 	uiuxSvc.SetIndexer(knowledgeSvc)
 	debugxSvc := debugx.New(database, logger)
+	backendSvc := backend.New(database, logger)
+	backendSvc.SetIndexer(knowledgeSvc)
+	backendSvc.SetDebugSink(debugxSvc)
 
 	a.mu.Lock()
 	a.cfg = cfg
@@ -149,6 +154,7 @@ func (a *App) init() error {
 	a.design = designSvc
 	a.uiux = uiuxSvc
 	a.debugx = debugxSvc
+	a.backend = backendSvc
 	a.initErr = nil
 	a.mu.Unlock()
 
@@ -167,6 +173,7 @@ type services struct {
 	design       *design.Service
 	uiux         *uiux.Service
 	debugx       *debugx.Service
+	backend      *backend.Service
 	logger       *slog.Logger
 }
 
@@ -178,13 +185,14 @@ func (a *App) appServices() (*services, error) {
 		return nil, apperr.Wrap(apperr.CodeAppInternal, "aplikasi gagal diinisialisasi", a.initErr)
 	}
 	if a.meta == nil || a.auth == nil || a.projects == nil || a.idea == nil ||
-		a.knowledge == nil || a.architecture == nil || a.design == nil || a.uiux == nil || a.debugx == nil {
+		a.knowledge == nil || a.architecture == nil || a.design == nil || a.uiux == nil ||
+		a.debugx == nil || a.backend == nil {
 		return nil, apperr.New(apperr.CodeAppInternal, "aplikasi belum diinisialisasi")
 	}
 	return &services{
 		meta: a.meta, auth: a.auth, projects: a.projects, idea: a.idea,
 		knowledge: a.knowledge, architecture: a.architecture, design: a.design, uiux: a.uiux,
-		debugx: a.debugx, logger: a.logger,
+		debugx: a.debugx, backend: a.backend, logger: a.logger,
 	}, nil
 }
 
@@ -258,6 +266,13 @@ func (a *App) protectedUiUx(op string, fn func(ctx context.Context, svc *uiux.Se
 func (a *App) protectedDebugx(op string, fn func(ctx context.Context, svc *debugx.Service) error) error {
 	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
 		return fn(ctx, s.debugx)
+	})
+}
+
+// protectedBackend menjalankan binding backend wiring dengan auth guard.
+func (a *App) protectedBackend(op string, fn func(ctx context.Context, svc *backend.Service) error) error {
+	return a.runBinding(op, true, func(ctx context.Context, s *services) error {
+		return fn(ctx, s.backend)
 	})
 }
 
@@ -1241,6 +1256,233 @@ func (a *App) DebugErrorResolve(projectID, id, status string) (res debugx.DebugL
 	err = a.protectedDebugx("DebugErrorResolve", func(ctx context.Context, svc *debugx.Service) error {
 		var e error
 		res, e = svc.SetResolution(ctx, projectID, id, status)
+		return e
+	})
+	return res, err
+}
+
+// --- Binding Backend Wiring (semua terproteksi) ---
+
+// ApiEndpointsList mengembalikan endpoint API proyek.
+func (a *App) ApiEndpointsList(projectID string) (res []backend.Endpoint, err error) {
+	err = a.protectedBackend("ApiEndpointsList", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.ListEndpoints(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// ApiEndpointsCreate membuat endpoint API proyek.
+func (a *App) ApiEndpointsCreate(projectID string, input backend.EndpointInput) (res backend.Endpoint, err error) {
+	err = a.protectedBackend("ApiEndpointsCreate", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.CreateEndpoint(ctx, projectID, input)
+		return e
+	})
+	return res, err
+}
+
+// ApiEndpointsUpdate mengubah endpoint draft; endpoint locked ditolak.
+func (a *App) ApiEndpointsUpdate(projectID, id string, input backend.EndpointInput) (res backend.Endpoint, err error) {
+	err = a.protectedBackend("ApiEndpointsUpdate", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.UpdateEndpoint(ctx, projectID, id, input)
+		return e
+	})
+	return res, err
+}
+
+// ApiEndpointsDelete menghapus endpoint draft.
+func (a *App) ApiEndpointsDelete(projectID, id string) (err error) {
+	return a.protectedBackend("ApiEndpointsDelete", func(ctx context.Context, svc *backend.Service) error {
+		return svc.DeleteEndpoint(ctx, projectID, id)
+	})
+}
+
+// ApiEndpointsUnlock membuka kunci endpoint secara eksplisit.
+func (a *App) ApiEndpointsUnlock(projectID, id string) (res backend.Endpoint, err error) {
+	err = a.protectedBackend("ApiEndpointsUnlock", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.UnlockEndpoint(ctx, projectID, id)
+		return e
+	})
+	return res, err
+}
+
+// BackendBindingsList mengembalikan binding backend proyek (filter nodeID opsional).
+func (a *App) BackendBindingsList(projectID, nodeID string) (res []backend.Binding, err error) {
+	err = a.protectedBackend("BackendBindingsList", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.ListBindings(ctx, projectID, nodeID)
+		return e
+	})
+	return res, err
+}
+
+// BackendBindingsCreate membuat binding backend untuk node UI.
+func (a *App) BackendBindingsCreate(projectID string, input backend.BindingInput) (res backend.Binding, err error) {
+	err = a.protectedBackend("BackendBindingsCreate", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.CreateBinding(ctx, projectID, input)
+		return e
+	})
+	return res, err
+}
+
+// BackendBindingsUpdate mengubah binding draft; binding locked ditolak.
+func (a *App) BackendBindingsUpdate(projectID, id string, input backend.BindingInput) (res backend.Binding, err error) {
+	err = a.protectedBackend("BackendBindingsUpdate", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.UpdateBinding(ctx, projectID, id, input)
+		return e
+	})
+	return res, err
+}
+
+// BackendBindingsDelete menghapus binding draft.
+func (a *App) BackendBindingsDelete(projectID, id string) (err error) {
+	return a.protectedBackend("BackendBindingsDelete", func(ctx context.Context, svc *backend.Service) error {
+		return svc.DeleteBinding(ctx, projectID, id)
+	})
+}
+
+// BackendBindingsUnlock membuka kunci binding secara eksplisit.
+func (a *App) BackendBindingsUnlock(projectID, id string) (res backend.Binding, err error) {
+	err = a.protectedBackend("BackendBindingsUnlock", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.UnlockBinding(ctx, projectID, id)
+		return e
+	})
+	return res, err
+}
+
+// BackendBindingGet mengembalikan binding lengkap beserta aturan validasi & response schema.
+func (a *App) BackendBindingGet(projectID, id string) (res backend.BindingDetail, err error) {
+	err = a.protectedBackend("BackendBindingGet", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.GetBinding(ctx, projectID, id)
+		return e
+	})
+	return res, err
+}
+
+// DatabaseSchemaList mengembalikan skema database proyek beserta kolomnya.
+func (a *App) DatabaseSchemaList(projectID string) (res []backend.Schema, err error) {
+	err = a.protectedBackend("DatabaseSchemaList", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.ListSchemas(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// DatabaseSchemaSave membuat atau mengubah skema database proyek.
+func (a *App) DatabaseSchemaSave(projectID string, input backend.SchemaInput) (res backend.Schema, err error) {
+	err = a.protectedBackend("DatabaseSchemaSave", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.SaveSchema(ctx, projectID, input)
+		return e
+	})
+	return res, err
+}
+
+// DatabaseSchemaDelete menghapus skema database yang tidak direferensikan binding.
+func (a *App) DatabaseSchemaDelete(projectID, id string) (err error) {
+	return a.protectedBackend("DatabaseSchemaDelete", func(ctx context.Context, svc *backend.Service) error {
+		return svc.DeleteSchema(ctx, projectID, id)
+	})
+}
+
+// ValidationRulesList mengembalikan aturan validasi proyek (filter binding/endpoint opsional).
+func (a *App) ValidationRulesList(projectID, bindingID, endpointID string) (res []backend.ValidationRule, err error) {
+	err = a.protectedBackend("ValidationRulesList", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.ListValidationRules(ctx, projectID, bindingID, endpointID)
+		return e
+	})
+	return res, err
+}
+
+// ValidationRulesSave membuat atau mengubah aturan validasi.
+func (a *App) ValidationRulesSave(projectID string, input backend.RuleInput) (res backend.ValidationRule, err error) {
+	err = a.protectedBackend("ValidationRulesSave", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.SaveValidationRule(ctx, projectID, input)
+		return e
+	})
+	return res, err
+}
+
+// ValidationRulesDelete menghapus aturan validasi.
+func (a *App) ValidationRulesDelete(projectID, id string) (err error) {
+	return a.protectedBackend("ValidationRulesDelete", func(ctx context.Context, svc *backend.Service) error {
+		return svc.DeleteValidationRule(ctx, projectID, id)
+	})
+}
+
+// ResponseSchemasList mengembalikan response schema proyek (filter opional).
+func (a *App) ResponseSchemasList(projectID, bindingID, endpointID string) (res []backend.ResponseSchema, err error) {
+	err = a.protectedBackend("ResponseSchemasList", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.ListResponseSchemas(ctx, projectID, bindingID, endpointID)
+		return e
+	})
+	return res, err
+}
+
+// ResponseSchemasSave membuat atau mengubah response schema.
+func (a *App) ResponseSchemasSave(projectID string, input backend.ResponseSchemaInput) (res backend.ResponseSchema, err error) {
+	err = a.protectedBackend("ResponseSchemasSave", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.SaveResponseSchema(ctx, projectID, input)
+		return e
+	})
+	return res, err
+}
+
+// ResponseSchemasDelete menghapus response schema.
+func (a *App) ResponseSchemasDelete(projectID, id string) (err error) {
+	return a.protectedBackend("ResponseSchemasDelete", func(ctx context.Context, svc *backend.Service) error {
+		return svc.DeleteResponseSchema(ctx, projectID, id)
+	})
+}
+
+// EndpointTest menguji endpoint HTTP nyata hanya ke origin di allowlist proyek.
+func (a *App) EndpointTest(projectID string, request backend.TestRequest) (res backend.TestResult, err error) {
+	err = a.protectedBackend("EndpointTest", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.TestEndpoint(ctx, projectID, request)
+		return e
+	})
+	return res, err
+}
+
+// EndpointMockOutcome mengembalikan respons tiruan (mock: true) tanpa jaringan.
+func (a *App) EndpointMockOutcome(bindingID, scenario string) (res backend.TestResult, err error) {
+	err = a.protectedBackend("EndpointMockOutcome", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.MockOutcome(ctx, bindingID, scenario)
+		return e
+	})
+	return res, err
+}
+
+// ProjectAllowlistGet mengembalikan allowlist efektif endpoint tester proyek.
+func (a *App) ProjectAllowlistGet(projectID string) (res []string, err error) {
+	err = a.protectedBackend("ProjectAllowlistGet", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.GetAllowlist(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// ProjectAllowlistUpdate mengganti allowlist endpoint tester proyek.
+func (a *App) ProjectAllowlistUpdate(projectID string, allowlist []string) (res []string, err error) {
+	err = a.protectedBackend("ProjectAllowlistUpdate", func(ctx context.Context, svc *backend.Service) error {
+		var e error
+		res, e = svc.ProjectAllowlistUpdate(ctx, projectID, allowlist)
 		return e
 	})
 	return res, err
