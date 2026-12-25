@@ -33,6 +33,7 @@ const (
 	CodeAuthSetupNeeded  = "MF-AUTH-428"
 	CodeAuthAlreadySetup = "MF-AUTH-409"
 	CodeAuthRateLimited  = "MF-AUTH-429"
+	CodePermNetwork      = "MF-PERM-NETWORK"
 )
 
 // Error adalah error terstruktur MyFlow.
