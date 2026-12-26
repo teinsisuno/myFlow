@@ -167,20 +167,32 @@ func normalizeStructureDoc(doc *StructureDoc) error {
 		}
 	}
 
-	names := map[string]bool{}
+	namesByLower := make(map[string]string, len(doc.Modules))
 	for _, m := range doc.Modules {
-		names[m.Name] = true
+		namesByLower[strings.ToLower(m.Name)] = m.Name
 	}
 	for i := range doc.Modules {
 		m := &doc.Modules[i]
+		if len(m.DependsOn) == 0 {
+			continue
+		}
+		canonical := make([]string, 0, len(m.DependsOn))
+		seen := make(map[string]bool, len(m.DependsOn))
 		for _, dep := range m.DependsOn {
-			if dep == m.Name {
-				return errInvalidField("modules.dependsOn", "Modul tidak boleh bergantung pada dirinya sendiri: "+m.Name)
-			}
-			if !names[dep] {
+			actual, ok := namesByLower[strings.ToLower(dep)]
+			if !ok {
 				return errInvalidField("modules.dependsOn", "Modul dependensi tidak ditemukan: "+dep)
 			}
+			if actual == m.Name {
+				return errInvalidField("modules.dependsOn", "Modul tidak boleh bergantung pada dirinya sendiri: "+m.Name)
+			}
+			if seen[actual] {
+				continue
+			}
+			seen[actual] = true
+			canonical = append(canonical, actual)
 		}
+		m.DependsOn = canonical
 	}
 	return nil
 }

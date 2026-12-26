@@ -175,3 +175,30 @@ func TestNormalizeDocumentContentRejectsUnknownTab(t *testing.T) {
 	_, err := normalizeDocumentContent("bogus", json.RawMessage(`{}`))
 	requireCode(t, err, apperr.CodeValInvalid)
 }
+
+func TestNormalizeStructureDependsOnCaseInsensitive(t *testing.T) {
+	raw := `{"summary":"","entries":[{"path":"internal","type":"folder","description":""}],"modules":[
+		{"key":"core","name":"Core","folder":"internal/core","responsibility":"Inti","description":"","dependsOn":[]},
+		{"key":"auth","name":"Auth","folder":"internal/auth","responsibility":"Auth","description":"","dependsOn":["core"]}
+	]}`
+	got, err := normalizeDocumentContent(DocTabStructure, json.RawMessage(raw))
+	if err != nil {
+		t.Fatalf("dependensi beda case harus diterima: %v", err)
+	}
+	var doc StructureDoc
+	if err := json.Unmarshal(got, &doc); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(doc.Modules) != 2 || len(doc.Modules[1].DependsOn) != 1 || doc.Modules[1].DependsOn[0] != "Core" {
+		t.Errorf("dependsOn harus dikanonikkan ke nama modul: %+v", doc.Modules)
+	}
+
+	self := `{"summary":"","entries":[{"path":"a","type":"folder","description":""}],"modules":[
+		{"key":"auth","name":"Auth","folder":"","responsibility":"","description":"","dependsOn":["auth"]}
+	]}`
+	if _, err := normalizeDocumentContent(DocTabStructure, json.RawMessage(self)); err == nil {
+		t.Fatal("dependensi diri sendiri beda case harus ditolak")
+	} else {
+		requireCode(t, err, apperr.CodeValInvalid)
+	}
+}

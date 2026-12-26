@@ -226,9 +226,10 @@ func seedStructureDoc(ctx context.Context, q documentQuerier, projectID string) 
 		seenLower[lower] = true
 		keptIdx = append(keptIdx, i)
 	}
-	names := map[string]bool{}
+	namesByLower := map[string]string{}
 	for _, i := range keptIdx {
-		names[strings.TrimSpace(legacy[i].name)] = true
+		trimmed := strings.TrimSpace(legacy[i].name)
+		namesByLower[strings.ToLower(trimmed)] = trimmed
 	}
 	doc := StructureDoc{Summary: "", Entries: []FolderEntry{}, Modules: make([]StructureModule, 0, len(keptIdx))}
 	for _, idx := range keptIdx {
@@ -245,8 +246,9 @@ func seedStructureDoc(ctx context.Context, q documentQuerier, projectID string) 
 		deps := unmarshalDependsOn(m.dependsOn)
 		kept := make([]string, 0, len(deps))
 		for _, dep := range deps {
-			if names[strings.TrimSpace(dep)] && strings.TrimSpace(dep) != strings.TrimSpace(m.name) {
-				kept = append(kept, dep)
+			actual, ok := namesByLower[strings.ToLower(strings.TrimSpace(dep))]
+			if ok && actual != strings.TrimSpace(m.name) {
+				kept = append(kept, actual)
 			}
 		}
 		doc.Modules = append(doc.Modules, StructureModule{

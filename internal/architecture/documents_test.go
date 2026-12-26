@@ -235,3 +235,24 @@ func TestGetDocumentsSeedsCaseVariantModuleNames(t *testing.T) {
 		t.Errorf("doc_key mod-a=%q mod-b=%q, want mod-a terikat dan mod-b legacy", keyA, keyB)
 	}
 }
+
+func TestGetDocumentsSeedsLegacyModuleDependsOnCaseInsensitive(t *testing.T) {
+	env := newTestEnv(t)
+	projectID := env.createProject(t, "Proyek Dependensi Legacy")
+	now := db.NowUTC()
+	env.insertRaw(t, `INSERT INTO architecture_modules(id, project_id, name, description, responsibility, depends_on_json, created_at, updated_at)
+		VALUES ('mod-core', ?, 'Core', 'Inti', 'Inti', '[]', ?, ?)`, projectID, now, now)
+	env.insertRaw(t, `INSERT INTO architecture_modules(id, project_id, name, description, responsibility, depends_on_json, created_at, updated_at)
+		VALUES ('mod-auth', ?, 'Auth', 'Auth', 'Auth', '["core"]', ?, ?)`, projectID, now, now)
+	docs, err := env.svc.GetDocuments(env.ctx, projectID)
+	if err != nil {
+		t.Fatalf("GetDocuments: %v", err)
+	}
+	var st StructureDoc
+	if err := json.Unmarshal(docs[1].Content, &st); err != nil {
+		t.Fatalf("unmarshal structure: %v", err)
+	}
+	if len(st.Modules) != 2 || len(st.Modules[1].DependsOn) != 1 || st.Modules[1].DependsOn[0] != "Core" {
+		t.Errorf("dependsOn legacy harus dikanonikkan: %+v", st.Modules)
+	}
+}
