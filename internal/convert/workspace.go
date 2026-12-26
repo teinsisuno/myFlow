@@ -450,7 +450,7 @@ func (s *Service) RetryStep(ctx context.Context, projectID, step string) (Conver
 		return Conversion{}, convertBusyError()
 	}
 	if step != StepWorkspace {
-		return Conversion{}, errInvalidConvertField("step", "Langkah belum didukung.")
+		return s.retryAnalysisStep(ctx, projectID, latest, step)
 	}
 	folder, err := s.projects.GetFolder(ctx, projectID)
 	if err != nil {
