@@ -581,6 +581,21 @@ func TestKnowledgeAndArchitectureBindingsRequireAuth(t *testing.T) {
 			return err
 		}},
 		{"ArchitectureDiagramDelete", func() error { return app.ArchitectureDiagramDelete("p", "id") }},
+		{"ArchitectureDocumentsGet", func() error { _, err := app.ArchitectureDocumentsGet("p"); return err }},
+		{"ArchitectureDocumentMessagesList", func() error {
+			_, err := app.ArchitectureDocumentMessagesList("p", architecture.DocTabDecisions)
+			return err
+		}},
+		{"ArchitectureDocumentRevise", func() error {
+			_, err := app.ArchitectureDocumentRevise("p", architecture.DocTabDecisions, "halo")
+			return err
+		}},
+		{"ArchitectureDocumentApprove", func() error {
+			_, err := app.ArchitectureDocumentApprove("p", architecture.DocTabDecisions)
+			return err
+		}},
+		{"ArchitectureReset", func() error { return app.ArchitectureReset("p") }},
+		{"ArchitectureExportSave", func() error { _, err := app.ArchitectureExportSave("p", "markdown"); return err }},
 	}
 	for _, c := range calls {
 		if err := c.call(); err == nil {
@@ -652,6 +667,124 @@ func TestKnowledgeBindingsFlow(t *testing.T) {
 		t.Fatal("FileIndexRefresh tanpa folder harus gagal")
 	} else {
 		requireCode(t, err, apperr.CodeFSInvalidPath)
+	}
+}
+
+func TestArchitectureDocumentBindingsFlow(t *testing.T) {
+	app := newTestApp(t)
+	if _, err := app.AuthSetup("tengku", "rahasia-kuat-123"); err != nil {
+		t.Fatalf("AuthSetup: %v", err)
+	}
+	created, err := app.ProjectCreate(projects.ProjectInput{Name: "Proyek Dokumen"})
+	if err != nil {
+		t.Fatalf("ProjectCreate: %v", err)
+	}
+	pID := created.Project.ID
+	ctx := context.Background()
+
+	docs, err := app.ArchitectureDocumentsGet(pID)
+	if err != nil {
+		t.Fatalf("ArchitectureDocumentsGet: %v", err)
+	}
+	if len(docs) != 3 {
+		t.Fatalf("documents = %d, want 3", len(docs))
+	}
+	for i, d := range docs {
+		if d.Version != 1 || d.Status != architecture.DocStatusDraft {
+			t.Errorf("docs[%d] = v%d %s", i, d.Version, d.Status)
+		}
+	}
+
+	base := map[string]int{}
+	for _, d := range docs {
+		base[d.Tab] = d.Version
+	}
+	if _, err := app.architecture.ApplyDiscussionSync(ctx, pID, map[string]json.RawMessage{
+		architecture.DocTabDecisions: json.RawMessage(featDecisionsForAppTest),
+	}, base); err != nil {
+		t.Fatalf("seed draft decisions: %v", err)
+	}
+	final, err := app.ArchitectureDocumentApprove(pID, architecture.DocTabDecisions)
+	if err != nil {
+		t.Fatalf("ArchitectureDocumentApprove: %v", err)
+	}
+	if final.Status != architecture.DocStatusFinal || final.Version != 1 || final.ApprovedAt == "" {
+		t.Fatalf("final doc = %+v", final)
+	}
+
+	msgs, err := app.ArchitectureDocumentMessagesList(pID, architecture.DocTabDecisions)
+	if err != nil || len(msgs) != 0 {
+		t.Fatalf("messages awal = %+v, %v", msgs, err)
+	}
+	if _, _, err := app.architecture.StartDocumentRevision(ctx, pID, architecture.DocTabDecisions, "halo"); err != nil {
+		t.Fatalf("StartDocumentRevision: %v", err)
+	}
+	msgs, err = app.ArchitectureDocumentMessagesList(pID, architecture.DocTabDecisions)
+	if err != nil || len(msgs) != 1 || msgs[0].Role != "user" || msgs[0].Content != "halo" {
+		t.Fatalf("messages = %+v, %v", msgs, err)
+	}
+
+	if err := app.ArchitectureReset(pID); err != nil {
+		t.Fatalf("ArchitectureReset: %v", err)
+	}
+	after, err := app.ArchitectureDocumentsGet(pID)
+	if err != nil || len(after) != 3 {
+		t.Fatalf("docs setelah reset = %d, %v", len(after), err)
+	}
+	wantContent := []string{
+		`{"decisions":[]}`,
+		`{"summary":"","entries":[],"modules":[]}`,
+		`{"title":"Diagram Database","source":"","notes":""}`,
+	}
+	for i, d := range after {
+		if d.Version != 1 || d.Status != architecture.DocStatusDraft || string(d.Content) != wantContent[i] {
+			t.Errorf("doc[%d] setelah reset = %+v", i, d)
+		}
+	}
+}
+
+const featDecisionsForAppTest = `{"decisions":[{"key":"sqlite","title":"Pakai SQLite","description":"Lokal","rationale":"Ringan","alternatives":[]}]}`
+
+func TestArchitectureExportSaveWritesFile(t *testing.T) {
+	app := newTestApp(t)
+	if _, err := app.AuthSetup("tengku", "rahasia-kuat-123"); err != nil {
+		t.Fatalf("AuthSetup: %v", err)
+	}
+	created, err := app.ProjectCreate(projects.ProjectInput{Name: "Toko Online"})
+	if err != nil {
+		t.Fatalf("ProjectCreate: %v", err)
+	}
+	pID := created.Project.ID
+
+	dir := t.TempDir()
+	app.saveDialog = func(defaultFilename string, filters []runtime.FileFilter) (string, error) {
+		if defaultFilename != "arsitektur-toko-online.md" {
+			t.Errorf("defaultFilename = %q", defaultFilename)
+		}
+		if len(filters) != 1 || filters[0].Pattern != "*.md" {
+			t.Errorf("filters = %+v", filters)
+		}
+		return filepath.Join(dir, defaultFilename), nil
+	}
+	saved, err := app.ArchitectureExportSave(pID, "markdown")
+	if err != nil {
+		t.Fatalf("ArchitectureExportSave: %v", err)
+	}
+	if saved != filepath.Join(dir, "arsitektur-toko-online.md") {
+		t.Errorf("saved = %q", saved)
+	}
+	raw, err := os.ReadFile(saved)
+	if err != nil {
+		t.Fatalf("baca file: %v", err)
+	}
+	if !strings.Contains(string(raw), "## Dokumen Arsitektur") || !strings.Contains(string(raw), "# Arsitektur Proyek — Toko Online") {
+		t.Errorf("isi file tidak sesuai: %s", raw)
+	}
+
+	app.saveDialog = func(string, []runtime.FileFilter) (string, error) { return "", nil }
+	cancelled, err := app.ArchitectureExportSave(pID, "json")
+	if err != nil || cancelled != "" {
+		t.Fatalf("batal simpan = %q, %v; want kosong, nil", cancelled, err)
 	}
 }
 

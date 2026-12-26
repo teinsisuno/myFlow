@@ -174,8 +174,28 @@ export function ArchitectureDiagramsList(arg1) {
   return window['go']['main']['App']['ArchitectureDiagramsList'](arg1);
 }
 
+export function ArchitectureDocumentApprove(arg1, arg2) {
+  return window['go']['main']['App']['ArchitectureDocumentApprove'](arg1, arg2);
+}
+
+export function ArchitectureDocumentMessagesList(arg1, arg2) {
+  return window['go']['main']['App']['ArchitectureDocumentMessagesList'](arg1, arg2);
+}
+
+export function ArchitectureDocumentRevise(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ArchitectureDocumentRevise'](arg1, arg2, arg3);
+}
+
+export function ArchitectureDocumentsGet(arg1) {
+  return window['go']['main']['App']['ArchitectureDocumentsGet'](arg1);
+}
+
 export function ArchitectureExport(arg1, arg2) {
   return window['go']['main']['App']['ArchitectureExport'](arg1, arg2);
+}
+
+export function ArchitectureExportSave(arg1, arg2) {
+  return window['go']['main']['App']['ArchitectureExportSave'](arg1, arg2);
 }
 
 export function ArchitectureMessageAppend(arg1, arg2, arg3, arg4) {
@@ -200,6 +220,10 @@ export function ArchitectureModuleUpdate(arg1, arg2, arg3) {
 
 export function ArchitectureModulesList(arg1) {
   return window['go']['main']['App']['ArchitectureModulesList'](arg1);
+}
+
+export function ArchitectureReset(arg1) {
+  return window['go']['main']['App']['ArchitectureReset'](arg1);
 }
 
 export function AuthLogin(arg1, arg2) {

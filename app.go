@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
@@ -1150,6 +1151,86 @@ func (a *App) ArchitectureExport(projectID, format string) (res architecture.Exp
 		var e error
 		res, e = svc.ExportArchitecture(ctx, projectID, format)
 		return e
+	})
+	return res, err
+}
+
+// ArchitectureExportSave mengekspor arsitektur lalu menyimpannya ke file lewat
+// dialog simpan. Mengembalikan path ("" bila dibatalkan).
+func (a *App) ArchitectureExportSave(projectID, format string) (res string, err error) {
+	err = a.protectedArchitecture("ArchitectureExportSave", func(ctx context.Context, svc *architecture.Service) error {
+		out, e := svc.ExportArchitecture(ctx, projectID, format)
+		if e != nil {
+			return e
+		}
+		filters := []runtime.FileFilter{{DisplayName: "Export Arsitektur", Pattern: "*" + filepath.Ext(out.Filename)}}
+		target, e := a.saveFileDialog("Simpan Export Arsitektur", out.Filename, filters)
+		if e != nil {
+			return e
+		}
+		if strings.TrimSpace(target) == "" {
+			res = ""
+			return nil
+		}
+		if e := os.WriteFile(target, []byte(out.Content), 0o600); e != nil {
+			return apperr.Wrap(apperr.CodeExportInvalid, "Gagal menulis file export arsitektur.", e)
+		}
+		res = target
+		return nil
+	})
+	return res, err
+}
+
+// ArchitectureDocumentsGet mengembalikan ketiga dokumen arsitektur proyek.
+func (a *App) ArchitectureDocumentsGet(projectID string) (res []architecture.Document, err error) {
+	err = a.protectedArchitecture("ArchitectureDocumentsGet", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.GetDocuments(ctx, projectID)
+		return e
+	})
+	return res, err
+}
+
+// ArchitectureDocumentMessagesList mengembalikan chat revisi satu tab dokumen.
+func (a *App) ArchitectureDocumentMessagesList(projectID, tab string) (res []architecture.DocumentMessage, err error) {
+	err = a.protectedArchitecture("ArchitectureDocumentMessagesList", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.ListDocumentMessages(ctx, projectID, tab)
+		return e
+	})
+	return res, err
+}
+
+// ArchitectureDocumentApprove memfinalkan dokumen (Setuju) dan menyinkronkan
+// ke tabel arsitektur.
+func (a *App) ArchitectureDocumentApprove(projectID, tab string) (res architecture.Document, err error) {
+	err = a.protectedArchitecture("ArchitectureDocumentApprove", func(ctx context.Context, svc *architecture.Service) error {
+		var e error
+		res, e = svc.ApproveDocument(ctx, projectID, tab)
+		return e
+	})
+	return res, err
+}
+
+// ArchitectureReset mengulang Diskusi Arsitektur dari nol untuk proyek.
+func (a *App) ArchitectureReset(projectID string) (err error) {
+	return a.protectedArchitecture("ArchitectureReset", func(ctx context.Context, svc *architecture.Service) error {
+		return svc.ResetArchitecture(ctx, projectID)
+	})
+}
+
+// ArchitectureDocumentRevise menjalankan chat revisi AI untuk satu tab dokumen.
+func (a *App) ArchitectureDocumentRevise(projectID, tab, message string) (res architecture.RevisionResult, err error) {
+	err = a.protectedFeatures("ArchitectureDocumentRevise", func(ctx context.Context, svc *features.Service) error {
+		out, e := svc.ReviseArchitectureDocument(ctx, projectID, tab, message)
+		if e != nil {
+			return e
+		}
+		if out == nil {
+			return apperr.New(apperr.CodeAppInternal, "Revisi dokumen tidak menghasilkan apa pun.")
+		}
+		res = *out
+		return nil
 	})
 	return res, err
 }

@@ -109,7 +109,17 @@ export function ArchitectureDiagramUpdate(arg1:string,arg2:string,arg3:architect
 
 export function ArchitectureDiagramsList(arg1:string):Promise<Array<architecture.Diagram>>;
 
+export function ArchitectureDocumentApprove(arg1:string,arg2:string):Promise<architecture.Document>;
+
+export function ArchitectureDocumentMessagesList(arg1:string,arg2:string):Promise<Array<architecture.DocumentMessage>>;
+
+export function ArchitectureDocumentRevise(arg1:string,arg2:string,arg3:string):Promise<architecture.RevisionResult>;
+
+export function ArchitectureDocumentsGet(arg1:string):Promise<Array<architecture.Document>>;
+
 export function ArchitectureExport(arg1:string,arg2:string):Promise<architecture.ExportResult>;
+
+export function ArchitectureExportSave(arg1:string,arg2:string):Promise<string>;
 
 export function ArchitectureMessageAppend(arg1:string,arg2:string,arg3:string,arg4:Record<string, any>):Promise<architecture.Message>;
 
@@ -122,6 +132,8 @@ export function ArchitectureModuleDelete(arg1:string,arg2:string):Promise<void>;
 export function ArchitectureModuleUpdate(arg1:string,arg2:string,arg3:architecture.ModuleInput):Promise<architecture.Module>;
 
 export function ArchitectureModulesList(arg1:string):Promise<Array<architecture.Module>>;
+
+export function ArchitectureReset(arg1:string):Promise<void>;
 
 export function AuthLogin(arg1:string,arg2:string):Promise<auth.StatusResult>;
 

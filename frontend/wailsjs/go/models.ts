@@ -503,6 +503,56 @@ export namespace architecture {
 	        this.source = source["source"];
 	    }
 	}
+	export class Document {
+	    id: string;
+	    projectId: string;
+	    tab: string;
+	    version: number;
+	    status: string;
+	    content: number[];
+	    createdAt: string;
+	    updatedAt: string;
+	    approvedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Document(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.tab = source["tab"];
+	        this.version = source["version"];
+	        this.status = source["status"];
+	        this.content = source["content"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	        this.approvedAt = source["approvedAt"];
+	    }
+	}
+	export class DocumentMessage {
+	    id: string;
+	    documentId: string;
+	    role: string;
+	    content: string;
+	    meta: Record<string, any>;
+	    createdAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DocumentMessage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.documentId = source["documentId"];
+	        this.role = source["role"];
+	        this.content = source["content"];
+	        this.meta = source["meta"];
+	        this.createdAt = source["createdAt"];
+	    }
+	}
 	export class ExportResult {
 	    format: string;
 	    filename: string;
@@ -586,6 +636,42 @@ export namespace architecture {
 	        this.responsibility = source["responsibility"];
 	        this.dependsOn = source["dependsOn"];
 	    }
+	}
+	export class RevisionResult {
+	    document: Document;
+	    userMessage: DocumentMessage;
+	    assistantMessage: DocumentMessage;
+	    taskId: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RevisionResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.document = this.convertValues(source["document"], Document);
+	        this.userMessage = this.convertValues(source["userMessage"], DocumentMessage);
+	        this.assistantMessage = this.convertValues(source["assistantMessage"], DocumentMessage);
+	        this.taskId = source["taskId"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }
@@ -1789,6 +1875,7 @@ export namespace features {
 	    userMessage: architecture.Message;
 	    assistantMessage: architecture.Message;
 	    usage: providers.Usage;
+	    docsSyncError?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ChatResult(source);
@@ -1800,6 +1887,7 @@ export namespace features {
 	        this.userMessage = this.convertValues(source["userMessage"], architecture.Message);
 	        this.assistantMessage = this.convertValues(source["assistantMessage"], architecture.Message);
 	        this.usage = this.convertValues(source["usage"], providers.Usage);
+	        this.docsSyncError = source["docsSyncError"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
