@@ -19,13 +19,13 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'changed'): void
   (e: 'retry'): void
-  (e: 'decision-from-message', message: architecture.Message): void
 }>()
 
 const ai = useAiFeaturesStore()
 const draft = ref('')
 const sending = ref(false)
 const sendError = ref<string | null>(null)
+const syncWarning = ref<string | null>(null)
 const streamingText = ref('')
 
 let offStream: (() => void) | null = null
@@ -100,12 +100,14 @@ async function send() {
   const content = draft.value.trim()
   const projectId = props.projectId
   sendError.value = null
+  syncWarning.value = null
   sending.value = true
   streamingText.value = ''
   try {
-    await call(ArchitectureChatSend, projectId, content)
+    const res = await call(ArchitectureChatSend, projectId, content)
     if (projectId !== props.projectId) return
     draft.value = ''
+    if (res && res.docsSyncError) syncWarning.value = res.docsSyncError
     emit('changed')
   } catch (e) {
     if (projectId !== props.projectId) return
@@ -173,15 +175,6 @@ async function send() {
             <time :datetime="msg.createdAt">{{ formatTime(msg.createdAt) }}</time>
           </div>
           <div class="markdown-body break-words text-[13px] text-mf-text" v-html="renderMarkdown(msg.content)"></div>
-          <button
-            type="button"
-            data-action="decision-from-message"
-            class="mt-1.5 inline-flex items-center gap-1 rounded-md border border-mf-border px-2 py-0.5 text-[11px] font-medium text-mf-text transition-colors hover:bg-mf-surface"
-            @click="emit('decision-from-message', msg)"
-          >
-            <i class="bx bx-check-shield" aria-hidden="true"></i>
-            {{ t('ai.architecture.decisionFromMessage') }}
-          </button>
         </article>
         <article
           v-if="streaming"
@@ -202,6 +195,14 @@ async function send() {
     </div>
 
     <div class="shrink-0 border-t border-mf-border p-3">
+      <p
+        v-if="syncWarning"
+        data-chat-sync-warning
+        role="status"
+        class="mb-2 rounded-md border border-mf-border bg-mf-app px-3 py-2 text-[12px] text-mf-muted"
+      >
+        {{ t('architecture.chat.syncWarning', { error: syncWarning }) }}
+      </p>
       <div
         role="group"
         :aria-label="t('architecture.selectorLabel')"

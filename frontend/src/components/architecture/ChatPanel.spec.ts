@@ -78,7 +78,7 @@ describe('ChatPanel', () => {
     setI18nLocale('id')
   })
 
-  it('menampilkan pesan dengan markdown tersanitasi, label role, dan tombol Jadikan Keputusan', async () => {
+  it('menampilkan pesan dengan markdown tersanitasi dan label role', async () => {
     const wrapper = mountPanel([
       msg('m1', { content: '**Halo** arsitek' }),
       msg('m2', { role: 'assistant', content: 'Balasan **asisten**' }),
@@ -102,11 +102,8 @@ describe('ChatPanel', () => {
     expect(third.find('img').exists()).toBe(false)
     expect(third.find('[onerror]').exists()).toBe(false)
 
-    // Tombol "Jadikan Keputusan" mengirim pesan ke parent.
-    const decisionBtn = second.find('[data-action="decision-from-message"]')
-    expect(decisionBtn.exists()).toBe(true)
-    await decisionBtn.trigger('click')
-    expect(wrapper.emitted('decision-from-message')![0][0]).toEqual(msg('m2', { role: 'assistant', content: 'Balasan **asisten**' }))
+    // Tombol "Jadikan Keputusan" lama sudah tidak ada di alur dokumen baru.
+    expect(second.find('[data-action="decision-from-message"]').exists()).toBe(false)
   })
 
   it('menampilkan empty state jujur saat belum ada pesan', async () => {
@@ -128,6 +125,35 @@ describe('ChatPanel', () => {
     expect(mockedChatSend).toHaveBeenCalledWith('p1', 'Gunakan PostgreSQL')
     expect((wrapper.find('#arch-chat-input').element as HTMLTextAreaElement).value).toBe('')
     expect(wrapper.emitted('changed')).toHaveLength(1)
+  })
+
+  it('menampilkan peringatan docsSyncError dan menghapusnya saat kirim berikutnya sukses', async () => {
+    mockedChatSend.mockResolvedValueOnce({
+      taskId: 't1',
+      userMessage: msg('u1'),
+      assistantMessage: msg('a1', { role: 'assistant', content: 'Balasan' }),
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+      docsSyncError: 'Sinkronisasi dokumen gagal.',
+    } as unknown as features.ChatResult)
+    const wrapper = mountPanel([])
+    await flushPromises()
+    await wrapper.find('#arch-chat-input').setValue('Halo')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    const warning = wrapper.find('[data-chat-sync-warning]')
+    expect(warning.exists()).toBe(true)
+    expect(warning.text()).toContain('Sinkronisasi dokumen gagal.')
+
+    mockedChatSend.mockResolvedValueOnce({
+      taskId: 't2',
+      userMessage: msg('u2'),
+      assistantMessage: msg('a2', { role: 'assistant', content: 'Balasan 2' }),
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+    } as unknown as features.ChatResult)
+    await wrapper.find('#arch-chat-input').setValue('Halo lagi')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-chat-sync-warning]').exists()).toBe(false)
   })
 
   it('input kosong tidak dapat dikirim', async () => {

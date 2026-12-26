@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ArchitectureExport } from '../../../wailsjs/go/main/App'
+import { ArchitectureExport, ArchitectureExportSave } from '../../../wailsjs/go/main/App'
 import type { architecture } from '../../../wailsjs/go/models'
 import { call, toApiError } from '../../lib/api'
 import { t } from '../../i18n'
@@ -10,8 +10,25 @@ const props = defineProps<{
 }>()
 
 const busy = ref<'markdown' | 'json' | null>(null)
+const saveBusy = ref<'markdown' | 'json' | null>(null)
+const savedPath = ref<string | null>(null)
 const error = ref<string | null>(null)
 const result = ref<architecture.ExportResult | null>(null)
+
+async function runSave(format: 'markdown' | 'json') {
+  if (busy.value || saveBusy.value) return
+  error.value = null
+  saveBusy.value = format
+  try {
+    const path = await call(ArchitectureExportSave, props.projectId, format)
+    savedPath.value = path && path.trim() !== '' ? path : null
+  } catch (e) {
+    error.value = toApiError(e).message
+    savedPath.value = null
+  } finally {
+    saveBusy.value = null
+  }
+}
 
 async function runExport(format: 'markdown' | 'json') {
   if (busy.value) return
@@ -56,6 +73,26 @@ async function runExport(format: 'markdown' | 'json') {
         <i class="bx bx-code-alt" aria-hidden="true"></i>
         {{ t('architecture.export.json') }}
       </button>
+      <button
+        type="button"
+        data-export-save="markdown"
+        :disabled="busy !== null || saveBusy !== null"
+        class="inline-flex items-center gap-1.5 rounded-md border border-mf-border px-3 py-1.5 text-[13px] font-medium text-mf-text transition-colors hover:bg-mf-app disabled:cursor-not-allowed disabled:opacity-60"
+        @click="runSave('markdown')"
+      >
+        <i class="bx bx-save" aria-hidden="true"></i>
+        {{ t('architecture.export.saveMarkdown') }}
+      </button>
+      <button
+        type="button"
+        data-export-save="json"
+        :disabled="busy !== null || saveBusy !== null"
+        class="inline-flex items-center gap-1.5 rounded-md border border-mf-border px-3 py-1.5 text-[13px] font-medium text-mf-text transition-colors hover:bg-mf-app disabled:cursor-not-allowed disabled:opacity-60"
+        @click="runSave('json')"
+      >
+        <i class="bx bx-save" aria-hidden="true"></i>
+        {{ t('architecture.export.saveJson') }}
+      </button>
       <span v-if="busy" role="status" class="inline-flex items-center gap-1.5 text-[13px] text-mf-muted">
         <i class="bx bx-loader-alt bx-spin" aria-hidden="true"></i>
         {{ t('architecture.export.generating') }}
@@ -68,6 +105,9 @@ async function runExport(format: 'markdown' | 'json') {
       class="rounded-md border border-mf-danger/40 bg-mf-danger/10 px-3 py-2 text-[13px] text-mf-danger"
     >
       {{ error }}
+    </p>
+    <p v-if="savedPath" data-export-saved class="break-all text-[12px] text-mf-muted">
+      {{ t('architecture.export.savedAt', { path: savedPath }) }}
     </p>
 
     <div v-if="result" class="flex flex-col gap-2">
