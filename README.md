@@ -22,6 +22,8 @@ Versi: **v1.0.0** · Platform: **Windows 10/11 x64** · Bahasa UI: Indonesia (de
 | **Git & Versioning** | Integrasi Git CLI (status/diff/stage/commit/branch/merge/tag/revert ber-approval), snapshot spesifikasi + diff + restore. |
 | **MCP & Local API** | MCP server Streamable HTTP di `127.0.0.1` (11 tool, scope read/write, rate limit, audit) + mode stdio; Local API read-only opt-in; CLI eksternal dapat membaca project context. |
 | **Import/Export & Backup** | Export JSON/Markdown/HTML/ZIP/SQL/OpenAPI/Git tanpa rahasia; import JSON/ZIP tervalidasi transaksional; backup `VACUUM INTO` + manifest + rotasi otomatis 7 + validasi read-only + restore dengan pre-restore/rollback. |
+| **Convert Proyek Lama** | Clone repo Git, salin folder, atau pakai folder proyek lama → proyek MyFlow baru; scan `file_index`, deteksi stack, analisis kode oleh AI, pointer ke file sumber (`source_pointers`), dan draft The Idea / 3 dokumen Arsitektur / Design System / UI/UX / Backend. Bisa dibatalkan, diulang per langkah, dan idempoten. |
+
 
 Keamanan: autentikasi lokal argon2id + sesi backend DPAPI, API key/token DPAPI, kanvas dalam `<iframe sandbox="allow-scripts">` tanpa `allow-same-origin` + CSP ketat, path workspace divalidasi (traversal, extended path, reserved device, junction/symlink escape ditolak), log teredaksi & non-blocking. Detail: [`docs/security.md`](docs/security.md).
 

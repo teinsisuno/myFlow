@@ -16,6 +16,15 @@ MyFlow adalah aplikasi desktop Windows untuk mengelola seluruh spesifikasi dan a
 - **Scan Folder** memperbarui `file_index` (dibatasi 2 MiB/file; `.git`, `node_modules`, `dist`, `build/bin` dilewati). Git Panel (dialog dari header/Dashboard) mendeteksi repository, status, diff, stage/unstage, commit, branch, merge, tag, dan revert.
 - Snapshot spesifikasi (**Snapshots**, dari header/Dashboard): buat snapshot, lihat daftar, bandingkan dua snapshot (added/removed/changed per field), pulihkan (butuh approval di Activity Panel + snapshot `pre_restore` otomatis).
 
+### Convert Proyek Lama
+
+- Buka Dashboard → **Convert Proyek** (atau tautan **Convert** di sidebar). Pilih sumber: **Clone Git** (URL repo + branch opsional → folder tujuan baru), **Salin Folder** (folder sumber → folder tujuan baru; symlink dan folder dependensi/build dilewati, `.git` disalin), atau **Pakai Folder Ada** (folder existing dihubungkan tanpa diubah).
+- Folder hasil clone/salin mendapat `.myflow/project.json`; folder existing tidak ditulisi apa pun. Setelah workspace siap, MyFlow memindai `file_index` dan mendeteksi stack proyek.
+- Bila provider/model AI sudah dikonfigurasi (model default disalin dari proyek lain yang memilikinya), AI menganalisis kode lalu membuat draft: **The Idea**, tiga dokumen **Arsitektur** (Keputusan, Struktur & Modul, Diagram DB — tetap Draft sampai Anda klik **Setuju** di Diskusi Arsitektur), token/komponen **Design System**, halaman **UI/UX**, serta endpoint & skema **Backend**. Bila belum ada AI, langkah AI dilewati dan dapat dijalankan lewat **Jalankan analisis** setelah mengatur provider di Settings.
+- Setiap temuan menyimpan **pointer** ke file sumber (`path:baris`, simbol, catatan) yang tampil di kartu modul pada halaman hasil Convert.
+- **Analisis ulang** bersifat idempoten: tidak menimpa field The Idea yang sudah diisi, dokumen arsitektur Final, atau token yang disunting manual; endpoint terkunci dan skema berkolom terkunci dilewati dengan peringatan. Clone/salin dapat dibatalkan dan sisa folder tujuan dibersihkan.
+- File rahasia (`.env*`, `*.pem`, `*.key`, kredensial, isi `.git`) tidak pernah dikirim ke provider AI. Clone memakai credential helper/SSH agent sistem; URL berisi kredensial ditolak.
+
 ## 3. Enam Menu Utama
 
 ### 01 — The Idea
