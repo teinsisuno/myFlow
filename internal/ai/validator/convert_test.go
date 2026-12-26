@@ -41,6 +41,22 @@ func TestConvertPointersValidation(t *testing.T) {
 		t.Fatalf("pointer valid harus lolos: %v", res.Errors)
 	}
 
+	// Nama file sah dengan spasi, kurung, kurung siku, dan unicode juga lolos.
+	special := []string{
+		"app/(auth)/login/page.tsx", "docs/User Guide.md", "src/Café.ts", "pages/[id].tsx",
+	}
+	for i, rel := range special {
+		execExec(t, d, `INSERT INTO file_index(id, project_id, rel_path, sha256, size_bytes, language, indexed_at)
+			VALUES (?, ?, ?, 'h', 10, 'TypeScript', ?)`, fmt.Sprintf("fs%d", i), pid, rel, now)
+		res, err := Validate(ctx, "convert_idea", ideaJSON(map[string]any{"path": rel, "lineStart": 1}), extra)
+		if err != nil {
+			t.Fatalf("Validate %s: %v", rel, err)
+		}
+		if !res.Valid {
+			t.Errorf("pointer path sah %q harus lolos: %v", rel, res.Errors)
+		}
+	}
+
 	cases := map[string]map[string]any{
 		"traversal": {"path": "../secret.txt"},
 		"absolut":   {"path": "/etc/passwd"},

@@ -385,3 +385,51 @@ func TestStartCopiesDefaultModelFromOtherProject(t *testing.T) {
 	}
 	e.waitStatus(res.Project.ID, StatusReady)
 }
+
+func TestCancelDuringWorkspaceCopy(t *testing.T) {
+	e := newWSTestEnv(t)
+	src := filepath.Join(t.TempDir(), "src")
+	if err := os.Mkdir(src, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	e.writeFile(src, "a.txt", "isi")
+	dst := filepath.Join(t.TempDir(), "dst")
+
+	started := make(chan struct{})
+	orig := copyWorkspaceFn
+	copyWorkspaceFn = func(ctx context.Context, _, _ string) (copySummary, error) {
+		close(started)
+		<-ctx.Done()
+		return copySummary{}, apperr.New(apperr.CodeFSIO, "Penyalinan folder dibatalkan.")
+	}
+	t.Cleanup(func() { copyWorkspaceFn = orig })
+
+	res, err := e.svc.Start(e.ctx, StartInput{SourceKind: SourceCopy, Name: "Batal", SourcePath: src, TargetPath: dst})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	<-started
+	conv, err := e.svc.Cancel(e.ctx, res.Project.ID)
+	if err != nil {
+		t.Fatalf("Cancel: %v", err)
+	}
+	if conv.Status != StatusCancelled {
+		t.Fatalf("status setelah cancel = %q, want cancelled", conv.Status)
+	}
+	ws := stepByStep(conv.Steps, StepWorkspace)
+	if ws.Status != StepCancelled {
+		t.Fatalf("workspace step = %+v, want cancelled", ws)
+	}
+	if n := e.countAudit("convert.cancel"); n != 1 {
+		t.Fatalf("audit convert.cancel = %d, want 1", n)
+	}
+}
+
+func (e *wsTestEnv) countAudit(action string) int {
+	e.t.Helper()
+	var n int
+	if err := e.d.QueryRowContext(e.ctx, `SELECT COUNT(*) FROM audit_logs WHERE action = ?`, action).Scan(&n); err != nil {
+		e.t.Fatalf("count audit: %v", err)
+	}
+	return n
+}

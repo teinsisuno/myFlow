@@ -250,17 +250,11 @@ func (c *checkContext) checkConvertPointers(data map[string]any) error {
 
 func (c *checkContext) checkConvertPointer(loc string, p map[string]any) error {
 	rel, _ := p["path"].(string)
-	if !convertPointerPathRe.MatchString(rel) || strings.HasPrefix(rel, "/") || len(rel) > maxConvertPointerPathLen {
-		c.add(loc+".path", "path pointer harus relatif (huruf, angka, . _ - /) tanpa '..'")
+	if !validPointerRelPath(rel) {
+		c.add(loc+".path", "path pointer harus relatif tanpa segmen kosong, '.' atau '..'")
 		return nil
 	}
-	for _, seg := range strings.Split(rel, "/") {
-		if seg == "" || seg == "." || seg == ".." {
-			c.add(loc+".path", "path pointer tidak boleh memuat segmen kosong, '.' atau '..'")
-			return nil
-		}
-	}
-	if strings.HasPrefix(rel, ".git/") || rel == ".git" {
+	if hasDotGitSegment(rel) {
 		c.add(loc+".path", "pointer tidak boleh menunjuk isi .git")
 		return nil
 	}
@@ -301,7 +295,39 @@ const (
 	maxConvertPointerTextLen = 200
 )
 
-var convertPointerPathRe = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
+// validPointerRelPath memeriksa struktur path relatif pointer secara aman
+// tanpa membatasi karakter nama file yang sah (spasi, kurung, unicode, dll.).
+// Path hanya dibandingkan dengan file_index, tidak pernah dipakai untuk akses
+// filesystem. Aturan: relatif (tanpa '/' awal, '\' atau ':'), tanpa karakter
+// kontrol, tiap segmen tidak kosong/'.'/'..', panjang <= 500.
+func validPointerRelPath(rel string) bool {
+	if rel == "" || len(rel) > maxConvertPointerPathLen || strings.HasPrefix(rel, "/") {
+		return false
+	}
+	if strings.ContainsAny(rel, "\\:") {
+		return false
+	}
+	for _, r := range rel {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	for _, seg := range strings.Split(rel, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func hasDotGitSegment(rel string) bool {
+	for _, seg := range strings.Split(rel, "/") {
+		if strings.EqualFold(seg, ".git") {
+			return true
+		}
+	}
+	return false
+}
 
 // jsonNumberInt membaca angka JSON (json.Number/int/float64) menjadi int;
 // nilai absen/tidak valid → (0, false).

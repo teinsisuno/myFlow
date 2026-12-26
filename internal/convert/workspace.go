@@ -14,6 +14,29 @@ import (
 	"myflow/internal/projects"
 )
 
+// copyWorkspaceFn dapat diganti di test untuk mensimulasikan salin lambat.
+var copyWorkspaceFn = copyWorkspace
+
+func wasCancelled(ctx context.Context, err error) bool {
+	return (ctx != nil && ctx.Err() != nil) || errors.Is(err, context.Canceled)
+}
+
+// markCancelledStep menandai langkah aktif dibatalkan beserta konversi dan audit.
+func (s *Service) markCancelledStep(projectID, conversionID, step string) {
+	bg := context.Background()
+	_ = s.setStep(bg, conversionID, step, StepCancelled, nil, "", msgCancelled)
+	_ = s.setConversionStatus(bg, conversionID, StatusCancelled)
+	if err := audit.Log(bg, s.db, audit.Entry{
+		ProjectID: projectID, Action: "convert.cancel",
+		EntityType: "project_conversion", EntityID: conversionID,
+		Details: map[string]any{"step": step},
+	}); err != nil {
+		s.logWarn("gagal mencatat audit pembatalan konversi", "project_id", projectID, "error", err.Error())
+	}
+	s.emitProgress(projectID, conversionID, step, StepCancelled, "", msgCancelled)
+	s.emitProgress(projectID, conversionID, "", "", "", "")
+}
+
 func errInvalidConvertField(field, message string) *apperr.Error {
 	return apperr.New(apperr.CodeValInvalid, message).WithDetail("field", field)
 }
@@ -219,6 +242,10 @@ func (s *Service) runWorkspace(ctx context.Context, projectID, conversionID stri
 		s.emitProgress(projectID, conversionID, step, status, code, msg)
 	}
 	fail := func(step string, err error) {
+		if wasCancelled(ctx, err) {
+			s.markCancelledStep(projectID, conversionID, step)
+			return
+		}
 		ae := apperr.From(err)
 		code, msg := apperr.CodeAppInternal, "Terjadi kesalahan internal."
 		if ae != nil {
@@ -251,7 +278,7 @@ func (s *Service) runWorkspace(ctx context.Context, projectID, conversionID stri
 			if input.SourceKind == SourceClone {
 				err = s.git.Clone(ctx, input.GitURL, input.GitBranch, target)
 			} else {
-				_, err = copyWorkspace(ctx, input.SourcePath, target)
+				_, err = copyWorkspaceFn(ctx, input.SourcePath, target)
 			}
 			if err != nil {
 				fail(step, err)
@@ -280,6 +307,14 @@ func (s *Service) runWorkspace(ctx context.Context, projectID, conversionID stri
 			_ = os.RemoveAll(target)
 		}
 		fail(step, err)
+		return
+	}
+	if ctx.Err() != nil {
+		if input.SourceKind != SourceExisting {
+			_ = s.projects.DetachFolder(bg, projectID)
+			_ = os.RemoveAll(target)
+		}
+		s.markCancelledStep(projectID, conversionID, step)
 		return
 	}
 	summary := map[string]any{
@@ -325,8 +360,16 @@ func (s *Service) runStackStep(ctx context.Context, projectID, conversionID stri
 	}
 	_ = s.setStep(ctx, conversionID, step, StepRunning, nil, "", "")
 	emit(StepRunning, "", "")
+	if ctx.Err() != nil {
+		s.markCancelledStep(projectID, conversionID, step)
+		return false
+	}
 	summary, err := s.detectStack(ctx, projectID)
 	if err != nil {
+		if wasCancelled(ctx, err) {
+			s.markCancelledStep(projectID, conversionID, step)
+			return false
+		}
 		ae := apperr.From(err)
 		code, msg := apperr.CodeAppInternal, "Gagal mendeteksi stack proyek."
 		if ae != nil {
@@ -336,6 +379,10 @@ func (s *Service) runStackStep(ctx context.Context, projectID, conversionID stri
 		_ = s.setConversionStatus(context.Background(), conversionID, StatusFailed)
 		s.auditStep(projectID, conversionID, step, StepFailed)
 		emit(StepFailed, code, msg)
+		return false
+	}
+	if ctx.Err() != nil {
+		s.markCancelledStep(projectID, conversionID, step)
 		return false
 	}
 	_ = s.setStep(ctx, conversionID, step, StepDone, summary, "", "")
@@ -375,6 +422,10 @@ func (s *Service) rescanWorkspace(ctx context.Context, projectID, conversionID s
 	_ = s.setStep(bg, conversionID, step, StepRunning, nil, "", "")
 	scan, err := s.projects.ScanFolder(bg, projectID)
 	if err != nil {
+		if wasCancelled(ctx, err) {
+			s.markCancelledStep(projectID, conversionID, step)
+			return
+		}
 		ae := apperr.From(err)
 		code, msg := apperr.CodeAppInternal, "Gagal memindai folder workspace."
 		if ae != nil {
@@ -384,6 +435,10 @@ func (s *Service) rescanWorkspace(ctx context.Context, projectID, conversionID s
 		_ = s.setConversionStatus(bg, conversionID, StatusFailed)
 		s.auditStep(projectID, conversionID, step, StepFailed)
 		s.emitProgress(projectID, conversionID, step, StepFailed, code, msg)
+		return
+	}
+	if ctx.Err() != nil {
+		s.markCancelledStep(projectID, conversionID, step)
 		return
 	}
 	summary := map[string]any{

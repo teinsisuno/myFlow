@@ -680,39 +680,9 @@ func relevanceTokens(pageName, route string, nodeKeys []string, selectedNodeKey 
 }
 
 // isSecretSourcePath melaporkan path file rahasia yang tidak boleh dikirim ke
-// provider AI (aturan sama dengan denylist digest fitur Convert).
+// provider AI (delegasi ke denylist bersama internal/fspath).
 func isSecretSourcePath(relPath string) bool {
-	p := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(relPath), `\`, `/`))
-	if p == "" {
-		return true
-	}
-	segs := strings.Split(p, "/")
-	if segs[0] == ".git" {
-		return true
-	}
-	base := segs[len(segs)-1]
-	if base == ".env" || strings.HasPrefix(base, ".env.") {
-		return true
-	}
-	for _, suf := range []string{".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".secret"} {
-		if strings.HasSuffix(base, suf) {
-			return true
-		}
-	}
-	if strings.HasPrefix(base, "id_rsa") || strings.HasPrefix(base, "id_ed25519") {
-		return true
-	}
-	if strings.Contains(base, "credential") || strings.Contains(base, "secret") {
-		return true
-	}
-	switch base {
-	case ".npmrc", ".netrc", ".pypirc":
-		return true
-	}
-	if strings.HasPrefix(base, "service-account") && strings.HasSuffix(base, ".json") {
-		return true
-	}
-	return false
+	return fspath.IsSecretPath(relPath)
 }
 
 func safeRelPath(rel string) (string, bool) {
