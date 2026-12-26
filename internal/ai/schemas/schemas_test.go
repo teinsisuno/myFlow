@@ -20,8 +20,10 @@ func TestNamesCompleteAndSorted(t *testing.T) {
 		"architecture_discussion_sync",
 		"architecture_structure_doc",
 		"architecture_structure_revision",
-		"binding_draft", "context", "decision_extraction",
-		"design_tokens_patch", "error_fix", "requirement_draft", "ui_page_generation",
+		"binding_draft", "context",
+		"convert_arch_db", "convert_arch_decisions", "convert_arch_structure",
+		"convert_backend", "convert_design", "convert_idea", "convert_uiux",
+		"decision_extraction", "design_tokens_patch", "error_fix", "requirement_draft", "ui_page_generation",
 		"ux_suggestion",
 	}
 	got := Names()

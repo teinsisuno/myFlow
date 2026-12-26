@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://myflow.local/schemas/convert_design.schema.json",
+  "title": "Convert Design System",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tokens",
+    "components",
+    "pointers"
+  ],
+  "properties": {
+    "tokens": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "category",
+          "tokenKey",
+          "value",
+          "notes"
+        ],
+        "properties": {
+          "category": {
+            "enum": [
+              "color",
+              "typography",
+              "spacing",
+              "radius",
+              "shadow",
+              "breakpoint",
+              "layout"
+            ]
+          },
+          "tokenKey": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9.-]*$",
+            "maxLength": 100
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        }
+      }
+    },
+    "components": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "category",
+          "variant",
+          "description",
+          "htmlTemplate",
+          "css"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "category": {
+            "enum": [
+              "button",
+              "input",
+              "card",
+              "table",
+              "modal",
+              "dropdown",
+              "navigation",
+              "form",
+              "feedback",
+              "other"
+            ]
+          },
+          "variant": {
+            "type": "string",
+            "maxLength": 30
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "htmlTemplate": {
+            "type": "string",
+            "maxLength": 50000
+          },
+          "css": {
+            "type": "string",
+            "maxLength": 50000
+          }
+        }
+      }
+    },
+    "pointers": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "lineStart": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lineEnd": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "symbol": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "entityKey": {
+            "type": "string",
+            "maxLength": 120
+          }
+        }
+      }
+    }
+  }
+}

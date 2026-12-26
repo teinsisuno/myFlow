@@ -3,6 +3,7 @@ package validator
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -182,11 +183,152 @@ func runExtraChecks(ctx context.Context, schemaName string, data map[string]any,
 		err = c.checkErrorFix(data)
 	case "context", "agent_plan":
 		// Hanya validasi schema.
+	default:
+		if strings.HasPrefix(schemaName, "convert_") {
+			err = c.checkConvertPointers(data)
+		}
 	}
 	if err != nil {
 		return nil, err
 	}
 	return c.issues, nil
+}
+
+// checkConvertPointers memvalidasi seluruh objek `pointers` pada output
+// schema convert_*: path relatif aman yang benar-benar ada di file_index
+// proyek, rentang baris masuk akal, dan total pointer dibatasi.
+func (c *checkContext) checkConvertPointers(data map[string]any) error {
+	const maxConvertPointers = 300
+	total := 0
+	var walk func(path string, v any) error
+	walk = func(path string, v any) error {
+		switch t := v.(type) {
+		case map[string]any:
+			for k, val := range t {
+				child := path + "." + k
+				if path == "" {
+					child = k
+				}
+				if k == "pointers" {
+					list, ok := val.([]any)
+					if !ok {
+						continue
+					}
+					for i, item := range list {
+						loc := fmt.Sprintf("%s[%d]", child, i)
+						total++
+						if total > maxConvertPointers {
+							c.add(loc, "jumlah pointer melebihi batas 300")
+							continue
+						}
+						m, ok := item.(map[string]any)
+						if !ok {
+							c.add(loc, "pointer harus berupa objek")
+							continue
+						}
+						if err := c.checkConvertPointer(loc, m); err != nil {
+							return err
+						}
+					}
+					continue
+				}
+				if err := walk(child, val); err != nil {
+					return err
+				}
+			}
+		case []any:
+			for i, item := range t {
+				if err := walk(fmt.Sprintf("%s[%d]", path, i), item); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	return walk("", data)
+}
+
+func (c *checkContext) checkConvertPointer(loc string, p map[string]any) error {
+	rel, _ := p["path"].(string)
+	if !convertPointerPathRe.MatchString(rel) || strings.HasPrefix(rel, "/") || len(rel) > maxConvertPointerPathLen {
+		c.add(loc+".path", "path pointer harus relatif (huruf, angka, . _ - /) tanpa '..'")
+		return nil
+	}
+	for _, seg := range strings.Split(rel, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			c.add(loc+".path", "path pointer tidak boleh memuat segmen kosong, '.' atau '..'")
+			return nil
+		}
+	}
+	if strings.HasPrefix(rel, ".git/") || rel == ".git" {
+		c.add(loc+".path", "pointer tidak boleh menunjuk isi .git")
+		return nil
+	}
+	start, okStart := jsonNumberInt(p["lineStart"])
+	end, okEnd := jsonNumberInt(p["lineEnd"])
+	if !okStart || !okEnd || start < 0 || end < 0 {
+		c.add(loc+".lineStart", "nomor baris pointer tidak valid")
+		return nil
+	}
+	if end > 0 && end < start {
+		c.add(loc+".lineEnd", "lineEnd harus >= lineStart")
+		return nil
+	}
+	if s, _ := p["symbol"].(string); len(s) > maxConvertPointerTextLen {
+		c.add(loc+".symbol", "symbol terlalu panjang")
+	}
+	if s, _ := p["note"].(string); len(s) > maxConvertPointerTextLen {
+		c.add(loc+".note", "catatan pointer terlalu panjang")
+	}
+	if !c.dbReady() {
+		return nil
+	}
+	var one int
+	err := c.d.QueryRowContext(c.ctx,
+		`SELECT 1 FROM file_index WHERE project_id = ? AND rel_path = ?`, c.projectID, rel).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		c.add(loc+".path", "file pointer tidak ada di indeks file proyek: "+rel)
+		return nil
+	}
+	if err != nil {
+		return db.MapError(err)
+	}
+	return nil
+}
+
+const (
+	maxConvertPointerPathLen = 500
+	maxConvertPointerTextLen = 200
+)
+
+var convertPointerPathRe = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
+
+// jsonNumberInt membaca angka JSON (json.Number/int/float64) menjadi int;
+// nilai absen/tidak valid → (0, false).
+func jsonNumberInt(v any) (int, bool) {
+	switch n := v.(type) {
+	case json.Number:
+		i, err := n.Int64()
+		if err != nil {
+			f, ferr := n.Float64()
+			if ferr != nil || f != float64(int(f)) {
+				return 0, false
+			}
+			return int(f), true
+		}
+		return int(i), true
+	case int:
+		return n, true
+	case float64:
+		if n != float64(int(n)) {
+			return 0, false
+		}
+		return int(n), true
+	case nil:
+		return 0, true
+	default:
+		return 0, false
+	}
 }
 
 // checkRequirementDraft: output The Idea (requirements/user_stories/
