@@ -65,7 +65,7 @@ function busy(name: string): boolean {
 <template>
   <section class="rounded-lg border border-mf-border bg-mf-surface p-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-[15px] font-semibold text-mf-text">{{ t('convert.result.title') }}</h2>
+      <h2 class="text-[15px] font-semibold text-mf-text">{{ t('convert.progressTitle') }}</h2>
       <span
         class="rounded-full border border-mf-border px-2 py-0.5 text-[11px] font-medium text-mf-muted"
         :data-conversion-status="conversion.status"

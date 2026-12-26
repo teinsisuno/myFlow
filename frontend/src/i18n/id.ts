@@ -160,6 +160,7 @@ export const t = {
   },
   convert: {
     title: 'Convert Proyek',
+    progressTitle: 'Status Konversi',
     subtitle: 'Ambil proyek lama lewat clone Git, salin folder, atau pakai folder yang ada. AI menganalisis kode lalu membuat dokumen MyFlow.',
     source: {
       label: 'Sumber workspace',

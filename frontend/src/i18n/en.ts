@@ -160,6 +160,7 @@ export const t = {
   },
   convert: {
     title: 'Convert Project',
+    progressTitle: 'Conversion Status',
     subtitle: 'Bring in an existing project by cloning a Git repo, copying a folder, or using an existing folder. AI analyzes the code and creates MyFlow documents.',
     source: {
       label: 'Workspace source',

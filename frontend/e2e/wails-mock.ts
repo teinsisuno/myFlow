@@ -77,8 +77,36 @@ export interface MockSeedApproval {
   decidedNote?: string
 }
 
+export interface MockConversionStep {
+  step: string
+  status: string
+  summary?: Record<string, unknown>
+  errorCode?: string
+  errorMessage?: string
+}
+
+export interface MockConversionPointer {
+  relPath: string
+  lineStart?: number
+  symbol?: string
+  note?: string
+}
+
+export interface MockConversion {
+  id?: string
+  projectId: string
+  sourceKind?: string
+  sourceRef?: string
+  sourceBranch?: string
+  targetPath?: string
+  status: string
+  steps?: MockConversionStep[]
+  pointers?: Record<string, MockConversionPointer[]>
+}
+
 export interface MockSeed {
   projects?: MockSeedProject[]
+  conversions?: MockConversion[]
   settings?: Record<string, string>
   tasks?: MockSeedTask[]
   approvals?: MockSeedApproval[]
@@ -748,6 +776,8 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
     let backupPickPath = seedArg.backupPickPath ?? 'C:\\mock\\external\\myflow-external.db'
     let seq = 0
     const nextId = (prefix: string) => `${prefix}-${++seq}`
+    const conversions: Record<string, MockConversion> = {}
+    for (const c of seedArg.conversions ?? []) conversions[c.projectId] = clone(c)
 
     const emptyDomain = (): MockDomain => ({
       idea: null,
@@ -3269,6 +3299,70 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
       lines.push('## Database Schema', '', '_Belum ada skema database._', '')
       lines.push('## API', '', '_Belum ada endpoint API._', '')
       return { format: 'markdown', filename: `arsitektur-${slug}.md`, content: lines.join('\n') + '\n' }
+    }
+
+    const mockConvertNoAiSteps = (): MockConversionStep[] => [
+      { step: 'workspace', status: 'done', summary: { files: 3, added: 3, changed: 0, removed: 0 } },
+      {
+        step: 'stack',
+        status: 'done',
+        summary: {
+          languages: [{ name: 'TypeScript', files: 3 }],
+          frameworks: ['Vue'],
+          packageManagers: ['npm'],
+          databases: [],
+          entryFiles: ['src/main.ts'],
+          fileCount: 3,
+        },
+      },
+      ...['idea', 'arch_decisions', 'arch_structure', 'arch_db', 'design', 'uiux', 'backend'].map(
+        (step): MockConversionStep => ({
+          step,
+          status: 'skipped',
+          errorCode: 'MF-AI-CONFIG',
+          errorMessage: 'Belum ada provider/model AI yang dikonfigurasi.',
+        }),
+      ),
+    ]
+
+    const convertPayload = (conv: MockConversion) => {
+      const pointerCounts: Record<string, number> = {}
+      for (const [module, list] of Object.entries(conv.pointers ?? {})) {
+        pointerCounts[module] = list.length
+      }
+      const active = conv.status === 'preparing' || conv.status === 'analyzing'
+      const steps = (conv.steps ?? mockConvertNoAiSteps()).map((st, i) => ({
+        id: `step-${conv.projectId}-${st.step}`,
+        step: st.step,
+        position: i,
+        status: st.status,
+        summary: st.summary ?? null,
+        errorCode: st.errorCode ?? '',
+        errorMessage: st.errorMessage ?? '',
+        startedAt: '',
+        finishedAt: active ? '' : nowIso(),
+      }))
+      return {
+        id: conv.id ?? `conv-${conv.projectId}`,
+        projectId: conv.projectId,
+        sourceKind: conv.sourceKind ?? 'existing',
+        sourceRef: conv.sourceRef ?? '',
+        sourceBranch: conv.sourceBranch ?? '',
+        targetPath: conv.targetPath ?? '',
+        status: conv.status,
+        startedAt: nowIso(),
+        finishedAt: active ? '' : nowIso(),
+        createdAt: nowIso(),
+        updatedAt: nowIso(),
+        steps,
+        pointerCounts,
+      }
+    }
+
+    const requireConversion = (projectId: string): MockConversion => {
+      const conv = conversions[projectId]
+      if (!conv) fail('MF-DB-404', 'Konversi tidak ditemukan.')
+      return conv
     }
 
     const api = {
@@ -6633,6 +6727,122 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
           warnings: pv.warnings,
           reindexed: true,
         }
+      },
+      // --- Convert proyek lama (sesi 21) ---
+      ConvertGet: async (projectId: string) => clone(convertPayload(requireConversion(projectId))),
+      ConvertStart: async (input: {
+        sourceKind?: string
+        name?: string
+        description?: string
+        gitUrl?: string
+        sourcePath?: string
+        targetPath?: string
+      }) => {
+        if (!input?.name || !input.name.trim()) fail('MF-VAL-400', 'Nama proyek wajib diisi.', { field: 'name' })
+        const kind = input.sourceKind || 'existing'
+        if (kind === 'clone' && (!input.gitUrl || !input.gitUrl.trim())) {
+          fail('MF-VAL-400', 'URL repo wajib diisi.', { field: 'gitUrl' })
+        }
+        if ((kind === 'copy' || kind === 'existing') && (!input.sourcePath || !input.sourcePath.trim())) {
+          fail('MF-VAL-400', 'Path folder wajib diisi.', { field: 'sourcePath' })
+        }
+        if ((kind === 'clone' || kind === 'copy') && (!input.targetPath || !input.targetPath.trim())) {
+          fail('MF-VAL-400', 'Folder tujuan wajib diisi.', { field: 'targetPath' })
+        }
+        const tpl = templates.find((t) => t.templateKey === 'blank') ?? templates[0]
+        const id = nextId('proj')
+        const now = nowIso()
+        const folderPath = kind === 'existing' ? input.sourcePath!.trim() : input.targetPath!.trim()
+        const project: MockProject = {
+          id,
+          userId: '',
+          name: input.name.trim(),
+          description: (input.description ?? '').trim(),
+          status: 'active',
+          templateId: tpl.id,
+          templateKey: tpl.templateKey,
+          templateName: tpl.name,
+          deletedAt: '',
+          createdAt: now,
+          updatedAt: now,
+          folder: {
+            id: nextId('folder'),
+            projectId: id,
+            path: folderPath,
+            kind: kind === 'existing' ? 'connected' : 'created',
+            isActive: true,
+            isNetwork: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+        }
+        projects.unshift(project)
+        domain[id] = emptyDomain()
+        projectSettings[id] = {}
+        addActivity(id, 'convert.start')
+        const conv: MockConversion = {
+          id: nextId('conv'),
+          projectId: id,
+          sourceKind: kind,
+          sourceRef: kind === 'clone' ? input.gitUrl!.trim() : input.sourcePath!.trim(),
+          targetPath: input.targetPath ?? '',
+          status: 'ready',
+          pointers: { idea: [{ relPath: 'README.md', lineStart: 1, note: 'ringkasan proyek' }] },
+        }
+        conversions[id] = conv
+        persist()
+        return { project: clone(project), conversion: clone(convertPayload(conv)) }
+      },
+      ConvertStartAnalysis: async (projectId: string) => {
+        const conv = requireConversion(projectId)
+        conv.status = 'ready'
+        conv.steps = mockConvertNoAiSteps()
+        persist()
+        return clone(convertPayload(conv))
+      },
+      ConvertRetryStep: async (projectId: string, step: string) => {
+        const conv = requireConversion(projectId)
+        const steps = conv.steps ?? mockConvertNoAiSteps()
+        const idx = steps.findIndex((st) => st.step === step)
+        if (idx < 0) fail('MF-VAL-400', 'Langkah konversi tidak valid.', { field: 'step' })
+        steps[idx] = { step, status: 'done', summary: { retried: true } }
+        conv.steps = steps
+        persist()
+        return clone(convertPayload(conv))
+      },
+      ConvertCancel: async (projectId: string) => {
+        const conv = requireConversion(projectId)
+        conv.status = 'cancelled'
+        conv.steps = (conv.steps ?? mockConvertNoAiSteps()).map((st) =>
+          st.status === 'running' ? { ...st, status: 'cancelled' } : st,
+        )
+        persist()
+        return clone(convertPayload(conv))
+      },
+      ConvertPointersList: async (projectId: string, module: string) => {
+        const conv = requireConversion(projectId)
+        const entries = module
+          ? [[module, conv.pointers?.[module] ?? []] as const]
+          : Object.entries(conv.pointers ?? {})
+        const out: Array<Record<string, unknown>> = []
+        let i = 0
+        for (const [mod, list] of entries) {
+          for (const p of list) {
+            i++
+            out.push({
+              id: `ptr-${projectId}-${i}`,
+              module: mod,
+              entityType: mod === 'idea' ? 'project_idea' : 'ui_page',
+              entityId: `entity-${mod}`,
+              relPath: p.relPath,
+              lineStart: p.lineStart ?? 0,
+              lineEnd: 0,
+              symbol: p.symbol ?? '',
+              note: p.note ?? '',
+            })
+          }
+        }
+        return out
       },
     }
 
