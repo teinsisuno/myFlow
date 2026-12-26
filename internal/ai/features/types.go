@@ -129,6 +129,9 @@ type ChatResult struct {
 	UserMessage      architecture.Message `json:"userMessage"`
 	AssistantMessage architecture.Message `json:"assistantMessage"`
 	Usage            providers.Usage      `json:"usage"`
+	// DocsSyncError berisi peringatan bila sinkronisasi dokumen arsitektur
+	// otomatis gagal; chat tetap tersimpan dan sukses.
+	DocsSyncError string `json:"docsSyncError,omitempty"`
 }
 
 // DesignAiRequest adalah input instruksi perubahan Design System.

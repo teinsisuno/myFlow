@@ -328,7 +328,10 @@ func TestIdeaGenerateCreatesDraftOnlyAndInsight(t *testing.T) {
 
 func TestArchitectureChatStreamingAndStorage(t *testing.T) {
 	e := newTestEnv(t)
-	mock := &mockProvider{replies: []string{"Berikut rekomendasi **arsitektur**: gunakan SQLite + Go."}}
+	mock := &mockProvider{replies: []string{
+		"Berikut rekomendasi **arsitektur**: gunakan SQLite + Go.",
+		`{"reply":"Dokumen disinkronkan.","documents":{"decisions":{"decisions":[]},"structure":{"summary":"","entries":[],"modules":[]},"db_diagram":{"title":"Diagram Database","source":"","notes":""}}}`,
+	}}
 	srv := mock.start(t)
 	e.configure(t, srv.URL)
 	ctx := context.Background()
@@ -362,11 +365,21 @@ func TestArchitectureChatStreamingAndStorage(t *testing.T) {
 	if msgs[1].Meta["taskId"] != res.TaskID {
 		t.Fatalf("meta assistant = %+v", msgs[1].Meta)
 	}
-	tl, _ := e.mgr.ListTasks(ctx, e.project, tasks.TaskFilter{Engine: tasks.EngineAssistant})
-	if len(tl) != 1 || tl[0].Status != tasks.StatusCompleted || tl[0].TaskType != "architecture_chat" {
-		t.Fatalf("tasks = %+v", tl)
+	if res.DocsSyncError != "" {
+		t.Fatalf("DocsSyncError = %q, want kosong", res.DocsSyncError)
 	}
-	if usage, _ := e.mgr.UsageSummary(ctx, e.project); usage.TotalRequests != 1 || usage.PromptTokens != 1000 {
+	tl, _ := e.mgr.ListTasks(ctx, e.project, tasks.TaskFilter{Engine: tasks.EngineAssistant})
+	if len(tl) != 2 {
+		t.Fatalf("tasks = %+v, want 2 (chat + sync)", tl)
+	}
+	taskTypes := map[string]string{}
+	for _, task := range tl {
+		taskTypes[task.TaskType] = task.Status
+	}
+	if taskTypes["architecture_chat"] != tasks.StatusCompleted || taskTypes["architecture_document_sync"] != tasks.StatusCompleted {
+		t.Fatalf("tasks = %+v", taskTypes)
+	}
+	if usage, _ := e.mgr.UsageSummary(ctx, e.project); usage.TotalRequests != 2 || usage.PromptTokens != 2000 {
 		t.Fatalf("usage = %+v", usage)
 	}
 	if n := countRows(t, e.d, `SELECT COUNT(*) FROM audit_logs WHERE project_id = ? AND action = ?`, e.project, actionChatSend); n != 1 {

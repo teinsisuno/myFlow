@@ -100,11 +100,13 @@ func (s *Service) ChatSend(ctx context.Context, projectID, content string) (*Cha
 	}); err != nil {
 		s.logWarn("gagal mencatat audit chat AI", "error", err.Error())
 	}
+	syncWarning := s.syncArchitectureDocuments(ctx, projectID)
 	return &ChatResult{
 		TaskID:           res.TaskID,
 		UserMessage:      userMsg,
 		AssistantMessage: assistantMsg,
 		Usage:            res.Usage,
+		DocsSyncError:    syncWarning,
 	}, nil
 }
 
