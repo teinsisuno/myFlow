@@ -11,6 +11,7 @@ import {
 import type { architecture } from '../../wailsjs/go/models'
 import { call, toApiError } from '../lib/api'
 import { t } from '../i18n'
+import { useAiFeaturesStore } from '../stores/aiFeatures'
 import { useProjectStore } from '../stores/project'
 import PageHeader from '../components/common/PageHeader.vue'
 import EmptyState from '../components/common/EmptyState.vue'
@@ -23,6 +24,7 @@ type RightTab = 'decisions' | 'structure' | 'db_diagram' | 'export'
 const RIGHT_TABS: RightTab[] = ['decisions', 'structure', 'db_diagram', 'export']
 
 const store = useProjectStore()
+const ai = useAiFeaturesStore()
 const router = useRouter()
 const rightTab = ref<RightTab>('decisions')
 const messages = ref<architecture.Message[]>([])
@@ -164,6 +166,7 @@ watch(
     resetOpen.value = false
     resetError.value = null
     resetting.value = false
+    void ai.loadForProject(projectId, true)
     if (projectId) void loadCollections(projectId)
   },
   { immediate: true },

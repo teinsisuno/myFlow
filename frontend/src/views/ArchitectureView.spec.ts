@@ -25,6 +25,8 @@ const routerPush = vi.hoisted(() => vi.fn())
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: routerPush }) }))
 
 vi.mock('../../wailsjs/go/main/App', () => ({
+  AiFeaturesStatus: vi.fn().mockResolvedValue({ configured: false }),
+  AiProposalsList: vi.fn().mockResolvedValue([]),
   ArchitectureChatSend: vi.fn(),
   ArchitectureDocumentApprove: vi.fn(),
   ArchitectureDocumentMessagesList: vi.fn(),

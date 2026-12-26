@@ -105,7 +105,7 @@ func TestCreateBackupListAndManifest(t *testing.T) {
 	if !regexp.MustCompile(`^myflow-\d{8}-\d{6}\.db$`).MatchString(item.File) {
 		t.Fatalf("nama file = %q", item.File)
 	}
-	if item.Kind != KindManual || item.AppVersion != "1.2.3" || item.SchemaVersion != 15 || item.ProjectCount != 1 {
+	if item.Kind != KindManual || item.AppVersion != "1.2.3" || item.SchemaVersion != 16 || item.ProjectCount != 1 {
 		t.Fatalf("item = %+v", item)
 	}
 	if item.SizeBytes <= 0 || len(item.SHA256) != 64 {
@@ -166,7 +166,7 @@ func TestValidateBackupAcceptValidAndRejectCorruptOrNewer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ValidateBackup valid: %v", err)
 	}
-	if !v.IntegrityOK || !v.ManifestMatched || v.Kind != KindManual || v.ProjectCount != 1 || v.SchemaVersion != 15 || v.LatestSchemaVersion != 15 {
+	if !v.IntegrityOK || !v.ManifestMatched || v.Kind != KindManual || v.ProjectCount != 1 || v.SchemaVersion != 16 || v.LatestSchemaVersion != 16 {
 		t.Fatalf("validation = %+v", v)
 	}
 	if v.SHA256 != item.SHA256 || v.SizeBytes != item.SizeBytes || v.AppVersion != "1.2.3" {

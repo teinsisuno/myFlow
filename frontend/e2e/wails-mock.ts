@@ -227,6 +227,27 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       updatedAt: string
     }
 
+    interface MockArchDocument {
+      id: string
+      projectId: string
+      tab: string
+      version: number
+      status: string
+      content: Record<string, unknown>
+      createdAt: string
+      updatedAt: string
+      approvedAt: string
+    }
+
+    interface MockArchDocumentMessage {
+      id: string
+      documentId: string
+      role: string
+      content: string
+      meta: Record<string, unknown>
+      createdAt: string
+    }
+
     interface MockDesignToken {
       id: string
       projectId: string
@@ -569,6 +590,8 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       decisions: MockDecision[]
       modules: MockModule[]
       diagrams: MockDiagram[]
+      documents: MockArchDocument[]
+      documentMessages: MockArchDocumentMessage[]
       tokens: number
       components: number
       pages: number
@@ -735,6 +758,8 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       decisions: [],
       modules: [],
       diagrams: [],
+      documents: [],
+      documentMessages: [],
       designTokens: [],
       designComponents: [],
       componentVersions: {},
@@ -965,6 +990,8 @@ export async function installWailsMock(page: Page, seed: MockSeed = {}): Promise
       d.decisions ??= []
       d.modules ??= []
       d.diagrams ??= []
+      d.documents ??= []
+      d.documentMessages ??= []
       d.designTokens ??= []
       d.designComponents ??= []
       d.componentVersions ??= {}
@@ -2995,6 +3022,255 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
       return p
     }
 
+    const DOC_TABS = ['decisions', 'structure', 'db_diagram']
+
+    const defaultDocContent = (tab: string): Record<string, unknown> => {
+      if (tab === 'decisions') return { decisions: [] }
+      if (tab === 'structure') return { summary: '', entries: [], modules: [] }
+      return { title: 'Diagram Database', source: '', notes: '' }
+    }
+
+    const ensureDocsMock = (projectId: string, d: MockDomain) => {
+      if (!d.documents) d.documents = []
+      if (!d.documentMessages) d.documentMessages = []
+      for (const tab of DOC_TABS) {
+        if (d.documents.some((doc) => doc.tab === tab)) continue
+        let content = defaultDocContent(tab)
+        if (tab === 'decisions' && d.decisions.length > 0) {
+          content = {
+            decisions: d.decisions.map((dec, i) => ({
+              key: `legacy-${i + 1}`,
+              code: dec.decisionCode,
+              title: dec.title,
+              description: dec.description,
+              rationale: dec.rationale,
+              alternatives: dec.alternatives ?? [],
+            })),
+          }
+        } else if (tab === 'structure' && d.modules.length > 0) {
+          content = {
+            summary: '',
+            entries: [],
+            modules: d.modules.map((mod, i) => ({
+              key: `mod-${i + 1}`,
+              name: mod.name,
+              folder: '',
+              responsibility: mod.responsibility,
+              description: mod.description,
+              dependsOn: mod.dependsOn ?? [],
+            })),
+          }
+        } else if (tab === 'db_diagram') {
+          const er = d.diagrams.find((dg) => dg.source.startsWith('erDiagram'))
+          if (er) content = { title: er.title, source: er.source, notes: '' }
+        }
+        const now = nowIso()
+        d.documents.push({
+          id: nextId('doc'),
+          projectId,
+          tab,
+          version: 1,
+          status: 'draft',
+          content,
+          createdAt: now,
+          updatedAt: now,
+          approvedAt: '',
+        })
+      }
+    }
+
+    const findDocMock = (projectId: string, d: MockDomain, tab: string): MockArchDocument => {
+      ensureDocsMock(projectId, d)
+      const doc = d.documents.find((x) => x.tab === tab)
+      if (!doc) fail('MF-DB-404', 'Dokumen arsitektur tidak ditemukan.')
+      return doc
+    }
+
+    const docIsEmptyMock = (doc: MockArchDocument): boolean => {
+      const c = doc.content as Record<string, any>
+      if (doc.tab === 'decisions') return !Array.isArray(c.decisions) || c.decisions.length < 1
+      if (doc.tab === 'structure') {
+        return !Array.isArray(c.entries) || !Array.isArray(c.modules) || c.entries.length < 1 || c.modules.length < 1
+      }
+      if (doc.tab === 'db_diagram') {
+        return !c.title || !c.source || !String(c.source).trim().startsWith('erDiagram')
+      }
+      return true
+    }
+
+    const syncDocsFromChatMock = (projectId: string, d: MockDomain, text: string) => {
+      ensureDocsMock(projectId, d)
+      const now = nowIso()
+      for (const doc of d.documents) {
+        if (doc.status !== 'draft') continue
+        if (doc.tab === 'decisions') {
+          if (Array.isArray((doc.content as Record<string, any>).decisions) && (doc.content as Record<string, any>).decisions.length > 0) continue
+          doc.content = {
+            decisions: [
+              {
+                key: 'sqlite',
+                title: 'Pakai SQLite',
+                description: `Keputusan dari diskusi: ${text}`,
+                rationale: 'Ringan dan lokal',
+                alternatives: ['PostgreSQL'],
+              },
+            ],
+          }
+        } else if (doc.tab === 'structure') {
+          const c = doc.content as Record<string, any>
+          if (Array.isArray(c.entries) && c.entries.length > 0 && Array.isArray(c.modules) && c.modules.length > 0) continue
+          doc.content = {
+            summary: 'Struktur dari diskusi',
+            entries: [{ path: 'internal', type: 'folder', description: 'Kode aplikasi' }],
+            modules: [
+              { key: 'core', name: 'Core', folder: 'internal', description: '', responsibility: 'Logika inti', dependsOn: [] },
+            ],
+          }
+        } else if (doc.tab === 'db_diagram') {
+          const c = doc.content as Record<string, any>
+          if (typeof c.source === 'string' && c.source.startsWith('erDiagram')) continue
+          doc.content = { title: 'Diagram Database', source: 'erDiagram\n  USER ||--o{ ORDER : places', notes: 'Dari diskusi' }
+        }
+        doc.updatedAt = now
+      }
+    }
+
+    const syncApprovedDocMock = (projectId: string, d: MockDomain, doc: MockArchDocument) => {
+      const now = nowIso()
+      const c = doc.content as Record<string, any>
+      if (doc.tab === 'decisions') {
+        let maxNum = 0
+        for (const dec of d.decisions) {
+          const match = /^ADR-(\d+)$/.exec(dec.decisionCode)
+          if (match) maxNum = Math.max(maxNum, Number(match[1]))
+        }
+        d.decisions = (Array.isArray(c.decisions) ? c.decisions : []).map((item: Record<string, any>, idx: number) => {
+          const existing = d.decisions.find((x) => x.title === item.title)
+          if (existing) {
+            return {
+              ...existing,
+              title: String(item.title ?? ''),
+              description: String(item.description ?? ''),
+              rationale: String(item.rationale ?? ''),
+              alternatives: Array.isArray(item.alternatives) ? item.alternatives.map(String) : [],
+              status: 'approved',
+              version: doc.version,
+              updatedAt: now,
+              approvedAt: existing.approvedAt || now,
+            }
+          }
+          maxNum += 1
+          return {
+            id: nextId('dec'),
+            projectId,
+            decisionCode: item.code ? String(item.code) : `ADR-${String(maxNum + idx).padStart(3, '0')}`,
+            title: String(item.title ?? ''),
+            description: String(item.description ?? ''),
+            rationale: String(item.rationale ?? ''),
+            alternatives: Array.isArray(item.alternatives) ? item.alternatives.map(String) : [],
+            status: 'approved',
+            version: doc.version,
+            createdAt: now,
+            updatedAt: now,
+            approvedAt: now,
+            lockedAt: '',
+          }
+        })
+      } else if (doc.tab === 'structure') {
+        const modules = Array.isArray(c.modules) ? c.modules : []
+        d.modules = modules.map((m: Record<string, any>) => {
+          const existing = d.modules.find((x) => x.name === m.name)
+          if (existing) {
+            return {
+              ...existing,
+              name: String(m.name ?? ''),
+              description: String(m.description ?? ''),
+              responsibility: String(m.responsibility ?? ''),
+              dependsOn: Array.isArray(m.dependsOn) ? m.dependsOn.map(String) : [],
+              updatedAt: now,
+            }
+          }
+          return {
+            id: nextId('mod'),
+            projectId,
+            name: String(m.name ?? ''),
+            description: String(m.description ?? ''),
+            responsibility: String(m.responsibility ?? ''),
+            dependsOn: Array.isArray(m.dependsOn) ? m.dependsOn.map(String) : [],
+            createdAt: now,
+            updatedAt: now,
+          }
+        })
+      } else if (doc.tab === 'db_diagram') {
+        const existing = d.diagrams.find((x) => x.title === String(c.title ?? ''))
+        const diagram: MockDiagram = {
+          id: existing?.id ?? nextId('diag'),
+          projectId,
+          title: String(c.title ?? 'Diagram Database'),
+          kind: 'mermaid',
+          source: String(c.source ?? ''),
+          createdAt: existing?.createdAt ?? now,
+          updatedAt: now,
+        }
+        d.diagrams = existing ? d.diagrams.map((x) => (x.id === existing.id ? diagram : x)) : [...d.diagrams, diagram]
+      }
+    }
+
+    const architectureExportMock = (projectId: string, format: string) => {
+      const p = findProject(projectId)
+      const d = domainFor(p)
+      ensureDocsMock(projectId, d)
+      const fmt = trimText(format).toLowerCase()
+      if (fmt !== 'markdown' && fmt !== 'json') {
+        fail('MF-VAL-400', 'Format export harus markdown atau json.', { field: 'format' })
+      }
+      const slug = slugify(p.name)
+      const stack = projectSettings[p.id]?.initial_stack ?? ''
+      const docs = [...d.documents].sort((a, b) => DOC_TABS.indexOf(a.tab) - DOC_TABS.indexOf(b.tab))
+      if (fmt === 'json') {
+        const data = {
+          exportedAt: nowIso(),
+          project: { id: p.id, name: p.name, description: p.description },
+          stack,
+          decisions: clone(d.decisions),
+          modules: clone(d.modules),
+          folder: { path: '', files: [] },
+          databaseSchemas: [],
+          apiEndpoints: [],
+          diagrams: clone(d.diagrams),
+          architectureDocuments: docs.map((doc) => ({
+            tab: doc.tab,
+            version: doc.version,
+            status: doc.status,
+            approvedAt: doc.approvedAt,
+            content: doc.content,
+          })),
+        }
+        return { format: 'json', filename: `arsitektur-${slug}.json`, content: JSON.stringify(data, null, 2) + '\n' }
+      }
+      const lines: string[] = []
+      lines.push(`# Arsitektur Proyek — ${p.name}`, '')
+      lines.push(`- **Project ID**: ${p.id}`)
+      lines.push(`- **Deskripsi**: ${p.description || '-'}`)
+      lines.push(`- **Diekspor**: ${nowIso()}`, '')
+      lines.push('## Technology Stack', '', stack || '_Belum ada catatan stack._', '')
+      lines.push('## Dokumen Arsitektur', '')
+      for (const doc of docs) {
+        lines.push(`### ${doc.tab}`, '')
+        lines.push(`- **Status**: **${doc.status.toUpperCase()}**`)
+        lines.push(`- **Versi**: ${doc.version}`)
+        if (doc.approvedAt) lines.push(`- **Disetujui**: ${doc.approvedAt}`)
+        lines.push('', JSON.stringify(doc.content, null, 2), '')
+      }
+      lines.push('## Struktur Folder', '')
+      const folderPath = typeof p.folder?.path === 'string' ? p.folder.path : ''
+      if (!folderPath) lines.push('_Belum ada folder workspace._', '')
+      else lines.push(`- **Folder workspace**: ${folderPath}`, '')
+      lines.push('## Database Schema', '', '_Belum ada skema database._', '')
+      lines.push('## API', '', '_Belum ada endpoint API._', '')
+      return { format: 'markdown', filename: `arsitektur-${slug}.md`, content: lines.join('\n') + '\n' }
+    }
+
     const api = {
       AuthStatus: async () => ({ needsSetup: false, authenticated: !sessionCleared, username: sessionCleared ? '' : 'tengku' }),
       AuthLogin: async (username: string) => {
@@ -3798,7 +4074,7 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
         d.diagrams.splice(idx, 1)
         persist()
       },
-      ArchitectureExport: async (projectId: string, format: string) => {
+      ArchitectureExportLegacy: async (projectId: string, format: string) => {
         const p = findProject(projectId)
         const d = domainFor(p)
         const fmt = trimText(format).toLowerCase()
@@ -3867,6 +4143,129 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
           lines.push(`### ${dg.title} (${dg.kind})`, '', `~~~${dg.kind}`, dg.source, '~~~', '')
         }
         return { format: 'markdown', filename: `arsitektur-${slug}.md`, content: lines.join('\n') + '\n' }
+      },
+
+      ArchitectureDocumentsGet: async (projectId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        ensureDocsMock(projectId, d)
+        return DOC_TABS.map((tab) => clone(d.documents.find((doc) => doc.tab === tab)!))
+      },
+      ArchitectureDocumentMessagesList: async (projectId: string, tab: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const doc = findDocMock(projectId, d, tab)
+        return clone(d.documentMessages.filter((m) => m.documentId === doc.id))
+      },
+      ArchitectureDocumentRevise: async (projectId: string, tab: string, message: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const doc = findDocMock(projectId, d, tab)
+        const msg = trimText(message)
+        if (!msg) fail('MF-VAL-400', 'Pesan revisi wajib diisi.', { field: 'message' })
+        const taskId = addAiTask(projectId, 'architecture_document_revision', msg)
+        const now = nowIso()
+        const userMsg: MockArchDocumentMessage = {
+          id: nextId('docmsg'), documentId: doc.id, role: 'user', content: msg, meta: {}, createdAt: now,
+        }
+        d.documentMessages.push(userMsg)
+        const c = doc.content as Record<string, any>
+        const seq = nextId('rev')
+        let nextContent: Record<string, unknown>
+        if (tab === 'decisions') {
+          const list = Array.isArray(c.decisions) ? [...c.decisions] : []
+          list.push({
+            key: `rev-${seq}`,
+            title: msg,
+            description: 'Hasil revisi mock',
+            rationale: 'Mock',
+            alternatives: [],
+          })
+          nextContent = { decisions: list }
+        } else if (tab === 'structure') {
+          const entries = Array.isArray(c.entries) && c.entries.length > 0
+            ? c.entries
+            : [{ path: 'internal', type: 'folder', description: 'Kode' }]
+          const modules = Array.isArray(c.modules) ? [...c.modules] : []
+          modules.push({
+            key: `rev-${seq}`,
+            name: `Modul Revisi ${seq}`,
+            folder: 'internal',
+            responsibility: msg,
+            description: 'Hasil revisi mock',
+            dependsOn: [],
+          })
+          nextContent = { summary: String(c.summary ?? 'Struktur'), entries, modules }
+        } else {
+          const label = msg.replace(/[^a-zA-Z0-9]/g, ' ').trim() || 'relasi'
+          nextContent = {
+            title: String(c.title ?? 'Diagram Database') || 'Diagram Database',
+            source: `erDiagram\n  A ||--o{ B : ${label}`,
+            notes: msg,
+          }
+        }
+        const changed = JSON.stringify(nextContent) !== JSON.stringify(doc.content)
+        if (changed) {
+          if (doc.status === 'final') {
+            doc.version += 1
+            doc.status = 'draft'
+            doc.approvedAt = ''
+          }
+          doc.content = nextContent
+          doc.updatedAt = now
+        }
+        const assistantMsg: MockArchDocumentMessage = {
+          id: nextId('docmsg'),
+          documentId: doc.id,
+          role: 'assistant',
+          content: `Dokumen ${tab} diperbarui.`,
+          meta: { taskId, changed },
+          createdAt: nowIso(),
+        }
+        d.documentMessages.push(assistantMsg)
+        addActivity(projectId, 'architecture.document.revision')
+        persist()
+        return {
+          document: clone(doc),
+          userMessage: clone(userMsg),
+          assistantMessage: clone(assistantMsg),
+          taskId,
+        }
+      },
+      ArchitectureDocumentApprove: async (projectId: string, tab: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        const doc = findDocMock(projectId, d, tab)
+        if (doc.status === 'final') fail('MF-VAL-400', 'Dokumen sudah final.', { field: 'status' })
+        if (docIsEmptyMock(doc)) fail('MF-VAL-400', 'Dokumen masih kosong.', { field: 'content' })
+        syncApprovedDocMock(projectId, d, doc)
+        const now = nowIso()
+        doc.status = 'final'
+        doc.approvedAt = now
+        doc.updatedAt = now
+        addActivity(projectId, 'architecture.document.approve')
+        persist()
+        return clone(doc)
+      },
+      ArchitectureReset: async (projectId: string) => {
+        const p = findProject(projectId)
+        const d = domainFor(p)
+        d.documents = []
+        d.documentMessages = []
+        d.messages = []
+        d.decisions = []
+        d.modules = []
+        d.diagrams = []
+        d.proposals = (d.proposals ?? []).filter(
+          (prop) => prop.type !== 'decision' && prop.type !== 'architecture_diagram',
+        )
+        addActivity(projectId, 'architecture.reset')
+        persist()
+      },
+      ArchitectureExport: async (projectId: string, format: string) => architectureExportMock(projectId, format),
+      ArchitectureExportSave: async (projectId: string, format: string) => {
+        const out = architectureExportMock(projectId, format)
+        return `C:/mock-export/${out.filename}`
       },
 
       // --- Backend Wiring: endpoint, bindings, skema, rules & tester (sesi 11) ---
@@ -5456,11 +5855,13 @@ body{margin:0;padding:16px;background:var(--color-background,#f8fafc);color:var(
           id: nextId('msg'), projectId, sessionId: '', role: 'assistant', content: reply, meta: { taskId }, createdAt: nowIso(),
         }
         d.messages.push(aiMsg)
+        syncDocsFromChatMock(projectId, d, text)
         addActivity(projectId, 'ai.chat.send')
         persist()
         return {
           taskId, userMessage: clone(userMsg), assistantMessage: clone(aiMsg),
           usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 },
+          docsSyncError: '',
         }
       },
       ArchitectureAiGenerate: async (projectId: string, request: Record<string, unknown>) => {

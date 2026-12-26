@@ -82,7 +82,7 @@ test('The Idea tanpa provider: tombol AI nonaktif dan menampilkan tautan Setting
   await expect(actions.locator('[data-ai-action="analyze"]')).toHaveCount(0)
 })
 
-test('Architecture: kirim pesan → balasan AI tersimpan, Jadikan Keputusan, usulan keputusan disetujui', async ({
+test('Architecture: kirim pesan → balasan AI tersimpan dan dokumen arsitektur terisi', async ({
   page,
 }) => {
   const pageErrors: string[] = []
@@ -103,32 +103,16 @@ test('Architecture: kirim pesan → balasan AI tersimpan, Jadikan Keputusan, usu
   const assistant = page.locator('[data-message-id][data-role="assistant"]')
   await expect(assistant).toContainText('Rekomendasi arsitektur')
   await expect(assistant.locator('strong')).toContainText('arsitektur')
+  await expect(assistant.locator('[data-action="decision-from-message"]')).toHaveCount(0)
+  await expect(page.locator('[data-right-tab="ai"]')).toHaveCount(0)
 
-  // Tombol "Jadikan Keputusan" membuka form keputusan draft terisi dari pesan.
-  await assistant.locator('[data-action="decision-from-message"]').click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog.locator('#decision-title')).toHaveValue(/Rekomendasi/)
-  await dialog.getByRole('button', { name: 'Batal' }).click()
-  await expect(dialog).toBeHidden()
-
-  // Tab Usulan AI: usulkan keputusan → pending → setujui → keputusan draft dibuat.
-  await page.locator('[data-right-tab="ai"]').click()
-  const aiPanel = page.locator('[data-arch-ai-panel]')
-  await aiPanel.locator('[data-action="arch-ai-extract"]').click()
-  const prop = aiPanel.locator('[data-proposal-type="decision"]')
-  await expect(prop).toHaveCount(1)
-  await expect(prop).toContainText('Gunakan SQLite')
-  await prop.locator('[data-action="ai-proposal-approve"]').click()
-  const confirm = page.getByRole('dialog')
-  await confirm.locator('#ai-proposal-note').fill('setuju')
-  await confirm.locator('[data-action="ai-proposal-approve-confirm"]').click()
-  await expect(aiPanel.locator('[data-proposal-type="decision"]')).toHaveCount(0)
-
-  await page.locator('[data-right-tab="decisions"]').click()
-  const decision = page.locator('[data-decision-id]')
-  await expect(decision).toHaveCount(1)
-  await expect(decision).toContainText('Gunakan SQLite')
-  await expect(decision).toContainText('Draft')
+  // Sinkronisasi otomatis mengisi ketiga draft dokumen.
+  await expect(page.locator('[data-doc-panel]')).toContainText('Pakai SQLite')
+  await expect(page.locator('[data-doc-status]')).toContainText('Draft v1')
+  await page.locator('[data-right-tab="structure"]').click()
+  await expect(page.locator('[data-doc-panel]')).toContainText('Core')
+  await page.locator('[data-right-tab="db_diagram"]').click()
+  await expect(page.locator('[data-doc-mermaid]')).toContainText('erDiagram')
 
   expect(pageErrors).toEqual([])
 })
