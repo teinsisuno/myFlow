@@ -168,8 +168,10 @@ func normalizeStructureDoc(doc *StructureDoc) error {
 	}
 
 	namesByLower := make(map[string]string, len(doc.Modules))
+	namesByKeyLower := make(map[string]string, len(doc.Modules))
 	for _, m := range doc.Modules {
 		namesByLower[strings.ToLower(m.Name)] = m.Name
+		namesByKeyLower[strings.ToLower(m.Key)] = m.Name
 	}
 	for i := range doc.Modules {
 		m := &doc.Modules[i]
@@ -179,7 +181,11 @@ func normalizeStructureDoc(doc *StructureDoc) error {
 		canonical := make([]string, 0, len(m.DependsOn))
 		seen := make(map[string]bool, len(m.DependsOn))
 		for _, dep := range m.DependsOn {
-			actual, ok := namesByLower[strings.ToLower(dep)]
+			lower := strings.ToLower(dep)
+			actual, ok := namesByLower[lower]
+			if !ok {
+				actual, ok = namesByKeyLower[lower]
+			}
 			if !ok {
 				return errInvalidField("modules.dependsOn", "Modul dependensi tidak ditemukan: "+dep)
 			}

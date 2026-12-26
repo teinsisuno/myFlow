@@ -202,3 +202,21 @@ func TestNormalizeStructureDependsOnCaseInsensitive(t *testing.T) {
 		requireCode(t, err, apperr.CodeValInvalid)
 	}
 }
+
+func TestNormalizeStructureDependsOnModuleKey(t *testing.T) {
+	raw := `{"summary":"","entries":[{"path":"internal/app","type":"folder","description":""}],"modules":[
+		{"key":"app-domain","name":"App Domain","folder":"internal/app","responsibility":"Domain","description":"","dependsOn":[]},
+		{"key":"app-http","name":"App HTTP","folder":"internal/http","responsibility":"HTTP","description":"","dependsOn":["app-domain"]}
+	]}`
+	got, err := normalizeDocumentContent(DocTabStructure, json.RawMessage(raw))
+	if err != nil {
+		t.Fatalf("dependsOn memakai key modul harus diterima: %v", err)
+	}
+	var doc StructureDoc
+	if err := json.Unmarshal(got, &doc); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(doc.Modules) != 2 || len(doc.Modules[1].DependsOn) != 1 || doc.Modules[1].DependsOn[0] != "App Domain" {
+		t.Errorf("dependsOn key harus dikanonikkan ke nama modul: %+v", doc.Modules)
+	}
+}
