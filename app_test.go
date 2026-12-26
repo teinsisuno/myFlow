@@ -769,7 +769,11 @@ func TestArchitectureBindingsFlow(t *testing.T) {
 	if md.Format != "markdown" || md.Filename != "arsitektur-toko-online.md" {
 		t.Errorf("export metadata = %+v", md)
 	}
-	for _, want := range []string{"ADR-001 — Pakai SQLite 3", "**LOCKED**", "## Modul", "### Auth", "Alur login v2"} {
+	for _, want := range []string{
+		"## Dokumen Arsitektur", "#### ADR-001 — Pakai SQLite 3",
+		"### Struktur Folder & Modul", "#### Auth (key:",
+		"## Diagram Lain", "Alur login v2",
+	} {
 		if !strings.Contains(md.Content, want) {
 			t.Errorf("export markdown tidak memuat %q", want)
 		}

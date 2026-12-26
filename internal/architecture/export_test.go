@@ -38,33 +38,31 @@ func TestExportArchitectureMarkdown(t *testing.T) {
 	projectID := env.createProject(t, "Toko Online")
 	env.seedExportFixture(t, projectID)
 
-	d1, err := env.svc.CreateDecision(env.ctx, projectID, DecisionInput{
+	if _, err := env.svc.CreateDecision(env.ctx, projectID, DecisionInput{
 		Title: "Pakai SQLite", Description: "Database lokal", Rationale: "Ringan dan andal",
 		Alternatives: []string{"PostgreSQL", "MySQL"},
-	})
-	if err != nil {
-		t.Fatalf("create d1: %v", err)
-	}
-	if _, err := env.svc.SetDecisionStatus(env.ctx, projectID, d1.ID, DecisionApproved); err != nil {
-		t.Fatalf("approve d1: %v", err)
-	}
-	if _, err := env.svc.SetDecisionStatus(env.ctx, projectID, d1.ID, DecisionLocked); err != nil {
-		t.Fatalf("lock d1: %v", err)
-	}
-	if _, err := env.svc.CreateDecision(env.ctx, projectID, DecisionInput{
-		Title: "Pakai REST API", Description: "API JSON", Rationale: "Sederhana",
 	}); err != nil {
-		t.Fatalf("create d2: %v", err)
+		t.Fatalf("create decision: %v", err)
 	}
-	if _, err := env.svc.CreateModule(env.ctx, projectID, ModuleInput{
-		Name: "Auth", Description: "Autentikasi", Responsibility: "Verifikasi pengguna", DependsOn: []string{"Core"},
-	}); err != nil {
-		t.Fatalf("create module: %v", err)
+	if _, err := env.svc.GetDocuments(env.ctx, projectID); err != nil {
+		t.Fatalf("GetDocuments: %v", err)
+	}
+	if _, err := env.svc.ApproveDocument(env.ctx, projectID, DocTabDecisions); err != nil {
+		t.Fatalf("approve decisions: %v", err)
+	}
+	setDraftDocContent(t, env, projectID, DocTabStructure, `{"summary":"Struktur","entries":[
+		{"path":"internal/auth","type":"folder","description":"Auth"}
+	],"modules":[
+		{"key":"auth","name":"Auth","folder":"internal/auth","description":"Autentikasi","responsibility":"Verifikasi pengguna","dependsOn":[]}
+	]}`)
+	setDraftDocContent(t, env, projectID, DocTabDBDiagram, dbDiagramValid)
+	if _, err := env.svc.ApproveDocument(env.ctx, projectID, DocTabDBDiagram); err != nil {
+		t.Fatalf("approve db diagram: %v", err)
 	}
 	if _, err := env.svc.CreateDiagram(env.ctx, projectID, DiagramInput{
 		Title: "Alur login", Source: "graph TD\n  A-->B",
 	}); err != nil {
-		t.Fatalf("create diagram: %v", err)
+		t.Fatalf("create legacy diagram: %v", err)
 	}
 
 	res, err := env.svc.ExportArchitecture(env.ctx, projectID, " Markdown ")
@@ -84,35 +82,37 @@ func TestExportArchitectureMarkdown(t *testing.T) {
 		"Toko daring untuk UMKM",
 		"## Technology Stack",
 		"Go + Wails + Vue",
-		"## Keputusan Arsitektur",
-		"### ADR-001 — Pakai SQLite",
-		"- **Status**: **LOCKED**",
-		"Gemini",
-	} {
-		if want == "Gemini" {
-			continue
-		}
-		if !strings.Contains(md, want) {
-			t.Errorf("markdown tidak memuat %q", want)
-		}
-	}
-	for _, want := range []string{
-		"Database lokal", "Ringan dan andal", "- PostgreSQL", "- MySQL", "- **Disetujui**: ",
-		"- **Dikunci**: ", "### ADR-002 — Pakai REST API", "- **Status**: **DRAFT**",
-		"## Modul", "### Auth", "Verifikasi pengguna", "- **Bergantung pada**: Core",
+		"## Dokumen Arsitektur",
+		"### Keputusan",
+		"#### ADR-001 — Pakai SQLite",
+		"- **Key**: `pakai-sqlite",
+		"- **Status**: **FINAL**",
+		"- **Versi**: 1",
+		"Database lokal", "Ringan dan andal", "- PostgreSQL", "- MySQL",
+		"### Struktur Folder & Modul",
+		"- **Status**: **DRAFT**",
+		"`internal/auth` (folder)",
+		"#### Auth (key: auth)",
+		"Verifikasi pengguna",
+		"### Diagram DB",
+		"erDiagram",
+		"## Diagram Lain",
+		"### Alur login (mermaid)",
+		"A-->B",
 		"## Struktur Folder", "D:/Proyek/toko", "`main.go` (go)", "`src/app.ts` (typescript)",
 		"## Database Schema", "### products", "| id | INTEGER | tidak | ya | primary key |",
 		"## API", "### GET /api/v1/products", "Daftar produk",
-		"## Diagram", "### Alur login (mermaid)", "A-->B",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("markdown tidak memuat %q", want)
 		}
 	}
-
-	// Urutan decision mengikuti decision_code.
-	if strings.Index(md, "ADR-001") > strings.Index(md, "ADR-002") {
-		t.Errorf("ADR-001 harus muncul sebelum ADR-002")
+	for _, unwanted := range []string{
+		"## Keputusan Arsitektur", "## Modul", "## Diagram\n",
+	} {
+		if strings.Contains(md, unwanted) {
+			t.Errorf("markdown masih memuat heading duplikat %q", unwanted)
+		}
 	}
 }
 
@@ -179,6 +179,15 @@ func TestExportArchitectureJSONAndEmpty(t *testing.T) {
 	if len(data.Diagrams) != 1 || data.Diagrams[0].Title != "Alur" {
 		t.Errorf("diagrams = %+v", data.Diagrams)
 	}
+	if len(data.ArchitectureDocuments) != 3 {
+		t.Fatalf("architectureDocuments = %d, want 3", len(data.ArchitectureDocuments))
+	}
+	wantTabs := []string{DocTabDecisions, DocTabStructure, DocTabDBDiagram}
+	for i, d := range data.ArchitectureDocuments {
+		if d.Tab != wantTabs[i] || d.Version != 1 || d.Status != DocStatusDraft || len(d.Content) == 0 {
+			t.Errorf("architectureDocuments[%d] = %+v", i, d)
+		}
+	}
 
 	// Proyek kosong: semua bagian tetap ada, array JSON [] bukan null.
 	empty := env.createProject(t, "Kosong")
@@ -187,19 +196,22 @@ func TestExportArchitectureJSONAndEmpty(t *testing.T) {
 		t.Fatalf("export kosong markdown: %v", err)
 	}
 	for _, want := range []string{
-		"_Belum ada catatan stack._", "_Belum ada keputusan arsitektur._", "_Belum ada modul._",
+		"_Belum ada catatan stack._", "_Belum ada keputusan arsitektur._",
+		"_Belum ada entri folder._", "_Belum ada modul._", "_Belum ada diagram database._",
 		"_Belum ada folder workspace._", "_Belum ada skema database._", "_Belum ada endpoint API._",
-		"_Belum ada diagram._",
 	} {
 		if !strings.Contains(emptyRes.Content, want) {
 			t.Errorf("export kosong tidak memuat %q", want)
 		}
 	}
+	if strings.Contains(emptyRes.Content, "## Diagram Lain") {
+		t.Error("Diagram Lain tidak boleh muncul bila tidak ada diagram legacy")
+	}
 	emptyJSON, err := env.svc.ExportArchitecture(env.ctx, empty, "json")
 	if err != nil {
 		t.Fatalf("export kosong json: %v", err)
 	}
-	for _, want := range []string{`"decisions": []`, `"modules": []`, `"databaseSchemas": []`, `"apiEndpoints": []`, `"diagrams": []`, `"files": []`, `"columns": []`} {
+	for _, want := range []string{`"decisions": []`, `"modules": []`, `"databaseSchemas": []`, `"apiEndpoints": []`, `"diagrams": []`, `"files": []`, `"columns": []`, `"architectureDocuments": [`} {
 		if want == `"columns": []` {
 			continue // kolom hanya ada di dalam schema
 		}
@@ -211,8 +223,11 @@ func TestExportArchitectureJSONAndEmpty(t *testing.T) {
 	if err := json.Unmarshal([]byte(emptyJSON.Content), &emptyData); err != nil {
 		t.Fatalf("json kosong invalid: %v", err)
 	}
-	if emptyData.Decisions == nil || emptyData.Modules == nil || emptyData.Folder.Files == nil {
+	if emptyData.Decisions == nil || emptyData.Modules == nil || emptyData.Folder.Files == nil || emptyData.ArchitectureDocuments == nil {
 		t.Errorf("slice JSON kosong harus [] bukan null: %+v", emptyData)
+	}
+	if len(emptyData.ArchitectureDocuments) != 3 {
+		t.Errorf("architectureDocuments kosong = %d, want 3 draft", len(emptyData.ArchitectureDocuments))
 	}
 }
 

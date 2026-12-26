@@ -22,9 +22,13 @@ MyFlow adalah aplikasi desktop Windows untuk mengelola seluruh spesifikasi dan a
 Isi empat field wajib (yang dibangun, masalah, solusi, hasil yang diharapkan) — autosave 800 ms + tombol **Simpan**. Field tambahan (target pengguna, scope, out-of-scope, batasan, asumsi, risiko, dll.) dapat dibuka lewat bagian collapsible. Tab **Requirements**, **User Stories**, dan **Acceptance Criteria** mendukung tambah/edit/hapus, filter status, serta **Setujui/Tolak**. Butir berstatus Draft dari AI tidak otomatis menjadi resmi — harus disetujui. Bar AI (setelah provider dikonfigurasi) dapat membuat draft requirement atau menjadikan pesan chat sebagai usulan keputusan (`source=ai` selalu draft).
 
 ### 02 — Diskusi Arsitektur
-- **Diskusi**: kirim pesan (Markdown aman, streaming AI opsional) — tersimpan per proyek.
-- **Keputusan (ADR)**: buat `ADR-001` berurutan; status `draft → approved → locked`. Keputusan **LOCKED** tidak dapat diubah/dihapus; membuka kunci wajib alasan eksplisit + tercatat audit. Tombol bandingkan menampilkan perbedaan field antar versi/keputusan.
-- **Modul**, **Diagram**, dan **Export** Markdown/JSON.
+- **Diskusi**: kirim pesan (Markdown aman, streaming AI) dengan konteks **The Idea**. Setelah balasan AI, draft ketiga dokumen arsitektur diperbarui otomatis (dokumen yang sudah Final tidak diubah otomatis).
+- **Tiga dokumen** di tab kanan: **Keputusan** (ADR), **Struktur Folder & Modul**, dan **Diagram DB** (Mermaid `erDiagram`). Tiap tab menampilkan status `Draft vN` / `Final vN`.
+- **Revisi per tab**: tulis permintaan di chat revisi tab → AI menghasilkan dokumen revisi → baca hasilnya → klik **Setuju** untuk memfinalkan. Selama masih draft, semua revisi tetap di versi yang sama; mengubah dokumen **Final** menaikkan versi (`Draft vN+1`) dan versi lama tetap tersimpan sebagai snapshot.
+- Saat Final, dokumen disinkronkan ke keputusan/modul/diagram proyek. Keputusan **LOCKED** tidak bisa diubah dokumen sampai dibuka lewat banner **Buka kunci** di tab Keputusan.
+- **Reset** (dengan konfirmasi) menghapus diskusi, chat revisi, ketiga dokumen + riwayat versi, keputusan, modul, diagram, dan usulan AI arsitektur; The Idea tidak terhapus. Reset ditolak bila masih ada task AI berjalan.
+- **Lanjut ke Desain Sistem** aktif setelah ketiga dokumen Final dan membuka menu **Design System**.
+- **Export** Markdown/JSON memuat ketiga dokumen (status/versi) + pratinjau; tombol **Simpan ke file** menyimpan hasil ke disk. Diagram lama non-dokumen tampil di bagian **Diagram Lain**.
 
 ### 03 — Design System
 - Kelola **token desain** (color, typography, spacing, radius, shadow, breakpoint, layout) — 21 token default di-seed saat proyek dibuat.

@@ -62,17 +62,28 @@ type ExportEndpoint struct {
 	Status      string `json:"status"`
 }
 
+// ExportDocument adalah dokumen arsitektur (draft/final) dalam export.
+type ExportDocument struct {
+	Tab        string          `json:"tab"`
+	Version    int             `json:"version"`
+	Status     string          `json:"status"`
+	ApprovedAt string          `json:"approvedAt"`
+	Content    json.RawMessage `json:"content"`
+}
+
 // ExportData adalah struktur JSON export arsitektur.
 type ExportData struct {
-	ExportedAt      string           `json:"exportedAt"`
-	Project         ExportProject    `json:"project"`
-	Stack           string           `json:"stack"`
-	Decisions       []Decision       `json:"decisions"`
-	Modules         []Module         `json:"modules"`
-	Folder          ExportFolder     `json:"folder"`
-	DatabaseSchemas []ExportSchema   `json:"databaseSchemas"`
-	APIEndpoints    []ExportEndpoint `json:"apiEndpoints"`
-	Diagrams        []Diagram        `json:"diagrams"`
+	ExportedAt            string           `json:"exportedAt"`
+	Project               ExportProject    `json:"project"`
+	Stack                 string           `json:"stack"`
+	Decisions             []Decision       `json:"decisions"`
+	Modules               []Module         `json:"modules"`
+	Folder                ExportFolder     `json:"folder"`
+	DatabaseSchemas       []ExportSchema   `json:"databaseSchemas"`
+	APIEndpoints          []ExportEndpoint `json:"apiEndpoints"`
+	Diagrams              []Diagram        `json:"diagrams"`
+	ArchitectureDocuments []ExportDocument `json:"architectureDocuments"`
+	LegacyDiagrams        []Diagram        `json:"-"`
 }
 
 // ExportArchitecture mengekspor arsitektur proyek ke Markdown atau JSON.
@@ -127,6 +138,19 @@ func (s *Service) ExportArchitecture(ctx context.Context, projectID, format stri
 	}
 	if data.Diagrams, err = s.ListDiagrams(ctx, projectID); err != nil {
 		return ExportResult{}, err
+	}
+	if data.LegacyDiagrams, err = s.listLegacyDiagrams(ctx, projectID); err != nil {
+		return ExportResult{}, err
+	}
+	docs, err := s.GetDocuments(ctx, projectID)
+	if err != nil {
+		return ExportResult{}, err
+	}
+	data.ArchitectureDocuments = make([]ExportDocument, 0, len(docs))
+	for _, d := range docs {
+		data.ArchitectureDocuments = append(data.ArchitectureDocuments, ExportDocument{
+			Tab: d.Tab, Version: d.Version, Status: d.Status, ApprovedAt: d.ApprovedAt, Content: d.Content,
+		})
 	}
 
 	slug := slugify(proj.Name)
@@ -288,7 +312,7 @@ func slugify(name string) string {
 	return slug
 }
 
-func renderArchitectureMarkdown(d ExportData) string {
+func renderArchitectureMarkdownLegacy(d ExportData) string {
 	var b strings.Builder
 
 	fmt.Fprintf(&b, "# Arsitektur Proyek — %s\n\n", d.Project.Name)
