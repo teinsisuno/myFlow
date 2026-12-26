@@ -131,7 +131,7 @@ describe('App (alur autentikasi + App Shell)', () => {
 
     expect(router.currentRoute.value.path).toBe('/dashboard')
     expect(wrapper.find('header h1').text()).toBe(id.pages.dashboard.title)
-    expect(wrapper.findAll('nav a')).toHaveLength(6)
+    expect(wrapper.findAll('nav a')).toHaveLength(7)
     expect(wrapper.text()).toContain(id.nav.backendWiring)
     expect(mockedGetSetting).toHaveBeenCalledWith('ui.theme')
     expect(mockedGetSetting).toHaveBeenCalledWith('ui.locale')
@@ -171,7 +171,7 @@ describe('App (alur autentikasi + App Shell)', () => {
 
     expect(mockedSetup).toHaveBeenCalledWith('tengku', 'rahasia-kuat-123')
     expect(router.currentRoute.value.path).toBe('/dashboard')
-    expect(wrapper.findAll('nav a')).toHaveLength(6)
+    expect(wrapper.findAll('nav a')).toHaveLength(7)
   })
 
   it('semua enam menu dapat diklik dan judul halaman berganti', async () => {
@@ -214,7 +214,7 @@ describe('App (alur autentikasi + App Shell)', () => {
     await settle()
 
     expect(router.currentRoute.value.path).toBe('/dashboard')
-    expect(wrapper.findAll('nav a')).toHaveLength(6)
+    expect(wrapper.findAll('nav a')).toHaveLength(7)
   })
 
   it('membuka Settings dari gear dan berpindah tab lewat query', async () => {

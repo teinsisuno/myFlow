@@ -53,6 +53,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/ui-ux', name: 'ui-ux', component: Dummy },
   { path: '/backend-wiring', name: 'backend-wiring', component: Dummy },
   { path: '/settings', name: 'settings', component: Dummy },
+  { path: '/convert', name: 'convert', component: Dummy },
 ]
 
 async function setup(slots?: Record<string, string>) {
@@ -76,11 +77,11 @@ describe('Sidebar', () => {
     setI18nLocale('id')
   })
 
-  it('merender 6 menu bernomor dengan label i18n dan href yang benar', async () => {
+  it('merender 6 menu bernomor plus tautan Convert dengan label i18n dan href yang benar', async () => {
     const { wrapper } = await setup()
     const links = wrapper.findAll('nav a')
 
-    expect(links).toHaveLength(6)
+    expect(links).toHaveLength(7)
     expect(links.map((l) => l.attributes('href'))).toEqual([
       '/dashboard',
       '/idea',
@@ -88,10 +89,13 @@ describe('Sidebar', () => {
       '/design-system',
       '/ui-ux',
       '/backend-wiring',
+      '/convert',
     ])
+    expect(links[6].text()).toContain(id.nav.convert)
+    expect(links[6].text()).not.toContain('07')
 
     const labels = [id.nav.dashboard, id.nav.idea, id.nav.architecture, id.nav.designSystem, id.nav.uiUx, id.nav.backendWiring]
-    links.forEach((link, index) => {
+    links.slice(0, 6).forEach((link, index) => {
       expect(link.text()).toContain(`0${index + 1}`)
       expect(link.text()).toContain(labels[index])
     })

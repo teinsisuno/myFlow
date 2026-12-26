@@ -53,6 +53,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/ui-ux', name: 'ui-ux', component: Dummy },
   { path: '/backend-wiring', name: 'backend-wiring', component: Dummy },
   { path: '/settings', name: 'settings', component: Dummy, meta: { titleKey: 'pages.settings.title' } },
+  { path: '/convert', name: 'convert', component: Dummy, meta: { titleKey: 'pages.convert.title' } },
 ]
 
 async function mountShell() {
@@ -82,7 +83,7 @@ describe('AppShell + Header', () => {
 
     expect(wrapper.find('aside').exists()).toBe(true)
     expect(wrapper.find('header h1').text()).toBe(id.pages.dashboard.title)
-    expect(wrapper.findAll('nav a')).toHaveLength(6)
+    expect(wrapper.findAll('nav a')).toHaveLength(7)
   })
 
   it('memuat preferensi tema dan bahasa saat AppShell dipasang', async () => {

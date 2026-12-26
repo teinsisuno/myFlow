@@ -58,8 +58,8 @@ func TestSecurityAllBindingsRequireAuth(t *testing.T) {
 			t.Errorf("binding App.js %q tidak ada di *App", name)
 		}
 	}
-	if len(jsNames) != 216 {
-		t.Errorf("jumlah binding App.js = %d, want 216", len(jsNames))
+	if len(jsNames) != 222 {
+		t.Errorf("jumlah binding App.js = %d, want 222", len(jsNames))
 	}
 
 	enumerate := func(stage string) {
