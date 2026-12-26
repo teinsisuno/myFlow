@@ -10,6 +10,7 @@ import UiUxView from '../views/UiUxView.vue'
 import BackendWiringView from '../views/BackendWiringView.vue'
 import SettingsView from '../views/SettingsView.vue'
 import AgentView from '../views/AgentView.vue'
+import ConvertView from '../views/ConvertView.vue'
 import { installAuthGuard } from './guard'
 import { installNavigationTiming } from '../lib/perf'
 
@@ -35,6 +36,12 @@ export const routes: RouteRecordRaw[] = [
         meta: { titleKey: 'pages.dashboard.title' },
       },
       { path: 'idea', name: 'idea', component: IdeaView, meta: { titleKey: 'pages.idea.title' } },
+      {
+        path: 'convert',
+        name: 'convert',
+        component: ConvertView,
+        meta: { titleKey: 'pages.convert.title' },
+      },
       {
         path: 'architecture',
         name: 'architecture',

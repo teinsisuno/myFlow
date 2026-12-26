@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { DashboardSummary } from '../../wailsjs/go/main/App'
-import type { projects } from '../../wailsjs/go/models'
+import { ConvertGet, DashboardSummary } from '../../wailsjs/go/main/App'
+import type { convert, projects } from '../../wailsjs/go/models'
 import { call, toApiError } from '../lib/api'
 import { t } from '../i18n'
 import { useProjectStore } from '../stores/project'
@@ -147,6 +147,7 @@ const summaryError = ref<string | null>(null)
 const createOpen = ref(false)
 const manageOpen = ref(false)
 const formProject = ref<projects.Project | null>(null)
+const lastConversion = ref<convert.Conversion | null>(null)
 
 let summaryRequestSeq = 0
 
@@ -177,12 +178,27 @@ async function loadSummary() {
   }
 }
 
+async function loadConversion() {
+  const project = store.activeProject
+  if (!project) {
+    lastConversion.value = null
+    return
+  }
+  try {
+    lastConversion.value = await call(ConvertGet, project.id)
+  } catch {
+    lastConversion.value = null
+  }
+}
+
 watch(
   () => store.activeProject?.id,
   () => {
     summary.value = null
     summaryError.value = null
+    lastConversion.value = null
     void loadSummary()
+    void loadConversion()
   },
   { immediate: true },
 )
@@ -352,14 +368,24 @@ function formatTime(iso: string): string {
       :title="t('dashboard.emptyTitle')"
       :description="t('dashboard.emptyBody')"
     >
-      <button
-        type="button"
-        class="mt-4 inline-flex items-center gap-1.5 rounded-md bg-mf-primary px-3 py-1.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
-        @click="openCreate"
-      >
-        <i class="bx bx-plus" aria-hidden="true"></i>
-        {{ t('dashboard.createProject') }}
-      </button>
+      <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-md bg-mf-primary px-3 py-1.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
+          @click="openCreate"
+        >
+          <i class="bx bx-plus" aria-hidden="true"></i>
+          {{ t('dashboard.createProject') }}
+        </button>
+        <RouterLink
+          :to="{ name: 'convert' }"
+          data-action="open-convert"
+          class="inline-flex items-center gap-1.5 rounded-md border border-mf-border px-3 py-1.5 text-[13px] font-medium text-mf-text transition-colors hover:bg-mf-app"
+        >
+          <i class="bx bx-import" aria-hidden="true"></i>
+          {{ t('dashboard.convertButton') }}
+        </RouterLink>
+      </div>
     </EmptyState>
 
     <EmptyState
@@ -379,9 +405,30 @@ function formatTime(iso: string): string {
     </EmptyState>
 
     <div v-else class="flex flex-col gap-5">
-      <p class="text-[13px] text-mf-muted">
-        {{ t('dashboard.activeProject', { name: store.activeProject.name }) }}
-      </p>
+      <div class="flex flex-wrap items-center gap-2">
+        <p class="text-[13px] text-mf-muted">
+          {{ t('dashboard.activeProject', { name: store.activeProject.name }) }}
+        </p>
+        <RouterLink
+          :to="{ name: 'convert' }"
+          data-action="open-convert"
+          class="inline-flex items-center gap-1.5 rounded-md border border-mf-border px-2.5 py-1 text-[12px] font-medium text-mf-text transition-colors hover:bg-mf-app"
+        >
+          <i class="bx bx-import" aria-hidden="true"></i>
+          {{ t('dashboard.convertButton') }}
+        </RouterLink>
+        <div
+          v-if="lastConversion"
+          data-widget="lastConversion"
+          class="flex items-center gap-2 rounded-md border border-mf-border bg-mf-surface px-2.5 py-1 text-[12px] text-mf-muted"
+        >
+          <span>{{ t('dashboard.lastConversion.title') }}:</span>
+          <span class="font-medium text-mf-text">{{ t('convert.status.' + lastConversion.status) }}</span>
+          <RouterLink :to="{ name: 'convert' }" class="font-medium text-mf-primary hover:underline">
+            {{ t('dashboard.lastConversion.open') }}
+          </RouterLink>
+        </div>
+      </div>
 
       <div v-if="summaryLoading && !summary" role="status" class="flex items-center gap-2 text-[13px] text-mf-muted">
         <i class="bx bx-loader-alt bx-spin text-base" aria-hidden="true"></i>

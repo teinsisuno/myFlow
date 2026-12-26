@@ -73,6 +73,18 @@ const { logout, loggingOut } = useLogout()
           </RouterLink>
         </li>
       </ul>
+      <RouterLink
+        :to="{ name: 'convert' }"
+        class="mt-2 flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] transition-colors"
+        :class="
+          route.name === 'convert'
+            ? 'bg-mf-primary/15 font-medium text-mf-primary'
+            : 'text-mf-muted hover:bg-mf-app hover:text-mf-text'
+        "
+      >
+        <i class="bx bx-import shrink-0 text-base" aria-hidden="true"></i>
+        <span class="truncate">{{ t('nav.convert') }}</span>
+      </RouterLink>
     </nav>
 
     <footer class="shrink-0 border-t border-mf-border p-3">

@@ -187,6 +187,7 @@ export const useProjectStore = defineStore('project', () => {
     activeProjects,
     archivedProjects,
     activeProject,
+    reload,
     loadProjects,
     setActiveProject,
     create,
