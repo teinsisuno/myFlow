@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://myflow.local/schemas/architecture_db_diagram_doc.schema.json",
+  "title": "Architecture DB Diagram Doc",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "source", "notes"],
+  "properties": {
+    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "source": { "type": "string", "maxLength": 50000, "pattern": "^(\\s*erDiagram[\\s\\S]*)?$" },
+    "notes": { "type": "string", "maxLength": 10000 }
+  }
+}

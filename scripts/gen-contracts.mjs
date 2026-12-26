@@ -23,6 +23,13 @@ const { compile } = require('json-schema-to-typescript')
 
 const TYPE_NAMES = {
   agent_plan: 'AgentPlan',
+  architecture_db_diagram_doc: 'ArchitectureDBDiagramDoc',
+  architecture_db_diagram_revision: 'ArchitectureDBDiagramRevision',
+  architecture_decisions_doc: 'ArchitectureDecisionsDoc',
+  architecture_decisions_revision: 'ArchitectureDecisionsRevision',
+  architecture_discussion_sync: 'ArchitectureDiscussionSync',
+  architecture_structure_doc: 'ArchitectureStructureDoc',
+  architecture_structure_revision: 'ArchitectureStructureRevision',
   binding_draft: 'BindingDraft',
   context: 'ContextContract',
   decision_extraction: 'DecisionExtraction',

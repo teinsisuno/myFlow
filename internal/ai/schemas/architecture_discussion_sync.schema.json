@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://myflow.local/schemas/architecture_discussion_sync.schema.json",
+  "title": "Architecture Discussion Sync",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["reply", "documents"],
+  "properties": {
+    "reply": { "type": "string", "minLength": 1, "maxLength": 4000 },
+    "documents": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decisions", "structure", "db_diagram"],
+      "properties": {
+        "decisions": { "$ref": "#/$defs/decisions_doc" },
+        "structure": { "$ref": "#/$defs/structure_doc" },
+        "db_diagram": { "$ref": "#/$defs/db_diagram_doc" }
+      }
+    }
+  },
+  "$defs": {
+    "decisions_doc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decisions"],
+      "properties": {
+        "decisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "title", "description", "rationale", "alternatives"],
+            "properties": {
+              "key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+              "code": { "type": "string", "maxLength": 40 },
+              "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+              "description": { "type": "string", "maxLength": 10000 },
+              "rationale": { "type": "string", "maxLength": 10000 },
+              "alternatives": {
+                "type": "array",
+                "maxItems": 20,
+                "items": { "type": "string", "maxLength": 2000 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "structure_doc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "entries", "modules"],
+      "properties": {
+        "summary": { "type": "string", "maxLength": 4000 },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "type", "description"],
+            "properties": {
+              "path": { "type": "string", "minLength": 1, "maxLength": 500 },
+              "type": { "enum": ["folder", "file"] },
+              "description": { "type": "string", "maxLength": 4000 }
+            }
+          }
+        },
+        "modules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "name", "folder", "responsibility", "description", "dependsOn"],
+            "properties": {
+              "key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+              "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "folder": { "type": "string", "maxLength": 500 },
+              "responsibility": { "type": "string", "maxLength": 4000 },
+              "description": { "type": "string", "maxLength": 4000 },
+              "dependsOn": {
+                "type": "array",
+                "maxItems": 50,
+                "items": { "type": "string", "maxLength": 120 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "db_diagram_doc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "source", "notes"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "source": { "type": "string", "maxLength": 50000, "pattern": "^(\\s*erDiagram[\\s\\S]*)?$" },
+        "notes": { "type": "string", "maxLength": 10000 }
+      }
+    }
+  }
+}

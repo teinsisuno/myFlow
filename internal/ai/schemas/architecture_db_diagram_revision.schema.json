@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://myflow.local/schemas/architecture_db_diagram_revision.schema.json",
+  "title": "Architecture DB Diagram Revision",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["reply", "document"],
+  "properties": {
+    "reply": { "type": "string", "minLength": 1, "maxLength": 4000 },
+    "document": { "$ref": "#/$defs/db_diagram_doc" }
+  },
+  "$defs": {
+    "db_diagram_doc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "source", "notes"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "source": { "type": "string", "maxLength": 50000, "pattern": "^(\\s*erDiagram[\\s\\S]*)?$" },
+        "notes": { "type": "string", "maxLength": 10000 }
+      }
+    }
+  }
+}

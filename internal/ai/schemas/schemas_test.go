@@ -12,7 +12,15 @@ import (
 
 func TestNamesCompleteAndSorted(t *testing.T) {
 	want := []string{
-		"agent_plan", "binding_draft", "context", "decision_extraction",
+		"agent_plan",
+		"architecture_db_diagram_doc",
+		"architecture_db_diagram_revision",
+		"architecture_decisions_doc",
+		"architecture_decisions_revision",
+		"architecture_discussion_sync",
+		"architecture_structure_doc",
+		"architecture_structure_revision",
+		"binding_draft", "context", "decision_extraction",
 		"design_tokens_patch", "error_fix", "requirement_draft", "ui_page_generation",
 		"ux_suggestion",
 	}
@@ -95,6 +103,75 @@ func TestContextSchemaValidatesMinimalAndRejectsExtra(t *testing.T) {
 	valid["extra_field"] = true
 	if err := sch.Validate(valid); err == nil {
 		t.Fatal("additionalProperties:false harus menolak field asing")
+	}
+}
+
+func TestArchitectureSchemasValidateMinimalAndRejectExtra(t *testing.T) {
+	decisions := map[string]any{
+		"decisions": []any{map[string]any{
+			"key": "sqlite", "title": "Pakai SQLite", "description": "d", "rationale": "r",
+			"alternatives": []any{"Postgres"},
+		}},
+	}
+	structure := map[string]any{
+		"summary": "Struktur",
+		"entries": []any{map[string]any{"path": "internal", "type": "folder", "description": "Kode"}},
+		"modules": []any{map[string]any{
+			"key": "core", "name": "Core", "folder": "internal", "responsibility": "Inti",
+			"description": "Modul inti", "dependsOn": []any{},
+		}},
+	}
+	dbDiagram := map[string]any{
+		"title": "ERD", "source": "erDiagram\n  A ||--o{ B : has", "notes": "",
+	}
+	cases := []struct {
+		name string
+		doc  map[string]any
+	}{
+		{"architecture_decisions_doc", decisions},
+		{"architecture_structure_doc", structure},
+		{"architecture_db_diagram_doc", dbDiagram},
+		{"architecture_decisions_revision", map[string]any{"reply": "ok", "document": decisions}},
+		{"architecture_structure_revision", map[string]any{"reply": "ok", "document": structure}},
+		{"architecture_db_diagram_revision", map[string]any{"reply": "ok", "document": dbDiagram}},
+		{"architecture_discussion_sync", map[string]any{
+			"reply": "ok",
+			"documents": map[string]any{
+				"decisions": decisions, "structure": structure, "db_diagram": dbDiagram,
+			},
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sch := compile(t, tc.name)
+			if err := sch.Validate(tc.doc); err != nil {
+				t.Fatalf("minimal harus valid: %v", err)
+			}
+			extra := map[string]any{"extra_field": true}
+			for k, v := range tc.doc {
+				extra[k] = v
+			}
+			if err := sch.Validate(extra); err == nil {
+				t.Fatal("additionalProperties:false harus menolak field asing")
+			}
+		})
+	}
+
+	// Key invalid & source bukan erDiagram ditolak.
+	badKey := map[string]any{"decisions": []any{map[string]any{
+		"key": "Invalid_Key", "title": "T", "description": "", "rationale": "", "alternatives": []any{},
+	}}}
+	if err := compile(t, "architecture_decisions_doc").Validate(badKey); err == nil {
+		t.Fatal("key invalid harus ditolak")
+	}
+	badSource := map[string]any{"title": "ERD", "source": "flowchart TD\nA-->B", "notes": ""}
+	if err := compile(t, "architecture_db_diagram_doc").Validate(badSource); err == nil {
+		t.Fatal("source bukan erDiagram harus ditolak")
+	}
+	if err := compile(t, "architecture_structure_doc").Validate(map[string]any{
+		"summary": "", "entries": []any{}, "modules": []any{},
+	}); err != nil {
+		t.Fatalf("dokumen struktur kosong harus valid secara schema: %v", err)
 	}
 }
 
