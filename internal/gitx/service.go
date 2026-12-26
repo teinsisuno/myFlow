@@ -111,7 +111,15 @@ func (s *Service) requireRepo(ctx context.Context, projectID string, write bool)
 // lingkungan aman (tanpa prompt interaktif). err hanya untuk kegagalan yang
 // bukan exit code Git (binary hilang, timeout).
 func (s *Service) runGit(ctx context.Context, dir string, args ...string) (stdout, stderr string, exitCode int, err error) {
-	timeout := gitTimeout
+	return s.runGitIn(ctx, dir, gitTimeout, args...)
+}
+
+// runGitIn menjalankan git dengan batas waktu eksplisit (dipakai operasi
+// jaringan seperti clone). dir dipakai untuk `-C <dir>`.
+func (s *Service) runGitIn(ctx context.Context, dir string, timeout time.Duration, args ...string) (stdout, stderr string, exitCode int, err error) {
+	if timeout <= 0 {
+		timeout = gitTimeout
+	}
 	if deadline, ok := ctx.Deadline(); ok {
 		if d := time.Until(deadline); d > 0 && d < timeout {
 			timeout = d
