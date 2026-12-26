@@ -83,6 +83,8 @@ func TestSchemaContainsAllExpectedTables(t *testing.T) {
 		"git_repositories", "git_branches", "git_commits", "debug_logs", "test_runs", "test_results",
 		// Integration
 		"mcp_servers", "mcp_permissions", "external_integrations",
+		// Convert
+		"project_conversions", "convert_steps", "source_pointers",
 	}
 	for _, name := range expected {
 		if !tableExists(t, d, name) {
@@ -102,8 +104,8 @@ func TestMigrationsRecorded(t *testing.T) {
 	if minVer != 1 {
 		t.Errorf("versi minimum = %d, want 1", minVer)
 	}
-	if maxVer != 16 {
-		t.Errorf("versi maksimum = %d, want 16", maxVer)
+	if maxVer != 17 {
+		t.Errorf("versi maksimum = %d, want 17", maxVer)
 	}
 	if count != maxVer {
 		t.Errorf("jumlah migrasi tercatat = %d, want %d (tanpa nomor kosong)", count, maxVer)
@@ -519,6 +521,64 @@ func TestRateLimitEventsInsert(t *testing.T) {
 	}
 	if _, err := d.ExecContext(context.Background(), `INSERT INTO rate_limit_events(id, username, event_type, created_at) VALUES (?, 'tengku', 'bogus', ?)`, db.NewID(), now); err == nil {
 		t.Error("event_type tidak dikenal harus ditolak CHECK")
+	}
+}
+
+func TestConvertSchemaObjects(t *testing.T) {
+	d := dbtest.OpenTemp(t)
+	ctx := context.Background()
+	now := db.NowUTC()
+	pid := seedProject(t, d, "Convert")
+
+	convID := db.NewID()
+	mustExec(t, d, `INSERT INTO project_conversions(id, project_id, source_kind, status, started_at, created_at, updated_at)
+		VALUES (?, ?, 'copy', 'preparing', ?, ?, ?)`, convID, pid, now, now, now)
+	if _, err := d.ExecContext(ctx, `INSERT INTO project_conversions(id, project_id, source_kind, status, started_at, created_at, updated_at)
+		VALUES (?, ?, 'magic', 'preparing', ?, ?, ?)`, db.NewID(), pid, now, now, now); err == nil {
+		t.Error("source_kind tidak dikenal harus ditolak CHECK")
+	}
+	if _, err := d.ExecContext(ctx, `INSERT INTO project_conversions(id, project_id, source_kind, status, started_at, created_at, updated_at)
+		VALUES (?, ?, 'clone', 'aneh', ?, ?, ?)`, db.NewID(), pid, now, now, now); err == nil {
+		t.Error("status tidak dikenal harus ditolak CHECK")
+	}
+
+	steps := []string{"workspace", "stack", "idea", "arch_decisions", "arch_structure", "arch_db", "design", "uiux", "backend"}
+	for i, s := range steps {
+		mustExec(t, d, `INSERT INTO convert_steps(id, conversion_id, project_id, step, position, status)
+			VALUES (?, ?, ?, ?, ?, 'pending')`, db.NewID(), convID, pid, s, i)
+	}
+	if _, err := d.ExecContext(ctx, `INSERT INTO convert_steps(id, conversion_id, project_id, step, position, status)
+		VALUES (?, ?, ?, 'idea', 2, 'pending')`, db.NewID(), convID, pid); err == nil {
+		t.Error("UNIQUE(conversion_id, step) harus menolak langkah ganda")
+	}
+	if _, err := d.ExecContext(ctx, `INSERT INTO convert_steps(id, conversion_id, project_id, step, position, status)
+		VALUES (?, ?, ?, 'bogus', 9, 'pending')`, db.NewID(), convID, pid); err == nil {
+		t.Error("step tidak dikenal harus ditolak CHECK")
+	}
+
+	ptrID := db.NewID()
+	mustExec(t, d, `INSERT INTO source_pointers(id, project_id, conversion_id, module, entity_type, entity_id, rel_path, line_start, line_end, symbol, note, created_at)
+		VALUES (?, ?, ?, 'idea', 'project_idea', 'idea-1', 'src/main.ts', 3, 9, 'main', 'titik masuk', ?)`,
+		ptrID, pid, convID, now)
+	if _, err := d.ExecContext(ctx, `INSERT INTO source_pointers(id, project_id, conversion_id, module, entity_type, entity_id, rel_path, line_start, symbol, created_at)
+		VALUES (?, ?, ?, 'idea', 'project_idea', 'idea-1', 'src/main.ts', 3, 'main', ?)`, db.NewID(), pid, convID, now); err == nil {
+		t.Error("pointer ganda pada kunci unik yang sama harus ditolak")
+	}
+	if _, err := d.ExecContext(ctx, `INSERT INTO source_pointers(id, project_id, conversion_id, module, entity_type, entity_id, rel_path, created_at)
+		VALUES (?, ?, ?, 'lain', 'x', 'y', 'a.ts', ?)`, db.NewID(), pid, convID, now); err == nil {
+		t.Error("module di luar daftar harus ditolak CHECK")
+	}
+	if _, err := d.ExecContext(ctx, `INSERT INTO source_pointers(id, project_id, conversion_id, module, entity_type, entity_id, rel_path, line_start, created_at)
+		VALUES (?, ?, ?, 'idea', 'project_idea', 'idea-2', 'a.ts', -1, ?)`, db.NewID(), pid, convID, now); err == nil {
+		t.Error("line_start negatif harus ditolak CHECK")
+	}
+
+	// Hapus proyek → seluruh baris convert ikut terhapus (cascade).
+	mustExec(t, d, `DELETE FROM projects WHERE id = ?`, pid)
+	for _, table := range []string{"project_conversions", "convert_steps", "source_pointers"} {
+		if n := countRows(t, d, `SELECT COUNT(*) FROM `+table); n != 0 {
+			t.Errorf("%s masih %d baris setelah proyek dihapus", table, n)
+		}
 	}
 }
 
