@@ -79,6 +79,68 @@ type dbDiagramOutput struct {
 	Pointers []pointerSpec `json:"pointers"`
 }
 
+type designTokenItem struct {
+	Category string `json:"category"`
+	TokenKey string `json:"tokenKey"`
+	Value    string `json:"value"`
+	Notes    string `json:"notes"`
+}
+
+type designComponentItem struct {
+	Name         string `json:"name"`
+	Category     string `json:"category"`
+	Variant      string `json:"variant"`
+	Description  string `json:"description"`
+	HTMLTemplate string `json:"htmlTemplate"`
+	CSS          string `json:"css"`
+}
+
+type designOutput struct {
+	Tokens     []designTokenItem     `json:"tokens"`
+	Components []designComponentItem `json:"components"`
+	Pointers   []pointerSpec         `json:"pointers"`
+}
+
+type uiuxPageItem struct {
+	Name        string        `json:"name"`
+	Route       string        `json:"route"`
+	Description string        `json:"description"`
+	Pointers    []pointerSpec `json:"pointers"`
+}
+
+type uiuxOutput struct {
+	Pages    []uiuxPageItem `json:"pages"`
+	Pointers []pointerSpec  `json:"pointers"`
+}
+
+type backendEndpointItem struct {
+	Method      string        `json:"method"`
+	Route       string        `json:"route"`
+	Summary     string        `json:"summary"`
+	Description string        `json:"description"`
+	Pointers    []pointerSpec `json:"pointers"`
+}
+
+type backendColumnItem struct {
+	Name     string `json:"name"`
+	DataType string `json:"dataType"`
+	Nullable bool   `json:"nullable"`
+	Notes    string `json:"notes"`
+}
+
+type backendSchemaItem struct {
+	TableName   string              `json:"tableName"`
+	Description string              `json:"description"`
+	Columns     []backendColumnItem `json:"columns"`
+	Pointers    []pointerSpec       `json:"pointers"`
+}
+
+type backendOutput struct {
+	Endpoints []backendEndpointItem `json:"endpoints"`
+	Schemas   []backendSchemaItem   `json:"schemas"`
+	Pointers  []pointerSpec         `json:"pointers"`
+}
+
 type aiStepConfig struct {
 	TaskType    string
 	Schema      string
@@ -231,8 +293,7 @@ type applyResult struct {
 }
 
 // applyStep menerapkan output AI satu langkah ke service domain dan
-// menyimpan pointer. Task ini menangani idea & arsitektur; langkah lain
-// ditambahkan task berikutnya.
+// menyimpan pointer.
 func (s *Service) applyStep(ctx context.Context, projectID, conversionID, step string, data map[string]any) (map[string]any, error) {
 	var res applyResult
 	var err error
@@ -261,6 +322,24 @@ func (s *Service) applyStep(ctx context.Context, projectID, conversionID, step s
 			return nil, err
 		}
 		res, err = s.applyArchDB(ctx, projectID, out)
+	case StepDesign:
+		var out designOutput
+		if err = decodeAIOutput(data, &out); err != nil {
+			return nil, err
+		}
+		res, err = s.applyDesign(ctx, projectID, out)
+	case StepUIUX:
+		var out uiuxOutput
+		if err = decodeAIOutput(data, &out); err != nil {
+			return nil, err
+		}
+		res, err = s.applyUIUX(ctx, projectID, out)
+	case StepBackend:
+		var out backendOutput
+		if err = decodeAIOutput(data, &out); err != nil {
+			return nil, err
+		}
+		res, err = s.applyBackend(ctx, projectID, out)
 	default:
 		return nil, apperr.New(apperr.CodeAppInternal, "Penerapan langkah "+step+" belum tersedia.")
 	}
