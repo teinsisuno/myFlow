@@ -3,6 +3,7 @@ package db_test
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -63,6 +64,7 @@ func TestSchemaContainsAllExpectedTables(t *testing.T) {
 		"project_ideas", "requirements", "user_stories", "acceptance_criteria",
 		// Architecture
 		"architecture_chats", "architecture_decisions", "architecture_modules", "architecture_diagrams",
+		"architecture_documents", "architecture_document_versions", "architecture_document_messages",
 		// Design System
 		"design_tokens", "design_components", "component_versions",
 		// UI/UX
@@ -100,8 +102,8 @@ func TestMigrationsRecorded(t *testing.T) {
 	if minVer != 1 {
 		t.Errorf("versi minimum = %d, want 1", minVer)
 	}
-	if maxVer != 15 {
-		t.Errorf("versi maksimum = %d, want 15", maxVer)
+	if maxVer != 16 {
+		t.Errorf("versi maksimum = %d, want 16", maxVer)
 	}
 	if count != maxVer {
 		t.Errorf("jumlah migrasi tercatat = %d, want %d (tanpa nomor kosong)", count, maxVer)
@@ -114,6 +116,65 @@ func TestMigrationsRecorded(t *testing.T) {
 	applied, err := d.Migrate(ctx)
 	if err != nil || applied != 0 {
 		t.Errorf("Migrate ulang: applied=%d err=%v, want 0, nil", applied, err)
+	}
+}
+
+func TestArchitectureDocumentSchemaObjects(t *testing.T) {
+	d := dbtest.OpenTemp(t)
+	ctx := context.Background()
+	now := db.NowUTC()
+
+	columns := []struct{ table, column string }{
+		{"architecture_decisions", "doc_key"},
+		{"architecture_modules", "doc_key"},
+		{"architecture_modules", "folder_path"},
+		{"architecture_diagrams", "doc_key"},
+	}
+	for _, c := range columns {
+		n := countRows(t, d,
+			fmt.Sprintf(`SELECT COUNT(*) FROM pragma_table_info('%s') WHERE name = ?`, c.table), c.column)
+		if n != 1 {
+			t.Errorf("kolom %s.%s tidak ditemukan", c.table, c.column)
+		}
+	}
+
+	pid := seedProject(t, d, "Dokumen")
+	insertDoc := func(tab string) string {
+		id := db.NewID()
+		mustExec(t, d, `INSERT INTO architecture_documents(id, project_id, tab, version, status, content_json, created_at, updated_at)
+			VALUES (?, ?, ?, 1, 'draft', '{}', ?, ?)`, id, pid, tab, now, now)
+		return id
+	}
+	docID := insertDoc("decisions")
+	insertDoc("structure")
+	if _, err := d.ExecContext(ctx, `INSERT INTO architecture_documents(id, project_id, tab, version, status, content_json, created_at, updated_at)
+		VALUES (?, ?, 'decisions', 1, 'draft', '{}', ?, ?)`, db.NewID(), pid, now, now); err == nil {
+		t.Fatal("UNIQUE(project_id, tab) harus menolak tab ganda")
+	}
+
+	mustExec(t, d, `INSERT INTO architecture_document_versions(id, document_id, version, content_json, approved_at)
+		VALUES (?, ?, 1, '{}', ?)`, db.NewID(), docID, now)
+	mustExec(t, d, `INSERT INTO architecture_document_messages(id, document_id, role, content, meta_json, created_at)
+		VALUES (?, ?, 'user', 'halo', '{}', ?)`, db.NewID(), docID, now)
+
+	// Partial unique doc_key: duplikat non-kosong ditolak, banyak kosong boleh.
+	mustExec(t, d, `INSERT INTO architecture_decisions(id, project_id, decision_code, title, doc_key, created_at, updated_at)
+		VALUES (?, ?, 'ADR-001', 'Satu', 'kunci-sama', ?, ?)`, db.NewID(), pid, now, now)
+	if _, err := d.ExecContext(ctx, `INSERT INTO architecture_decisions(id, project_id, decision_code, title, doc_key, created_at, updated_at)
+		VALUES (?, ?, 'ADR-002', 'Dua', 'kunci-sama', ?, ?)`, db.NewID(), pid, now, now); err == nil {
+		t.Fatal("unique partial doc_key harus menolak duplikat non-kosong")
+	}
+	mustExec(t, d, `INSERT INTO architecture_decisions(id, project_id, decision_code, title, doc_key, created_at, updated_at)
+		VALUES (?, ?, 'ADR-003', 'Tiga', '', ?, ?)`, db.NewID(), pid, now, now)
+	mustExec(t, d, `INSERT INTO architecture_decisions(id, project_id, decision_code, title, doc_key, created_at, updated_at)
+		VALUES (?, ?, 'ADR-004', 'Empat', '', ?, ?)`, db.NewID(), pid, now, now)
+
+	// Hapus proyek → dokumen, versi, dan pesan ikut cascade.
+	mustExec(t, d, `DELETE FROM projects WHERE id = ?`, pid)
+	for _, table := range []string{"architecture_documents", "architecture_document_versions", "architecture_document_messages"} {
+		if n := countRows(t, d, `SELECT COUNT(*) FROM `+table); n != 0 {
+			t.Errorf("%s tersisa %d setelah proyek dihapus", table, n)
+		}
 	}
 }
 

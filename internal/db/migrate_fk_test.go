@@ -56,13 +56,13 @@ func TestMigration0015PreservesProviderDataAndEnablesOpenCodeKind(t *testing.T) 
 		t.Fatalf("insert model lama: %v", err)
 	}
 
-	// Migrate melanjutkan dari 14 → 15 (migrasi rebuild dengan foreign_keys off).
+	// Migrate melanjutkan dari 14 → 15 (rebuild dengan foreign_keys off) dan 16.
 	applied, err := d.Migrate(ctx)
 	if err != nil {
-		t.Fatalf("Migrate 15: %v", err)
+		t.Fatalf("Migrate 15–16: %v", err)
 	}
-	if applied != 1 {
-		t.Fatalf("migrasi diterapkan = %d, want 1", applied)
+	if applied != 2 {
+		t.Fatalf("migrasi diterapkan = %d, want 2", applied)
 	}
 	var fkEnabled int
 	if err := d.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&fkEnabled); err != nil || fkEnabled != 1 {
