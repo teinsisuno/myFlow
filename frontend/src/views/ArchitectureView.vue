@@ -1,74 +1,99 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
-  ArchitectureAiGenerate,
-  ArchitectureDiagramsList,
+  ArchitectureDocumentMessagesList,
+  ArchitectureDocumentsGet,
   ArchitectureMessagesList,
-  ArchitectureModulesList,
+  ArchitectureReset,
   DecisionsList,
 } from '../../wailsjs/go/main/App'
-import type { architecture, features } from '../../wailsjs/go/models'
+import type { architecture } from '../../wailsjs/go/models'
 import { call, toApiError } from '../lib/api'
 import { t } from '../i18n'
-import { useAiFeaturesStore } from '../stores/aiFeatures'
 import { useProjectStore } from '../stores/project'
 import PageHeader from '../components/common/PageHeader.vue'
 import EmptyState from '../components/common/EmptyState.vue'
-import AiUnavailableNotice from '../components/ai/AiUnavailableNotice.vue'
-import AiGenerationNotice from '../components/ai/AiGenerationNotice.vue'
-import AiProposalPanel from '../components/ai/AiProposalPanel.vue'
+import ModalDialog from '../components/common/ModalDialog.vue'
 import ChatPanel from '../components/architecture/ChatPanel.vue'
-import DecisionsPanel from '../components/architecture/DecisionsPanel.vue'
-import ModulesPanel from '../components/architecture/ModulesPanel.vue'
-import DiagramPanel from '../components/architecture/DiagramPanel.vue'
+import ArchitectureDocumentPanel from '../components/architecture/ArchitectureDocumentPanel.vue'
 import ExportPanel from '../components/architecture/ExportPanel.vue'
 
-type RightTab = 'decisions' | 'modules' | 'diagrams' | 'export' | 'ai'
-const RIGHT_TABS: RightTab[] = ['decisions', 'modules', 'diagrams', 'export', 'ai']
+type RightTab = 'decisions' | 'structure' | 'db_diagram' | 'export'
+const RIGHT_TABS: RightTab[] = ['decisions', 'structure', 'db_diagram', 'export']
 
 const store = useProjectStore()
-const ai = useAiFeaturesStore()
+const router = useRouter()
 const rightTab = ref<RightTab>('decisions')
-const decisionDraft = ref<{ title: string; description: string; rationale: string } | null>(null)
-const archAiBusy = ref<string | null>(null)
-const archAiError = ref<string | null>(null)
-const archAiResult = ref<features.GenerationResult | null>(null)
-const archAiInstruction = ref('')
-const archAiDone = computed(() =>
-  archAiResult.value?.valid ? t('ai.architecture.resultDone') : null,
-)
-const aiProposals = computed(() =>
-  ai.proposals.filter((p) => p.type === 'decision' || p.type === 'architecture_diagram'),
-)
 const messages = ref<architecture.Message[]>([])
-const decisions = ref<architecture.Decision[]>([])
-const modules = ref<architecture.Module[]>([])
-const diagrams = ref<architecture.Diagram[]>([])
+const documents = ref<architecture.Document[]>([])
+const docMessages = ref<architecture.DocumentMessage[]>([])
+const lockedDecisions = ref<architecture.Decision[]>([])
 const listsLoading = ref(false)
+const docMessagesLoading = ref(false)
 const listsError = ref<string | null>(null)
+const resetOpen = ref(false)
+const resetting = ref(false)
+const resetError = ref<string | null>(null)
 
 const project = computed(() => store.activeProject)
 const pageLoading = computed(() => !store.loaded && !store.error)
+const activeDoc = computed(() => documents.value.find((d) => d.tab === rightTab.value) ?? null)
+const finalCount = computed(() => documents.value.filter((d) => d.status === 'final').length)
+const canContinue = computed(() => documents.value.length === 3 && finalCount.value === 3)
 
 let requestSeq = 0
+let docMsgSeq = 0
+
+function rightTabLabel(tab: RightTab): string {
+  switch (tab) {
+    case 'decisions':
+      return t('architecture.tabs.decisions')
+    case 'structure':
+      return t('architecture.tabs.structure')
+    case 'db_diagram':
+      return t('architecture.tabs.dbDiagram')
+    default:
+      return t('architecture.tabs.export')
+  }
+}
+
+async function loadDocMessages(projectId: string, tab: RightTab) {
+  const token = ++docMsgSeq
+  if (tab === 'export') {
+    docMessages.value = []
+    return
+  }
+  docMessagesLoading.value = true
+  try {
+    const msgs = await call(ArchitectureDocumentMessagesList, projectId, tab)
+    if (token !== docMsgSeq || projectId !== store.activeProject?.id) return
+    docMessages.value = Array.isArray(msgs) ? msgs : []
+  } catch (e) {
+    if (token === docMsgSeq && projectId === store.activeProject?.id) {
+      listsError.value = toApiError(e).message
+    }
+  } finally {
+    if (token === docMsgSeq) docMessagesLoading.value = false
+  }
+}
 
 async function loadCollections(projectId: string) {
   const token = ++requestSeq
   listsLoading.value = true
   listsError.value = null
   try {
-    const [msgs, decs, mods, diags] = await Promise.all([
+    const [msgs, docs, locks] = await Promise.all([
       call(ArchitectureMessagesList, projectId, ''),
-      call(DecisionsList, projectId, ''),
-      call(ArchitectureModulesList, projectId),
-      call(ArchitectureDiagramsList, projectId),
+      call(ArchitectureDocumentsGet, projectId),
+      call(DecisionsList, projectId, 'locked'),
     ])
-    // Respons proyek lama yang tiba setelah pengguna berpindah proyek diabaikan.
     if (token !== requestSeq) return
     messages.value = Array.isArray(msgs) ? msgs : []
-    decisions.value = Array.isArray(decs) ? decs : []
-    modules.value = Array.isArray(mods) ? mods : []
-    diagrams.value = Array.isArray(diags) ? diags : []
+    documents.value = Array.isArray(docs) ? docs : []
+    lockedDecisions.value = Array.isArray(locks) ? locks : []
+    docMessagesLoading.value = rightTab.value !== 'export'
+    await loadDocMessages(projectId, rightTab.value)
   } catch (e) {
     if (token !== requestSeq) return
     listsError.value = toApiError(e).message
@@ -82,64 +107,63 @@ function reload() {
   if (projectId) void loadCollections(projectId)
 }
 
-function rightTabLabel(tab: RightTab): string {
-  return tab === 'ai' ? t('ai.architecture.aiTab') : t('architecture.tabs.' + tab)
-}
-
-function onDecisionFromMessage(message: architecture.Message) {
-  const content = message.content.trim()
-  const firstLine = content.split('\n')[0] ?? ''
-  decisionDraft.value = {
-    title: firstLine.replace(/[#>*`_-]/g, '').trim().slice(0, 200) || t('ai.architecture.decisionFromMessage'),
-    description: content.slice(0, 4000),
-    rationale: '',
-  }
-  rightTab.value = 'decisions'
-}
-
-async function runArchAi(action: 'extract_decisions' | 'generate_diagram') {
+function selectTab(tab: RightTab) {
+  if (rightTab.value === tab) return
+  rightTab.value = tab
+  docMessages.value = []
   const projectId = store.activeProject?.id
-  if (!projectId || archAiBusy.value || !ai.configured) return
-  archAiBusy.value = action
-  archAiError.value = null
-  archAiResult.value = null
+  if (projectId) void loadDocMessages(projectId, tab)
+}
+
+function openReset() {
+  resetError.value = null
+  resetOpen.value = true
+}
+
+function closeReset() {
+  if (resetting.value) return
+  resetOpen.value = false
+  resetError.value = null
+}
+
+async function confirmReset() {
+  const projectId = store.activeProject?.id
+  if (!projectId || resetting.value) return
+  resetting.value = true
+  resetError.value = null
   try {
-    const request = {
-      action,
-      messageId: '',
-      instruction: archAiInstruction.value.trim(),
-      language: '',
-    } as unknown as features.ArchitectureAiRequest
-    const res = await call(ArchitectureAiGenerate, projectId, request)
-    if (projectId !== store.activeProject?.id) return
-    archAiResult.value = res
-    if (res.valid) {
-      await ai.refresh(projectId)
-      reload()
-    }
+    await call(ArchitectureReset, projectId)
+    resetOpen.value = false
+    rightTab.value = 'decisions'
+    await loadCollections(projectId)
   } catch (e) {
-    if (projectId === store.activeProject?.id) archAiError.value = toApiError(e).message
+    resetError.value = toApiError(e).message
   } finally {
-    if (archAiBusy.value === action) archAiBusy.value = null
+    resetting.value = false
   }
+}
+
+function continueToDesignSystem() {
+  if (!canContinue.value) return
+  void router.push({ name: 'design-system' })
 }
 
 watch(
   () => store.activeProject?.id ?? null,
   (projectId) => {
     requestSeq++
+    docMsgSeq++
     messages.value = []
-    decisions.value = []
-    modules.value = []
-    diagrams.value = []
-    listsError.value = null
+    documents.value = []
+    docMessages.value = []
+    lockedDecisions.value = []
     listsLoading.value = false
-    decisionDraft.value = null
-    archAiBusy.value = null
-    archAiError.value = null
-    archAiResult.value = null
-    archAiInstruction.value = ''
-    void ai.loadForProject(projectId ?? null, true)
+    docMessagesLoading.value = false
+    listsError.value = null
+    rightTab.value = 'decisions'
+    resetOpen.value = false
+    resetError.value = null
+    resetting.value = false
     if (projectId) void loadCollections(projectId)
   },
   { immediate: true },
@@ -187,40 +211,44 @@ watch(
         :error="listsError"
         @changed="reload"
         @retry="reload"
-        @decision-from-message="onDecisionFromMessage"
       />
 
       <aside class="flex min-w-0 flex-col rounded-lg border border-mf-border bg-mf-surface">
-        <div
-          role="tablist"
-          :aria-label="t('architecture.rightPanelLabel')"
-          class="flex flex-wrap gap-1 border-b border-mf-border p-2"
-        >
-          <button
-            v-for="tab in RIGHT_TABS"
-            :id="'arch-tab-' + tab"
-            :key="tab"
-            type="button"
-            role="tab"
-            :data-right-tab="tab"
-            :aria-selected="rightTab === tab"
-            :aria-controls="'arch-panel-' + tab"
-            class="rounded-md px-2.5 py-1.5 text-[12px] font-medium transition-colors"
-            :class="
-              rightTab === tab
-                ? 'bg-mf-primary/15 text-mf-primary'
-                : 'text-mf-muted hover:bg-mf-app hover:text-mf-text'
-            "
-            @click="rightTab = tab"
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-mf-border p-2">
+          <div
+            role="tablist"
+            :aria-label="t('architecture.rightPanelLabel')"
+            class="flex flex-wrap gap-1"
           >
-            {{ rightTabLabel(tab) }}
-            <span
-              v-if="tab === 'ai' && aiProposals.length > 0"
-              data-arch-ai-badge
-              class="ml-1 rounded-full bg-mf-app px-1.5 font-mono text-[10px] text-mf-muted"
+            <button
+              v-for="tab in RIGHT_TABS"
+              :id="'arch-tab-' + tab"
+              :key="tab"
+              type="button"
+              role="tab"
+              :data-right-tab="tab"
+              :aria-selected="rightTab === tab"
+              :aria-controls="'arch-panel-' + tab"
+              class="rounded-md px-2.5 py-1.5 text-[12px] font-medium transition-colors"
+              :class="
+                rightTab === tab
+                  ? 'bg-mf-primary/15 text-mf-primary'
+                  : 'text-mf-muted hover:bg-mf-app hover:text-mf-text'
+              "
+              @click="selectTab(tab)"
             >
-              {{ aiProposals.length }}
-            </span>
+              {{ rightTabLabel(tab) }}
+            </button>
+          </div>
+          <button
+            type="button"
+            data-action="reset-architecture"
+            :disabled="resetting"
+            class="inline-flex items-center gap-1 rounded-md border border-mf-border px-2.5 py-1.5 text-[12px] font-medium text-mf-muted transition-colors hover:bg-mf-app hover:text-mf-text disabled:cursor-not-allowed disabled:opacity-60"
+            @click="openReset"
+          >
+            <i class="bx bx-reset" aria-hidden="true"></i>
+            {{ t('architecture.reset.button') }}
           </button>
         </div>
 
@@ -230,96 +258,73 @@ watch(
           :aria-labelledby="'arch-tab-' + rightTab"
           class="min-h-0 flex-1 p-4"
         >
-          <DecisionsPanel
-            v-if="rightTab === 'decisions'"
-            :key="'dec-' + project.id"
+          <ArchitectureDocumentPanel
+            v-if="rightTab !== 'export' && activeDoc"
+            :key="project.id + '-' + activeDoc.tab"
             :project-id="project.id"
-            :items="decisions"
-            :loading="listsLoading"
-            :error="listsError"
-            :seed="decisionDraft"
-            @changed="reload"
-            @retry="reload"
-            @seed-consumed="decisionDraft = null"
-          />
-          <ModulesPanel
-            v-else-if="rightTab === 'modules'"
-            :key="'mod-' + project.id"
-            :project-id="project.id"
-            :items="modules"
-            :loading="listsLoading"
-            :error="listsError"
-            @changed="reload"
-            @retry="reload"
-          />
-          <DiagramPanel
-            v-else-if="rightTab === 'diagrams'"
-            :key="'dg-' + project.id"
-            :project-id="project.id"
-            :items="diagrams"
-            :loading="listsLoading"
+            :doc="activeDoc"
+            :messages="docMessages"
+            :locked-decisions="lockedDecisions"
+            :loading="listsLoading || docMessagesLoading"
             :error="listsError"
             @changed="reload"
             @retry="reload"
           />
           <ExportPanel v-else-if="rightTab === 'export'" :key="'exp-' + project.id" :project-id="project.id" />
-          <div v-else data-arch-ai-panel class="flex flex-col gap-3">
-            <h3 class="text-[13px] font-semibold text-mf-text">{{ t('ai.architecture.aiActionsLabel') }}</h3>
-            <AiUnavailableNotice :status="ai.status" />
-            <template v-if="ai.status && ai.configured">
-              <label for="arch-ai-instruction" class="text-[11px] font-medium text-mf-muted">
-                {{ t('ai.architecture.instructionLabel') }}
-              </label>
-              <textarea
-                id="arch-ai-instruction"
-                v-model="archAiInstruction"
-                rows="2"
-                :placeholder="t('ai.architecture.instructionPlaceholder')"
-                class="rounded-md border border-mf-border bg-mf-app px-2.5 py-2 text-[12px] text-mf-text"
-              ></textarea>
-              <div class="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  data-action="arch-ai-extract"
-                  :disabled="archAiBusy !== null"
-                  class="inline-flex items-center gap-1.5 rounded-md border border-mf-primary/50 bg-mf-primary/10 px-2.5 py-1.5 text-[12px] font-medium text-mf-text hover:bg-mf-primary/20 disabled:opacity-60"
-                  @click="runArchAi('extract_decisions')"
-                >
-                  <i class="bx bx-sparkles" aria-hidden="true"></i>
-                  {{ t('ai.architecture.extract') }}
-                </button>
-                <button
-                  type="button"
-                  data-action="arch-ai-diagram"
-                  :disabled="archAiBusy !== null"
-                  class="inline-flex items-center gap-1.5 rounded-md border border-mf-primary/50 bg-mf-primary/10 px-2.5 py-1.5 text-[12px] font-medium text-mf-text hover:bg-mf-primary/20 disabled:opacity-60"
-                  @click="runArchAi('generate_diagram')"
-                >
-                  <i class="bx bx-network-chart" aria-hidden="true"></i>
-                  {{ t('ai.architecture.diagram') }}
-                </button>
-              </div>
-            </template>
-            <AiGenerationNotice
-              :loading="archAiBusy !== null"
-              :error="archAiError"
-              :result="archAiResult"
-              :done-message="archAiDone"
-              :loading-text="t('ai.architecture.running')"
-            />
-            <section class="flex flex-col gap-2 border-t border-mf-border pt-3">
-              <h4 class="text-[12px] font-semibold text-mf-text">{{ t('ai.proposal.title') }}</h4>
-              <AiProposalPanel
-                :project-id="project.id"
-                :proposals="aiProposals"
-                :loading="ai.proposalsLoading"
-                :error="ai.error"
-                @decided="reload"
-              />
-            </section>
-          </div>
+        </div>
+
+        <div class="flex flex-col gap-2 border-t border-mf-border p-3">
+          <p class="text-[11px] text-mf-muted">{{ t('architecture.continue.hint') }}</p>
+          <button
+            type="button"
+            data-action="continue-design-system"
+            :disabled="!canContinue"
+            class="inline-flex items-center justify-center gap-1.5 rounded-md bg-mf-primary px-3 py-1.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            @click="continueToDesignSystem"
+          >
+            <i class="bx bx-right-arrow-alt" aria-hidden="true"></i>
+            {{ t('architecture.continue.button') }}
+            <span class="rounded-full bg-black/20 px-1.5 text-[11px]">
+              {{ t('architecture.continue.progress', { done: finalCount, total: 3 }) }}
+            </span>
+          </button>
         </div>
       </aside>
     </div>
+
+    <ModalDialog
+      v-if="resetOpen"
+      :title="t('architecture.reset.title')"
+      @close="closeReset"
+    >
+      <p class="text-[13px] text-mf-text">{{ t('architecture.reset.body') }}</p>
+      <p
+        v-if="resetError"
+        role="alert"
+        class="mt-3 rounded-md border border-mf-danger/40 bg-mf-danger/10 px-3 py-2 text-[13px] text-mf-danger"
+      >
+        {{ resetError }}
+      </p>
+      <template #footer>
+        <button
+          type="button"
+          data-action="cancel-reset"
+          :disabled="resetting"
+          class="rounded-md border border-mf-border px-3 py-1.5 text-[13px] font-medium text-mf-text transition-colors hover:bg-mf-app disabled:opacity-60"
+          @click="closeReset"
+        >
+          {{ t('architecture.reset.cancel') }}
+        </button>
+        <button
+          type="button"
+          data-action="confirm-reset"
+          :disabled="resetting"
+          class="inline-flex items-center gap-1.5 rounded-md bg-mf-danger px-3 py-1.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+          @click="confirmReset"
+        >
+          {{ resetting ? t('architecture.reset.working') : t('architecture.reset.confirm') }}
+        </button>
+      </template>
+    </ModalDialog>
   </section>
 </template>
