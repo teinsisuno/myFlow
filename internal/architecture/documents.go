@@ -7,9 +7,16 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"myflow/internal/db"
 )
+
+// documentNowUTC memakai presisi nanodetik untuk token optimistik dokumen
+// (updated_at dokumen harus berubah pada setiap mutasi walau dalam detik sama).
+func documentNowUTC() string {
+	return time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z")
+}
 
 type documentQuerier interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
@@ -80,7 +87,7 @@ func ensureDocuments(ctx context.Context, q documentQuerier, projectID string) e
 		return nil
 	}
 
-	now := db.NowUTC()
+	now := documentNowUTC()
 
 	if !existing[DocTabDecisions] {
 		content, err := seedDecisionsDoc(ctx, q, projectID)
@@ -206,13 +213,26 @@ func seedStructureDoc(ctx context.Context, q documentQuerier, projectID string) 
 	}
 	rows.Close()
 
-	names := map[string]bool{}
-	for _, m := range legacy {
-		names[strings.TrimSpace(m.name)] = true
-	}
-	doc := StructureDoc{Summary: "", Entries: []FolderEntry{}, Modules: make([]StructureModule, 0, len(legacy))}
+	// Tabel lama unik peka huruf besar/kecil; dokumen baru mewajibkan nama
+	// modul unik case-insensitive. Lewati duplikat case pertama secara
+	// deterministik agar inisialisasi tidak gagal (barisnya tetap legacy).
+	keptIdx := make([]int, 0, len(legacy))
+	seenLower := map[string]bool{}
 	for i := range legacy {
-		m := &legacy[i]
+		lower := strings.ToLower(strings.TrimSpace(legacy[i].name))
+		if seenLower[lower] {
+			continue
+		}
+		seenLower[lower] = true
+		keptIdx = append(keptIdx, i)
+	}
+	names := map[string]bool{}
+	for _, i := range keptIdx {
+		names[strings.TrimSpace(legacy[i].name)] = true
+	}
+	doc := StructureDoc{Summary: "", Entries: []FolderEntry{}, Modules: make([]StructureModule, 0, len(keptIdx))}
+	for _, idx := range keptIdx {
+		m := &legacy[idx]
 		key := strings.TrimSpace(m.docKey)
 		if key == "" {
 			key = seedDocKey(m.name, m.id, used)
@@ -277,13 +297,13 @@ func seedDBDiagramDoc(ctx context.Context, q documentQuerier, projectID string) 
 }
 
 const documentSelect = `
-	SELECT id, project_id, tab, version, status, content_json, created_at, updated_at, COALESCE(approved_at, '')
+	SELECT id, project_id, tab, version, revision_seq, status, content_json, created_at, updated_at, COALESCE(approved_at, '')
 	FROM architecture_documents`
 
 func scanDocument(row scanner) (Document, error) {
 	var d Document
 	var content string
-	err := row.Scan(&d.ID, &d.ProjectID, &d.Tab, &d.Version, &d.Status, &content, &d.CreatedAt, &d.UpdatedAt, &d.ApprovedAt)
+	err := row.Scan(&d.ID, &d.ProjectID, &d.Tab, &d.Version, &d.RevisionSeq, &d.Status, &content, &d.CreatedAt, &d.UpdatedAt, &d.ApprovedAt)
 	if err != nil {
 		return Document{}, err
 	}

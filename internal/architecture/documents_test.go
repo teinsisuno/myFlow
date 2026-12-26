@@ -203,3 +203,35 @@ func TestListDocumentMessagesOrderedAndValidatesTab(t *testing.T) {
 		requireCode(t, err, apperr.CodeValInvalid)
 	}
 }
+
+func TestGetDocumentsSeedsCaseVariantModuleNames(t *testing.T) {
+	env := newTestEnv(t)
+	projectID := env.createProject(t, "Proyek Modul Case")
+	now := db.NowUTC()
+	env.insertRaw(t, `INSERT INTO architecture_modules(id, project_id, name, description, responsibility, depends_on_json, created_at, updated_at)
+		VALUES ('mod-a', ?, 'Auth', 'A', 'a', '[]', ?, ?)`, projectID, now, now)
+	env.insertRaw(t, `INSERT INTO architecture_modules(id, project_id, name, description, responsibility, depends_on_json, created_at, updated_at)
+		VALUES ('mod-b', ?, 'auth', 'B', 'b', '[]', ?, ?)`, projectID, now, now)
+
+	docs, err := env.svc.GetDocuments(env.ctx, projectID)
+	if err != nil {
+		t.Fatalf("GetDocuments dengan nama modul beda case: %v", err)
+	}
+	var st StructureDoc
+	if err := json.Unmarshal(docs[1].Content, &st); err != nil {
+		t.Fatalf("unmarshal structure: %v", err)
+	}
+	if len(st.Modules) != 1 {
+		t.Fatalf("modules seeded = %d, want 1 (dedupe case-insensitive)", len(st.Modules))
+	}
+	var keyA, keyB string
+	if err := env.db.QueryRowContext(env.ctx, `SELECT doc_key FROM architecture_modules WHERE id = 'mod-a'`).Scan(&keyA); err != nil {
+		t.Fatalf("query mod-a: %v", err)
+	}
+	if err := env.db.QueryRowContext(env.ctx, `SELECT doc_key FROM architecture_modules WHERE id = 'mod-b'`).Scan(&keyB); err != nil {
+		t.Fatalf("query mod-b: %v", err)
+	}
+	if keyA == "" || keyB != "" {
+		t.Errorf("doc_key mod-a=%q mod-b=%q, want mod-a terikat dan mod-b legacy", keyA, keyB)
+	}
+}

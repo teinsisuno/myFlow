@@ -124,7 +124,12 @@ const statusLabel = computed(() =>
     : t('architecture.doc.draft', { version: props.doc.version }),
 )
 const approveDisabled = computed(
-  () => props.loading || busy.value !== null || props.doc.status === 'final' || isDocEmpty(props.doc),
+  () =>
+    props.loading ||
+    busy.value !== null ||
+    reviseBusy.value ||
+    props.doc.status === 'final' ||
+    isDocEmpty(props.doc),
 )
 const reviseDisabled = computed(
   () => props.loading || busy.value !== null || reviseBusy.value || reviseText.value.trim() === '',
@@ -397,6 +402,7 @@ function asList(value: unknown): string[] {
           id="arch-doc-revise"
           v-model="reviseText"
           data-doc-revise-input
+          :disabled="loading || busy !== null || reviseBusy"
           rows="2"
           maxlength="8000"
           :placeholder="t('architecture.doc.revisionPlaceholder')"

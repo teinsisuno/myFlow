@@ -182,6 +182,30 @@ describe('ArchitectureDocumentPanel', () => {
     expect((wrapper.find('[data-doc-revise-input]').element as HTMLTextAreaElement).value).toBe('')
   })
 
+  it('menonaktifkan Setuju dan input revisi selama revisi AI berjalan', async () => {
+    let resolveRevise!: (value: architecture.RevisionResult) => void
+    mockedRevise.mockImplementationOnce(
+      () =>
+        new Promise<architecture.RevisionResult>((resolve) => {
+          resolveRevise = resolve
+        }),
+    )
+    const wrapper = mountPanel(makeDoc('decisions', decisionsContent))
+    await flushPromises()
+    await wrapper.find('[data-doc-revise-input]').setValue('Ubah')
+    await wrapper.find('[data-action="revise-doc"]').trigger('click')
+    expect(wrapper.find('[data-action="approve-doc"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-doc-revise-input]').attributes('disabled')).toBeDefined()
+    resolveRevise({
+      document: makeDoc('decisions', decisionsContent),
+      userMessage: makeDocMessage('u1', 'user', 'Ubah'),
+      assistantMessage: makeDocMessage('a1', 'assistant', 'Diubah'),
+      taskId: 't1',
+    } as unknown as architecture.RevisionResult)
+    await flushPromises()
+    expect(wrapper.find('[data-action="approve-doc"]').attributes('disabled')).toBeUndefined()
+  })
+
   it('menampilkan error approve di role=alert', async () => {
     mockedApprove.mockRejectedValueOnce(
       JSON.stringify({ code: 'MF-VAL-400', message: 'Keputusan ADR-001 terkunci.' }),

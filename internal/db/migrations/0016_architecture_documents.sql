@@ -6,6 +6,7 @@ CREATE TABLE architecture_documents (
     project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     tab          TEXT NOT NULL CHECK (tab IN ('decisions', 'structure', 'db_diagram')),
     version      INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+    revision_seq INTEGER NOT NULL DEFAULT 0 CHECK (revision_seq >= 0),
     status       TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'final')),
     content_json TEXT NOT NULL DEFAULT '{}',
     created_at   TEXT NOT NULL,

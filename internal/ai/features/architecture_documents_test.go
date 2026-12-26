@@ -27,11 +27,13 @@ func setFeatDocContent(t *testing.T, e *testEnv, tab, raw string) architecture.D
 		t.Fatalf("GetDocuments: %v", err)
 	}
 	base := map[string]int{}
+	baseAt := map[string]string{}
 	for _, d := range docs {
 		base[d.Tab] = d.Version
+		baseAt[d.Tab] = d.RevisionToken()
 	}
 	if _, err := e.arch.ApplyDiscussionSync(context.Background(), e.project,
-		map[string]json.RawMessage{tab: json.RawMessage(raw)}, base); err != nil {
+		map[string]json.RawMessage{tab: json.RawMessage(raw)}, base, baseAt); err != nil {
 		t.Fatalf("ApplyDiscussionSync: %v", err)
 	}
 	doc, err := e.arch.GetDocument(context.Background(), e.project, tab)
@@ -384,5 +386,20 @@ func TestSyncPromptIncludesLockedDecisions(t *testing.T) {
 	body := string(raw)
 	if !strings.Contains(body, locked.DecisionCode) || !strings.Contains(body, "Database SQLite") || !strings.Contains(body, "locked_decisions") {
 		t.Errorf("prompt sync tidak memuat locked decisions: %s", body)
+	}
+}
+
+func TestReviseRequiresAIConfig(t *testing.T) {
+	e := newTestEnv(t)
+	_, err := e.svc.ReviseArchitectureDocument(context.Background(), e.project, architecture.DocTabDecisions, "Revisi tanpa provider")
+	if !hasCode(err, apperr.CodeAIConfig) {
+		t.Fatalf("err = %v, want MF-AI-CONFIG", err)
+	}
+	msgs, err := e.arch.ListDocumentMessages(context.Background(), e.project, architecture.DocTabDecisions)
+	if err != nil || len(msgs) != 0 {
+		t.Errorf("pesan user tersimpan tanpa provider: %+v err=%v", msgs, err)
+	}
+	if n := countRows(t, e.d, `SELECT COUNT(*) FROM ai_tasks WHERE project_id = ?`, e.project); n != 0 {
+		t.Errorf("task AI dibuat tanpa provider: %d", n)
 	}
 }

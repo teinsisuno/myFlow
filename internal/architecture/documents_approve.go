@@ -12,6 +12,7 @@ import (
 	"myflow/internal/apperr"
 	"myflow/internal/audit"
 	"myflow/internal/db"
+	"myflow/internal/knowledge"
 )
 
 // ApproveDocument memfinalkan dokumen (Setuju): memvalidasi konten, menyinkronkan
@@ -25,6 +26,7 @@ func (s *Service) ApproveDocument(ctx context.Context, projectID, tab string) (D
 		return Document{}, errInvalidField("tab", "Tab dokumen tidak valid.")
 	}
 	var result Document
+	var decisionRefreshIDs []string
 	err := s.db.WithTx(ctx, func(tx *sql.Tx) error {
 		if err := ensureDocuments(ctx, tx, projectID); err != nil {
 			return err
@@ -47,16 +49,18 @@ func (s *Service) ApproveDocument(ctx context.Context, projectID, tab string) (D
 		if err := validateDocumentNotEmpty(tab, canonical); err != nil {
 			return err
 		}
-		now := db.NowUTC()
+		now := documentNowUTC()
 		switch tab {
 		case DocTabDecisions:
 			var content DecisionsDoc
 			if err := json.Unmarshal(canonical, &content); err != nil {
 				return errInvalidField("content", "Konten dokumen keputusan tidak valid.")
 			}
-			if err := syncDecisionsTx(ctx, tx, projectID, doc, content, now); err != nil {
+			ids, err := syncDecisionsTx(ctx, tx, projectID, doc, content, now)
+			if err != nil {
 				return err
 			}
+			decisionRefreshIDs = ids
 		case DocTabStructure:
 			var content StructureDoc
 			if err := json.Unmarshal(canonical, &content); err != nil {
@@ -76,7 +80,7 @@ func (s *Service) ApproveDocument(ctx context.Context, projectID, tab string) (D
 		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE architecture_documents
-			SET status = ?, content_json = ?, approved_at = ?, updated_at = ?
+			SET status = ?, content_json = ?, approved_at = ?, updated_at = ?, revision_seq = revision_seq + 1
 			WHERE id = ? AND project_id = ?`,
 			DocStatusFinal, string(canonical), now, now, doc.ID, projectID); err != nil {
 			return db.MapError(err)
@@ -100,11 +104,15 @@ func (s *Service) ApproveDocument(ctx context.Context, projectID, tab string) (D
 		doc.Content = canonical
 		doc.ApprovedAt = now
 		doc.UpdatedAt = now
+		doc.RevisionSeq++
 		result = doc
 		return nil
 	})
 	if err != nil {
 		return Document{}, err
+	}
+	for _, id := range decisionRefreshIDs {
+		s.refreshKnowledge(ctx, projectID, knowledge.EntityDecision, id)
 	}
 	return result, nil
 }
@@ -125,25 +133,25 @@ func normalizedAlternatives(rawJSON string) []string {
 	return normalizeStringList(alts, true)
 }
 
-func syncDecisionsTx(ctx context.Context, tx *sql.Tx, projectID string, doc Document, content DecisionsDoc, now string) error {
+func syncDecisionsTx(ctx context.Context, tx *sql.Tx, projectID string, doc Document, content DecisionsDoc, now string) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT id, decision_code, title, description, rationale, alternatives_json, status, doc_key
 		FROM architecture_decisions WHERE project_id = ?`, projectID)
 	if err != nil {
-		return db.MapError(err)
+		return nil, db.MapError(err)
 	}
 	var existing []decSyncRow
 	for rows.Next() {
 		var r decSyncRow
 		if err := rows.Scan(&r.id, &r.code, &r.title, &r.description, &r.rationale, &r.alternativesJSON, &r.status, &r.docKey); err != nil {
 			rows.Close()
-			return db.MapError(err)
+			return nil, db.MapError(err)
 		}
 		existing = append(existing, r)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return db.MapError(err)
+		return nil, db.MapError(err)
 	}
 	rows.Close()
 
@@ -153,17 +161,18 @@ func syncDecisionsTx(ctx context.Context, tx *sql.Tx, projectID string, doc Docu
 		r := &existing[i]
 		if r.docKey != "" {
 			byKey[r.docKey] = r
+			byCode[r.code] = r
 		}
-		byCode[r.code] = r
 	}
 	var maxNum int
 	if err := tx.QueryRowContext(ctx, `
 		SELECT COALESCE(MAX(CAST(SUBSTR(decision_code, 5) AS INTEGER)), 0)
 		FROM architecture_decisions WHERE project_id = ? AND decision_code LIKE 'ADR-%'`, projectID).Scan(&maxNum); err != nil {
-		return db.MapError(err)
+		return nil, db.MapError(err)
 	}
 
 	matched := map[string]bool{}
+	changedIDs := make([]string, 0)
 	for _, item := range content.Decisions {
 		var target *decSyncRow
 		if item.Key != "" {
@@ -180,14 +189,14 @@ func syncDecisionsTx(ctx context.Context, tx *sql.Tx, projectID string, doc Docu
 					target.rationale == item.Rationale &&
 					slices.Equal(normalizedAlternatives(target.alternativesJSON), item.Alternatives)
 				if !unchanged {
-					return lockedDecisionError(target.code)
+					return nil, lockedDecisionError(target.code)
 				}
 				matched[target.id] = true
 				continue
 			}
 			altsJSON, err := json.Marshal(item.Alternatives)
 			if err != nil {
-				return errInvalidField("alternatives", "Alternatif keputusan tidak valid.")
+				return nil, errInvalidField("alternatives", "Alternatif keputusan tidak valid.")
 			}
 			if _, err := tx.ExecContext(ctx, `
 				UPDATE architecture_decisions
@@ -196,9 +205,10 @@ func syncDecisionsTx(ctx context.Context, tx *sql.Tx, projectID string, doc Docu
 				WHERE id = ? AND project_id = ?`,
 				item.Key, item.Title, item.Description, item.Rationale, string(altsJSON),
 				DecisionApproved, doc.Version, now, now, target.id, projectID); err != nil {
-				return db.MapError(err)
+				return nil, db.MapError(err)
 			}
 			matched[target.id] = true
+			changedIDs = append(changedIDs, target.id)
 			continue
 		}
 
@@ -206,7 +216,7 @@ func syncDecisionsTx(ctx context.Context, tx *sql.Tx, projectID string, doc Docu
 		code := fmt.Sprintf("ADR-%03d", maxNum)
 		altsJSON, err := json.Marshal(item.Alternatives)
 		if err != nil {
-			return errInvalidField("alternatives", "Alternatif keputusan tidak valid.")
+			return nil, errInvalidField("alternatives", "Alternatif keputusan tidak valid.")
 		}
 		id := db.NewID()
 		if _, err := tx.ExecContext(ctx, `
@@ -215,9 +225,10 @@ func syncDecisionsTx(ctx context.Context, tx *sql.Tx, projectID string, doc Docu
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id, projectID, code, item.Title, item.Description, item.Rationale, string(altsJSON),
 			DecisionApproved, doc.Version, now, now, now, item.Key); err != nil {
-			return db.MapError(err)
+			return nil, db.MapError(err)
 		}
 		matched[id] = true
+		changedIDs = append(changedIDs, id)
 	}
 
 	for i := range existing {
@@ -226,14 +237,15 @@ func syncDecisionsTx(ctx context.Context, tx *sql.Tx, projectID string, doc Docu
 			continue
 		}
 		if r.status == DecisionLocked {
-			return lockedDecisionError(r.code)
+			return nil, lockedDecisionError(r.code)
 		}
 		if _, err := tx.ExecContext(ctx,
 			`DELETE FROM architecture_decisions WHERE id = ? AND project_id = ?`, r.id, projectID); err != nil {
-			return db.MapError(err)
+			return nil, db.MapError(err)
 		}
+		changedIDs = append(changedIDs, r.id)
 	}
-	return nil
+	return changedIDs, nil
 }
 
 type modSyncRow struct {

@@ -60,10 +60,11 @@ func TestRevisionKeepsVersionWhileDraft(t *testing.T) {
 	projectID := env.createProject(t, "Proyek Revisi")
 	doc := mustDoc(t, env, projectID, DocTabDecisions)
 
-	if _, _, err := env.svc.StartDocumentRevision(env.ctx, projectID, DocTabDecisions, "Tambah keputusan SQLite"); err != nil {
+	started, _, err := env.svc.StartDocumentRevision(env.ctx, projectID, DocTabDecisions, "Tambah keputusan SQLite")
+	if err != nil {
 		t.Fatalf("Start #1: %v", err)
 	}
-	updated, assistant, err := env.svc.ApplyDocumentRevision(env.ctx, projectID, DocTabDecisions, doc.Version, "Ditambahkan", json.RawMessage(decisionsSatu), "task-1")
+	updated, assistant, err := env.svc.ApplyDocumentRevision(env.ctx, projectID, DocTabDecisions, started.Version, started.RevisionToken(), "Ditambahkan", json.RawMessage(decisionsSatu), "task-1")
 	if err != nil {
 		t.Fatalf("Apply #1: %v", err)
 	}
@@ -77,10 +78,11 @@ func TestRevisionKeepsVersionWhileDraft(t *testing.T) {
 		t.Errorf("assistant message = %+v", assistant)
 	}
 
-	if _, _, err := env.svc.StartDocumentRevision(env.ctx, projectID, DocTabDecisions, "Ubah judul"); err != nil {
+	started, _, err = env.svc.StartDocumentRevision(env.ctx, projectID, DocTabDecisions, "Ubah judul")
+	if err != nil {
 		t.Fatalf("Start #2: %v", err)
 	}
-	updated, _, err = env.svc.ApplyDocumentRevision(env.ctx, projectID, DocTabDecisions, 1, "Diubah", json.RawMessage(decisionsDua), "task-2")
+	updated, _, err = env.svc.ApplyDocumentRevision(env.ctx, projectID, DocTabDecisions, started.Version, started.RevisionToken(), "Diubah", json.RawMessage(decisionsDua), "task-2")
 	if err != nil {
 		t.Fatalf("Apply #2: %v", err)
 	}
@@ -111,10 +113,11 @@ func TestRevisionOnFinalBumpsVersionOnlyOnce(t *testing.T) {
 	projectID := env.createProject(t, "Proyek Final")
 	doc := seedFinalDocForTest(t, env, projectID, DocTabDecisions, decisionsSatu)
 
-	if _, _, err := env.svc.StartDocumentRevision(env.ctx, projectID, DocTabDecisions, "Ubah"); err != nil {
+	started, _, err := env.svc.StartDocumentRevision(env.ctx, projectID, DocTabDecisions, "Ubah")
+	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	updated, assistant, err := env.svc.ApplyDocumentRevision(env.ctx, projectID, DocTabDecisions, doc.Version, "Diubah", json.RawMessage(decisionsDua), "task-1")
+	updated, assistant, err := env.svc.ApplyDocumentRevision(env.ctx, projectID, DocTabDecisions, started.Version, started.RevisionToken(), "Diubah", json.RawMessage(decisionsDua), "task-1")
 	if err != nil {
 		t.Fatalf("Apply #1: %v", err)
 	}
@@ -128,10 +131,11 @@ func TestRevisionOnFinalBumpsVersionOnlyOnce(t *testing.T) {
 		t.Errorf("snapshot = %d, want 1 (v1 tetap ada)", n)
 	}
 
-	if _, _, err := env.svc.StartDocumentRevision(env.ctx, projectID, DocTabDecisions, "Ubah lagi"); err != nil {
+	started, _, err = env.svc.StartDocumentRevision(env.ctx, projectID, DocTabDecisions, "Ubah lagi")
+	if err != nil {
 		t.Fatalf("Start #2: %v", err)
 	}
-	updated, _, err = env.svc.ApplyDocumentRevision(env.ctx, projectID, DocTabDecisions, 2, "Diubah lagi", json.RawMessage(decisionsTiga), "task-2")
+	updated, _, err = env.svc.ApplyDocumentRevision(env.ctx, projectID, DocTabDecisions, started.Version, started.RevisionToken(), "Diubah lagi", json.RawMessage(decisionsTiga), "task-2")
 	if err != nil {
 		t.Fatalf("Apply #2: %v", err)
 	}
@@ -148,10 +152,11 @@ func TestRevisionNoopOnFinalStaysFinal(t *testing.T) {
 	projectID := env.createProject(t, "Proyek Noop")
 	doc := seedFinalDocForTest(t, env, projectID, DocTabDecisions, decisionsSatu)
 
-	if _, _, err := env.svc.StartDocumentRevision(env.ctx, projectID, DocTabDecisions, "Apakah sudah benar?"); err != nil {
+	started, _, err := env.svc.StartDocumentRevision(env.ctx, projectID, DocTabDecisions, "Apakah sudah benar?")
+	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	updated, assistant, err := env.svc.ApplyDocumentRevision(env.ctx, projectID, DocTabDecisions, 1, "Sudah benar", json.RawMessage(decisionsSatu), "task-noop")
+	updated, assistant, err := env.svc.ApplyDocumentRevision(env.ctx, projectID, DocTabDecisions, started.Version, started.RevisionToken(), "Sudah benar", json.RawMessage(decisionsSatu), "task-noop")
 	if err != nil {
 		t.Fatalf("Apply noop: %v", err)
 	}
@@ -178,10 +183,11 @@ func TestApplyRevisionStaleVersionRejected(t *testing.T) {
 	projectID := env.createProject(t, "Proyek Stale")
 	doc := seedFinalDocForTest(t, env, projectID, DocTabDecisions, decisionsSatu)
 
-	if _, _, err := env.svc.StartDocumentRevision(env.ctx, projectID, DocTabDecisions, "Ubah"); err != nil {
+	started, _, err := env.svc.StartDocumentRevision(env.ctx, projectID, DocTabDecisions, "Ubah")
+	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	_, _, err := env.svc.ApplyDocumentRevision(env.ctx, projectID, DocTabDecisions, 99, "Stale", json.RawMessage(decisionsDua), "task-stale")
+	_, _, err = env.svc.ApplyDocumentRevision(env.ctx, projectID, DocTabDecisions, 99, started.RevisionToken(), "Stale", json.RawMessage(decisionsDua), "task-stale")
 	if err == nil {
 		t.Fatal("baseVersion salah harus ditolak")
 	}
@@ -245,7 +251,8 @@ func TestApplyDiscussionSyncDraftOnlyAndAllOrNothing(t *testing.T) {
 		DocTabStructure: json.RawMessage(structureValid),
 	}
 	base := map[string]int{DocTabDecisions: 1, DocTabStructure: 1}
-	updated, err := env.svc.ApplyDiscussionSync(env.ctx, projectID, updates, base)
+	baseAt := map[string]string{DocTabDecisions: docs[0].RevisionToken(), DocTabStructure: docs[1].RevisionToken()}
+	updated, err := env.svc.ApplyDiscussionSync(env.ctx, projectID, updates, base, baseAt)
 	if err != nil || updated != 2 {
 		t.Fatalf("ApplyDiscussionSync = %d, %v; want 2", updated, err)
 	}
@@ -264,7 +271,12 @@ func TestApplyDiscussionSyncDraftOnlyAndAllOrNothing(t *testing.T) {
 		DocTabDecisions: json.RawMessage(decisionsDua),
 		DocTabStructure: json.RawMessage(structureAlt),
 	}
-	updated, err = env.svc.ApplyDiscussionSync(env.ctx, projectID, updates, base)
+	docsNow, err := env.svc.GetDocuments(env.ctx, projectID)
+	if err != nil {
+		t.Fatalf("GetDocuments sebelum sync 2: %v", err)
+	}
+	baseAt = map[string]string{DocTabDecisions: docsNow[0].RevisionToken(), DocTabStructure: docsNow[1].RevisionToken()}
+	updated, err = env.svc.ApplyDiscussionSync(env.ctx, projectID, updates, base, baseAt)
 	if err != nil || updated != 1 {
 		t.Fatalf("sync dengan structure final = %d, %v; want 1", updated, err)
 	}
@@ -284,7 +296,12 @@ func TestApplyDiscussionSyncDraftOnlyAndAllOrNothing(t *testing.T) {
 		DocTabDBDiagram: json.RawMessage(`{"title":"X","source":"flowchart TD\n A-->B","notes":""}`),
 	}
 	base = map[string]int{DocTabDecisions: 1, DocTabDBDiagram: 1}
-	_, err = env.svc.ApplyDiscussionSync(env.ctx, projectID, updates, base)
+	docsNow, err = env.svc.GetDocuments(env.ctx, projectID)
+	if err != nil {
+		t.Fatalf("GetDocuments sebelum sync invalid: %v", err)
+	}
+	baseAt = map[string]string{DocTabDecisions: docsNow[0].RevisionToken(), DocTabDBDiagram: docsNow[2].RevisionToken()}
+	_, err = env.svc.ApplyDiscussionSync(env.ctx, projectID, updates, base, baseAt)
 	if err == nil {
 		t.Fatal("update invalid harus gagal")
 	}
@@ -297,7 +314,7 @@ func TestApplyDiscussionSyncDraftOnlyAndAllOrNothing(t *testing.T) {
 	// baseVersion tidak cocok → dilewati.
 	updated, err = env.svc.ApplyDiscussionSync(env.ctx, projectID, map[string]json.RawMessage{
 		DocTabDecisions: json.RawMessage(decisionsTiga),
-	}, map[string]int{DocTabDecisions: 99})
+	}, map[string]int{DocTabDecisions: 99}, map[string]string{DocTabDecisions: docsNow[0].RevisionToken()})
 	if err != nil || updated != 0 {
 		t.Fatalf("sync stale = %d, %v; want 0, nil", updated, err)
 	}
@@ -305,6 +322,81 @@ func TestApplyDiscussionSyncDraftOnlyAndAllOrNothing(t *testing.T) {
 	// Tab tak dikenal ditolak.
 	_, err = env.svc.ApplyDiscussionSync(env.ctx, projectID, map[string]json.RawMessage{
 		"bogus": json.RawMessage(`{}`),
-	}, map[string]int{"bogus": 1})
+	}, map[string]int{"bogus": 1}, map[string]string{"bogus": "x"})
 	requireCode(t, err, apperr.CodeValInvalid)
+}
+
+func TestApplyRevisionStaleAfterApproveRejected(t *testing.T) {
+	env := newTestEnv(t)
+	projectID := env.createProject(t, "Proyek Balapan")
+	setDraftDocContent(t, env, projectID, DocTabDecisions, decisionsSatu)
+	started, _, err := env.svc.StartDocumentRevision(env.ctx, projectID, DocTabDecisions, "Ubah judul")
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if _, err := env.svc.ApproveDocument(env.ctx, projectID, DocTabDecisions); err != nil {
+		t.Fatalf("Approve di tengah revisi: %v", err)
+	}
+	_, _, err = env.svc.ApplyDocumentRevision(env.ctx, projectID, DocTabDecisions, started.Version, started.RevisionToken(), "Telat", json.RawMessage(decisionsDua), "task-late")
+	if err == nil {
+		t.Fatal("revisi basi setelah approve harus ditolak")
+	}
+	requireCode(t, err, apperr.CodeDBConflict)
+
+	after := mustDoc(t, env, projectID, DocTabDecisions)
+	if after.Status != DocStatusFinal || after.Version != 1 ||
+		string(after.Content) != string(canonicalForTest(t, DocTabDecisions, decisionsSatu)) {
+		t.Errorf("dokumen final tertimpa revisi basi: %+v", after)
+	}
+	msgs, err := env.svc.ListDocumentMessages(env.ctx, projectID, DocTabDecisions)
+	if err != nil || len(msgs) != 1 || msgs[0].Role != "user" {
+		t.Errorf("messages setelah konflik = %+v, err=%v", msgs, err)
+	}
+}
+
+func TestApplyRevisionStaleAfterResetRejected(t *testing.T) {
+	env := newTestEnv(t)
+	projectID := env.createProject(t, "Proyek Reset Balapan")
+	started, _, err := env.svc.StartDocumentRevision(env.ctx, projectID, DocTabDecisions, "Revisi lama")
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if err := env.svc.ResetArchitecture(env.ctx, projectID); err != nil {
+		t.Fatalf("Reset: %v", err)
+	}
+	_, _, err = env.svc.ApplyDocumentRevision(env.ctx, projectID, DocTabDecisions, started.Version, started.RevisionToken(), "Telat", json.RawMessage(decisionsSatu), "task-after-reset")
+	if err == nil {
+		t.Fatal("revisi dari sebelum reset harus ditolak")
+	}
+	requireCode(t, err, apperr.CodeDBConflict)
+	after := mustDoc(t, env, projectID, DocTabDecisions)
+	if after.Version != 1 || after.Status != DocStatusDraft || string(after.Content) != `{"decisions":[]}` {
+		t.Errorf("dokumen baru setelah reset tertimpa: %+v", after)
+	}
+}
+
+func TestApplyDiscussionSyncStaleUpdatedAtRejected(t *testing.T) {
+	env := newTestEnv(t)
+	projectID := env.createProject(t, "Proyek Sync Stale")
+	docs, err := env.svc.GetDocuments(env.ctx, projectID)
+	if err != nil {
+		t.Fatalf("GetDocuments: %v", err)
+	}
+	updates := map[string]json.RawMessage{DocTabDecisions: json.RawMessage(decisionsSatu)}
+	versions := map[string]int{DocTabDecisions: docs[0].Version}
+	staleAt := map[string]string{DocTabDecisions: docs[0].RevisionToken()}
+	if updated, err := env.svc.ApplyDiscussionSync(env.ctx, projectID, updates, versions, staleAt); err != nil || updated != 1 {
+		t.Fatalf("sync pertama = %d, %v", updated, err)
+	}
+	_, err = env.svc.ApplyDiscussionSync(env.ctx, projectID, map[string]json.RawMessage{
+		DocTabDecisions: json.RawMessage(decisionsDua),
+	}, versions, staleAt)
+	if err == nil {
+		t.Fatal("sync dengan updatedAt basi harus ditolak")
+	}
+	requireCode(t, err, apperr.CodeDBConflict)
+	after := mustDoc(t, env, projectID, DocTabDecisions)
+	if string(after.Content) != string(canonicalForTest(t, DocTabDecisions, decisionsSatu)) {
+		t.Errorf("konten tertimpa sync basi: %s", after.Content)
+	}
 }

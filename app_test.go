@@ -696,12 +696,14 @@ func TestArchitectureDocumentBindingsFlow(t *testing.T) {
 	}
 
 	base := map[string]int{}
+	baseAt := map[string]string{}
 	for _, d := range docs {
 		base[d.Tab] = d.Version
+		baseAt[d.Tab] = d.RevisionToken()
 	}
 	if _, err := app.architecture.ApplyDiscussionSync(ctx, pID, map[string]json.RawMessage{
 		architecture.DocTabDecisions: json.RawMessage(featDecisionsForAppTest),
-	}, base); err != nil {
+	}, base, baseAt); err != nil {
 		t.Fatalf("seed draft decisions: %v", err)
 	}
 	final, err := app.ArchitectureDocumentApprove(pID, architecture.DocTabDecisions)

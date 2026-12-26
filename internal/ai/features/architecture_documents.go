@@ -80,8 +80,10 @@ func (s *Service) syncArchitectureDocuments(ctx context.Context, projectID strin
 		return "Gagal memuat riwayat diskusi: " + err.Error()
 	}
 	baseVersions := make(map[string]int, len(docs))
+	baseTokens := make(map[string]string, len(docs))
 	for _, d := range docs {
 		baseVersions[d.Tab] = d.Version
+		baseTokens[d.Tab] = d.RevisionToken()
 	}
 	payload, err := json.Marshal(map[string]any{
 		"documents":        architectureDocumentsContext(docs),
@@ -131,7 +133,7 @@ func (s *Service) syncArchitectureDocuments(ctx context.Context, projectID strin
 		}
 		updates[tab] = raw
 	}
-	if _, err := s.arch.ApplyDiscussionSync(ctx, projectID, updates, baseVersions); err != nil {
+	if _, err := s.arch.ApplyDiscussionSync(ctx, projectID, updates, baseVersions, baseTokens); err != nil {
 		return "Gagal menyimpan dokumen arsitektur: " + err.Error()
 	}
 	return ""
@@ -141,6 +143,12 @@ func (s *Service) syncArchitectureDocuments(ctx context.Context, projectID strin
 // simpan pesan user → minta AI mengembalikan dokumen lengkap → validasi →
 // terapkan dengan aturan versi (final berubah → draft vN+1).
 func (s *Service) ReviseArchitectureDocument(ctx context.Context, projectID, tab, message string) (*architecture.RevisionResult, error) {
+	if err := s.ensureProject(ctx, projectID); err != nil {
+		return nil, err
+	}
+	if err := s.requireConfigured(ctx, projectID); err != nil {
+		return nil, err
+	}
 	doc, userMsg, err := s.arch.StartDocumentRevision(ctx, projectID, tab, message)
 	if err != nil {
 		return nil, err
@@ -215,7 +223,7 @@ func (s *Service) ReviseArchitectureDocument(ctx context.Context, projectID, tab
 	if err != nil {
 		return nil, apperr.New(apperr.CodeAIInvalidOutput, "Dokumen revisi AI tidak dapat dibaca.")
 	}
-	updated, assistantMsg, err := s.arch.ApplyDocumentRevision(ctx, projectID, tab, doc.Version, reply, rawDoc, res.TaskID)
+	updated, assistantMsg, err := s.arch.ApplyDocumentRevision(ctx, projectID, tab, doc.Version, doc.RevisionToken(), reply, rawDoc, res.TaskID)
 	if err != nil {
 		return nil, err
 	}

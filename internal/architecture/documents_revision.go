@@ -68,7 +68,7 @@ func (s *Service) StartDocumentRevision(ctx context.Context, projectID, tab, mes
 		if err != nil {
 			return db.MapError(err)
 		}
-		msg, err := insertDocumentMessage(ctx, tx, d.ID, "user", message, nil, db.NowUTC())
+		msg, err := insertDocumentMessage(ctx, tx, d.ID, "user", message, nil, documentNowUTC())
 		if err != nil {
 			return err
 		}
@@ -85,7 +85,7 @@ func (s *Service) StartDocumentRevision(ctx context.Context, projectID, tab, mes
 // ApplyDocumentRevision menerapkan hasil revisi AI ke dokumen. Konten identik
 // tidak mengubah status/versi (dokumen final tetap final). Konten berbeda pada
 // dokumen final menaikkan versi + menurunkan status ke draft.
-func (s *Service) ApplyDocumentRevision(ctx context.Context, projectID, tab string, baseVersion int, reply string, newContent json.RawMessage, taskID string) (Document, DocumentMessage, error) {
+func (s *Service) ApplyDocumentRevision(ctx context.Context, projectID, tab string, baseVersion int, baseToken, reply string, newContent json.RawMessage, taskID string) (Document, DocumentMessage, error) {
 	if err := ensureProject(ctx, s.db, projectID); err != nil {
 		return Document{}, DocumentMessage{}, err
 	}
@@ -112,10 +112,10 @@ func (s *Service) ApplyDocumentRevision(ctx context.Context, projectID, tab stri
 		if err != nil {
 			return db.MapError(err)
 		}
-		if doc.Version != baseVersion {
+		if doc.Version != baseVersion || doc.RevisionToken() != baseToken {
 			return apperr.New(apperr.CodeDBConflict, "Dokumen berubah saat AI memproses revisi. Coba lagi.")
 		}
-		now := db.NowUTC()
+		now := documentNowUTC()
 		changed := !bytes.Equal(doc.Content, canonical)
 		if changed {
 			version := doc.Version
@@ -128,7 +128,8 @@ func (s *Service) ApplyDocumentRevision(ctx context.Context, projectID, tab stri
 			}
 			if _, err := tx.ExecContext(ctx, `
 				UPDATE architecture_documents
-				SET version = ?, status = ?, content_json = ?, updated_at = ?, approved_at = ?
+				SET version = ?, status = ?, content_json = ?, updated_at = ?, approved_at = ?,
+					revision_seq = revision_seq + 1
 				WHERE id = ? AND project_id = ?`,
 				version, status, string(canonical), now, boolNullString(approvedAt), doc.ID, projectID); err != nil {
 				return db.MapError(err)
@@ -138,6 +139,7 @@ func (s *Service) ApplyDocumentRevision(ctx context.Context, projectID, tab stri
 			doc.Content = canonical
 			doc.ApprovedAt = approvedAt
 			doc.UpdatedAt = now
+			doc.RevisionSeq++
 		}
 		msg, err := insertDocumentMessage(ctx, tx, doc.ID, "assistant", reply, map[string]any{
 			"taskId":  taskID,
@@ -160,7 +162,7 @@ func (s *Service) ApplyDocumentRevision(ctx context.Context, projectID, tab stri
 // diskusi. Validasi seluruh update dilakukan sebelum transaksi; dokumen final
 // dan baseVersion yang tidak cocok dilewati. Mengembalikan jumlah dokumen yang
 // berubah.
-func (s *Service) ApplyDiscussionSync(ctx context.Context, projectID string, updates map[string]json.RawMessage, baseVersions map[string]int) (int, error) {
+func (s *Service) ApplyDiscussionSync(ctx context.Context, projectID string, updates map[string]json.RawMessage, baseVersions map[string]int, baseTokens map[string]string) (int, error) {
 	if err := ensureProject(ctx, s.db, projectID); err != nil {
 		return 0, err
 	}
@@ -181,7 +183,7 @@ func (s *Service) ApplyDiscussionSync(ctx context.Context, projectID string, upd
 		if err := ensureDocuments(ctx, tx, projectID); err != nil {
 			return err
 		}
-		now := db.NowUTC()
+		now := documentNowUTC()
 		for _, tab := range documentTabOrder {
 			canonical, ok := normalized[tab]
 			if !ok {
@@ -198,11 +200,15 @@ func (s *Service) ApplyDiscussionSync(ctx context.Context, projectID string, upd
 			if doc.Status != DocStatusDraft || doc.Version != baseVersions[tab] {
 				continue
 			}
+			expectedToken, ok := baseTokens[tab]
+			if !ok || doc.RevisionToken() != expectedToken {
+				return apperr.New(apperr.CodeDBConflict, "Dokumen berubah saat sinkronisasi diskusi. Coba lagi.")
+			}
 			if bytes.Equal(doc.Content, canonical) {
 				continue
 			}
 			if _, err := tx.ExecContext(ctx, `
-				UPDATE architecture_documents SET content_json = ?, updated_at = ?
+				UPDATE architecture_documents SET content_json = ?, updated_at = ?, revision_seq = revision_seq + 1
 				WHERE id = ? AND project_id = ?`, string(canonical), now, doc.ID, projectID); err != nil {
 				return db.MapError(err)
 			}

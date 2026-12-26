@@ -1,6 +1,9 @@
 package architecture
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strconv"
+)
 
 // Konstanta tab dan status dokumen arsitektur (tabel architecture_documents).
 const (
@@ -14,15 +17,22 @@ const (
 
 // Document adalah satu dokumen arsitektur per tab milik proyek.
 type Document struct {
-	ID         string          `json:"id"`
-	ProjectID  string          `json:"projectId"`
-	Tab        string          `json:"tab"`
-	Version    int             `json:"version"`
-	Status     string          `json:"status"`
-	Content    json.RawMessage `json:"content"`
-	CreatedAt  string          `json:"createdAt"`
-	UpdatedAt  string          `json:"updatedAt"`
-	ApprovedAt string          `json:"approvedAt"`
+	ID          string          `json:"id"`
+	ProjectID   string          `json:"projectId"`
+	Tab         string          `json:"tab"`
+	Version     int             `json:"version"`
+	Status      string          `json:"status"`
+	Content     json.RawMessage `json:"content"`
+	CreatedAt   string          `json:"createdAt"`
+	UpdatedAt   string          `json:"updatedAt"`
+	ApprovedAt  string          `json:"approvedAt"`
+	RevisionSeq int             `json:"-"`
+}
+
+// RevisionToken mengidentifikasi status dokumen untuk optimistic concurrency:
+// gabungan ID (berubah setelah reset) dan revision_seq (naik tiap mutasi).
+func (d Document) RevisionToken() string {
+	return d.ID + ":" + strconv.Itoa(d.RevisionSeq)
 }
 
 // DocumentMessage adalah satu pesan chat revisi pada tab dokumen.

@@ -13,7 +13,8 @@ func setDraftDocContent(t *testing.T, env *testEnv, projectID, tab, raw string) 
 	doc := mustDoc(t, env, projectID, tab)
 	updates := map[string]json.RawMessage{tab: json.RawMessage(raw)}
 	base := map[string]int{tab: doc.Version}
-	if _, err := env.svc.ApplyDiscussionSync(env.ctx, projectID, updates, base); err != nil {
+	baseAt := map[string]string{tab: doc.RevisionToken()}
+	if _, err := env.svc.ApplyDiscussionSync(env.ctx, projectID, updates, base, baseAt); err != nil {
 		t.Fatalf("set draft content %s: %v", tab, err)
 	}
 	return mustDoc(t, env, projectID, tab)
@@ -21,10 +22,14 @@ func setDraftDocContent(t *testing.T, env *testEnv, projectID, tab, raw string) 
 
 func reopenAndApplyDoc(t *testing.T, env *testEnv, projectID, tab string, baseVersion int, raw string) Document {
 	t.Helper()
-	if _, _, err := env.svc.StartDocumentRevision(env.ctx, projectID, tab, "revisi dokumen"); err != nil {
+	started, _, err := env.svc.StartDocumentRevision(env.ctx, projectID, tab, "revisi dokumen")
+	if err != nil {
 		t.Fatalf("StartDocumentRevision: %v", err)
 	}
-	doc, _, err := env.svc.ApplyDocumentRevision(env.ctx, projectID, tab, baseVersion, "diperbarui", json.RawMessage(raw), "task-test")
+	if baseVersion != started.Version {
+		t.Fatalf("baseVersion %d != started.Version %d", baseVersion, started.Version)
+	}
+	doc, _, err := env.svc.ApplyDocumentRevision(env.ctx, projectID, tab, started.Version, started.RevisionToken(), "diperbarui", json.RawMessage(raw), "task-test")
 	if err != nil {
 		t.Fatalf("ApplyDocumentRevision: %v", err)
 	}
@@ -479,5 +484,103 @@ func TestApproveDBDiagramUpsertsSingleManagedRow(t *testing.T) {
 	}
 	if n := env.countRows(t, "architecture_diagrams", "project_id = ? AND doc_key = 'db_diagram'", projectID); n != 1 {
 		t.Errorf("baris managed = %d, want 1", n)
+	}
+}
+
+func TestApproveDecisionsDoesNotAdoptLegacyByCode(t *testing.T) {
+	env := newTestEnv(t)
+	projectID := env.createProject(t, "Proyek Kode Legacy")
+	if _, err := env.svc.GetDocuments(env.ctx, projectID); err != nil {
+		t.Fatalf("GetDocuments: %v", err)
+	}
+	legacy, err := env.svc.CreateDecision(env.ctx, projectID, DecisionInput{Title: "Legacy Asli", Description: "lama", Rationale: "lama"})
+	if err != nil {
+		t.Fatalf("CreateDecision: %v", err)
+	}
+	setDraftDocContent(t, env, projectID, DocTabDecisions, `{"decisions":[
+		{"key":"managed","code":"`+legacy.DecisionCode+`","title":"Dokumen Baru","description":"d","rationale":"r","alternatives":[]}
+	]}`)
+	if _, err := env.svc.ApproveDocument(env.ctx, projectID, DocTabDecisions); err != nil {
+		t.Fatalf("ApproveDocument: %v", err)
+	}
+	var legacyKey, legacyTitle, legacyStatus string
+	if err := env.db.QueryRowContext(env.ctx,
+		`SELECT COALESCE(doc_key,''), title, status FROM architecture_decisions WHERE id = ?`, legacy.ID).
+		Scan(&legacyKey, &legacyTitle, &legacyStatus); err != nil {
+		t.Fatalf("query legacy: %v", err)
+	}
+	if legacyKey != "" || legacyTitle != "Legacy Asli" || legacyStatus != DecisionDraft {
+		t.Errorf("baris legacy diadopsi/diubah: doc_key=%q title=%q status=%q", legacyKey, legacyTitle, legacyStatus)
+	}
+	var managedCode string
+	if err := env.db.QueryRowContext(env.ctx,
+		`SELECT decision_code FROM architecture_decisions WHERE project_id = ? AND doc_key = 'managed'`, projectID).
+		Scan(&managedCode); err != nil {
+		t.Fatalf("query managed: %v", err)
+	}
+	if managedCode != "ADR-002" {
+		t.Errorf("managed code = %q, want ADR-002", managedCode)
+	}
+}
+
+func TestApproveDecisionsRefreshesKnowledgeIndex(t *testing.T) {
+	env := newTestEnv(t)
+	projectID := env.createProject(t, "Proyek Knowledge")
+	idx := &recordingIndexer{}
+	env.svc.SetIndexer(idx)
+	raw := `{"decisions":[
+		{"key":"a","title":"A","description":"d","rationale":"r","alternatives":[]},
+		{"key":"b","title":"B","description":"d","rationale":"r","alternatives":[]}
+	]}`
+	setDraftDocContent(t, env, projectID, DocTabDecisions, raw)
+	if _, err := env.svc.ApproveDocument(env.ctx, projectID, DocTabDecisions); err != nil {
+		t.Fatalf("approve v1: %v", err)
+	}
+	rows, err := env.db.QueryContext(env.ctx,
+		`SELECT id FROM architecture_decisions WHERE project_id = ? AND doc_key IN ('a','b')`, projectID)
+	if err != nil {
+		t.Fatalf("query decisions: %v", err)
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if len(ids) != 2 || len(idx.calls) < 2 {
+		t.Fatalf("ids=%v refresh calls=%v", ids, idx.calls)
+	}
+	for _, id := range ids {
+		found := false
+		for _, call := range idx.calls {
+			if call == projectID+"|decision|"+id {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("refreshKnowledge tidak dipanggil untuk %s: %v", id, idx.calls)
+		}
+	}
+
+	idx.calls = nil
+	reopenAndApplyDoc(t, env, projectID, DocTabDecisions, 1, `{"decisions":[
+		{"key":"c","title":"C","description":"d","rationale":"r","alternatives":[]}
+	]}`)
+	if _, err := env.svc.ApproveDocument(env.ctx, projectID, DocTabDecisions); err != nil {
+		t.Fatalf("approve v2: %v", err)
+	}
+	for _, id := range ids {
+		found := false
+		for _, call := range idx.calls {
+			if call == projectID+"|decision|"+id {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("refreshKnowledge tidak dipanggil untuk keputusan terhapus %s: %v", id, idx.calls)
+		}
 	}
 }
