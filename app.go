@@ -29,6 +29,7 @@ import (
 	"myflow/internal/backend"
 	"myflow/internal/backup"
 	"myflow/internal/config"
+	"myflow/internal/convert"
 	"myflow/internal/db"
 	"myflow/internal/debugx"
 	"myflow/internal/design"
@@ -78,6 +79,7 @@ type App struct {
 	opencode     *opencode.Engine
 	backup       *backup.Service
 	exportx      *exportx.Service
+	convert      *convert.Service
 
 	// Hook dialog file (dapat diganti di test; default runtime Wails).
 	saveDialog func(defaultFilename string, filters []runtime.FileFilter) (string, error)
@@ -123,6 +125,7 @@ func (a *App) shutdown(_ context.Context) {
 	mcpSvc := a.mcp
 	localapiSvc := a.localapi
 	backupSvc := a.backup
+	convertSvc := a.convert
 	database := a.database
 	logClose := a.logClose
 	a.tasks = nil
@@ -132,6 +135,7 @@ func (a *App) shutdown(_ context.Context) {
 	a.opencode = nil
 	a.backup = nil
 	a.exportx = nil
+	a.convert = nil
 	a.database = nil
 	a.logClose = nil
 	a.mu.Unlock()
@@ -152,6 +156,11 @@ func (a *App) shutdown(_ context.Context) {
 		if localapiSvc != nil {
 			localapiSvc.Shutdown(sctx)
 		}
+		cancel()
+	}
+	if convertSvc != nil {
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		convertSvc.Shutdown(sctx)
 		cancel()
 	}
 	if tasksSvc != nil {
@@ -256,6 +265,12 @@ func (a *App) init() error {
 	featuresSvc.SetEmitter(emit)
 	gitSvc := gitx.New(database, logger, projSvc)
 	gitSvc.SetPermissions(permsSvc)
+	convertSvc := convert.New(convert.Deps{
+		DB: database, Logger: logger, Projects: projSvc, Git: gitSvc, Tasks: tasksSvc,
+		AIStatus: featuresSvc, Idea: ideaSvc, Arch: archSvc, Design: designSvc,
+		UIUX: uiuxSvc, Backend: backendSvc,
+	})
+	convertSvc.SetEmitter(emit)
 	versioningSvc := versioning.New(database, logger)
 	versioningSvc.SetPermissions(permsSvc)
 	versioningSvc.SetIndexer(knowledgeSvc)
@@ -305,6 +320,11 @@ func (a *App) init() error {
 	} else if n > 0 {
 		logger.Info("task interrupted dipulihkan", "count", n)
 	}
+	if n, cerr := convertSvc.RecoverInterrupted(ctx); cerr != nil {
+		logger.Warn("gagal memulihkan konversi interrupted", "error", cerr.Error())
+	} else if n > 0 {
+		logger.Info("konversi interrupted dipulihkan", "count", n)
+	}
 	if _, eerr := permsSvc.ExpireStale(ctx); eerr != nil {
 		logger.Warn("gagal meng-expire approval kedaluwarsa", "error", eerr.Error())
 	}
@@ -339,6 +359,7 @@ func (a *App) init() error {
 	a.opencode = opencodeEngine
 	a.backup = backupSvc
 	a.exportx = exportSvc
+	a.convert = convertSvc
 	a.initErr = nil
 	a.mu.Unlock()
 
@@ -370,6 +391,7 @@ type services struct {
 	opencode     *opencode.Engine
 	backup       *backup.Service
 	exportx      *exportx.Service
+	convert      *convert.Service
 	logger       *slog.Logger
 }
 
@@ -385,7 +407,7 @@ func (a *App) appServices() (*services, error) {
 		a.debugx == nil || a.backend == nil || a.ai == nil || a.perms == nil || a.tasks == nil || a.features == nil ||
 		a.git == nil || a.versioning == nil || a.agents == nil ||
 		a.mcp == nil || a.localapi == nil || a.opencode == nil ||
-		a.backup == nil || a.exportx == nil {
+		a.backup == nil || a.exportx == nil || a.convert == nil {
 		return nil, apperr.New(apperr.CodeAppInternal, "aplikasi belum diinisialisasi")
 	}
 	return &services{
@@ -394,7 +416,7 @@ func (a *App) appServices() (*services, error) {
 		debugx: a.debugx, backend: a.backend, ai: a.ai, perms: a.perms, tasks: a.tasks,
 		features: a.features, git: a.git, versioning: a.versioning, agents: a.agents,
 		mcp: a.mcp, localapi: a.localapi, opencode: a.opencode, backup: a.backup,
-		exportx: a.exportx, logger: a.logger,
+		exportx: a.exportx, convert: a.convert, logger: a.logger,
 	}, nil
 }
 

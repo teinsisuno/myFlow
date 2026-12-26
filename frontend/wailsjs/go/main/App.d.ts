@@ -10,6 +10,7 @@ import {backend} from '../models';
 import {architecture} from '../models';
 import {auth} from '../models';
 import {backup} from '../models';
+import {convert} from '../models';
 import {projects} from '../models';
 import {debugx} from '../models';
 import {design} from '../models';
@@ -172,6 +173,18 @@ export function BackupSettingsSet(arg1:backup.SettingsInput):Promise<backup.Sett
 export function BackupValidate(arg1:string):Promise<backup.Validation>;
 
 export function BackupsList():Promise<Array<backup.Item>>;
+
+export function ConvertCancel(arg1:string):Promise<convert.Conversion>;
+
+export function ConvertGet(arg1:string):Promise<convert.Conversion>;
+
+export function ConvertPointersList(arg1:string,arg2:string):Promise<Array<convert.Pointer>>;
+
+export function ConvertRetryStep(arg1:string,arg2:string):Promise<convert.Conversion>;
+
+export function ConvertStart(arg1:convert.StartInput):Promise<convert.StartResult>;
+
+export function ConvertStartAnalysis(arg1:string):Promise<convert.Conversion>;
 
 export function DashboardSummary(arg1:string):Promise<projects.DashboardSummary>;
 

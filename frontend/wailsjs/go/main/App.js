@@ -302,6 +302,30 @@ export function BackupsList() {
   return window['go']['main']['App']['BackupsList']();
 }
 
+export function ConvertCancel(arg1) {
+  return window['go']['main']['App']['ConvertCancel'](arg1);
+}
+
+export function ConvertGet(arg1) {
+  return window['go']['main']['App']['ConvertGet'](arg1);
+}
+
+export function ConvertPointersList(arg1, arg2) {
+  return window['go']['main']['App']['ConvertPointersList'](arg1, arg2);
+}
+
+export function ConvertRetryStep(arg1, arg2) {
+  return window['go']['main']['App']['ConvertRetryStep'](arg1, arg2);
+}
+
+export function ConvertStart(arg1) {
+  return window['go']['main']['App']['ConvertStart'](arg1);
+}
+
+export function ConvertStartAnalysis(arg1) {
+  return window['go']['main']['App']['ConvertStartAnalysis'](arg1);
+}
+
 export function DashboardSummary(arg1) {
   return window['go']['main']['App']['DashboardSummary'](arg1);
 }
